@@ -3,46 +3,233 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="Contrôle du GPS officiel d'un Projet SCTD">
-    <title>Cartographie | SCTD Solar Study Pro</title>
+    <meta name="description" content="Shell principal de SCTD Solar Study Pro V10">
+    <meta name="google-maps-api-key" content="">
+    <title>SCTD Solar Study Pro V10</title>
+    <link
+      rel="stylesheet"
+      href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+      crossorigin=""
+    >
     <link rel="stylesheet" href="/css/style.css">
   </head>
   <body>
-    <main class="app-shell">
-      <header class="topbar" aria-labelledby="page-title">
-        <div><p class="brand">SCTD INDUSTRIES <span>/ SOLAR STUDY PRO</span></p><h1 id="page-title">Cartographie</h1></div>
-        <div class="topbar-actions"><button class="text-button" type="button" id="help-button">Aide</button><button class="text-button" type="button" id="back-button">Retour</button></div>
+    <div class="app-shell">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="Accueil SCTD Solar Study Pro"><span class="brand-mark">S</span><span><strong>SCTD</strong> Solar Study Pro</span></a>
+        <div class="topbar-context"><span class="project-label">Projet actif</span><strong>Étude photovoltaïque</strong><span class="version-badge">V10</span></div>
+        <div class="user-menu"><span class="user-avatar" aria-hidden="true">JD</span><span><strong>Jean Dupont</strong><small>Administrateur</small></span></div>
       </header>
-      <section class="project-context" aria-labelledby="project-heading">
-        <div><p class="section-kicker">Projet</p><h2 id="project-heading">Chargement du Projet...</h2><p id="project-client" class="context-line">Client en cours de chargement</p></div>
-        <div class="site-context"><p class="section-kicker">Adresse chantier</p><p id="site-address">Adresse en cours de chargement</p></div>
-        <div class="gps-status-block"><p class="section-kicker">GPS officiel</p><span id="gps-status" class="status-pill status-empty">NON RENSEIGNÉ</span></div>
-      </section>
-      <div id="screen-message" class="screen-message" role="status" aria-live="polite">Chargement des informations du Projet...</div>
-      <section class="search-panel" aria-labelledby="search-heading">
-        <div class="section-heading"><p class="section-kicker">Recherche du site</p><h2 id="search-heading">Adresse chantier</h2></div>
-        <div class="search-row"><label class="visually-hidden" for="address-search">Adresse chantier</label><input id="address-search" type="search" readonly><button class="primary-button" type="button" id="search-button">Rechercher</button></div>
-        <button class="secondary-button" type="button" id="recenter-button">Recentrer sur le GPS officiel</button>
-      </section>
-      <section class="control-strip" aria-labelledby="layers-heading">
-        <div class="control-group"><p class="section-kicker" id="layers-heading">Fonds cartographiques</p><div class="button-row" role="group" aria-label="Fonds cartographiques disponibles">
-          <button class="layer-button is-active" type="button" aria-pressed="true" disabled>Plan IGN</button><button class="layer-button" type="button" aria-pressed="false" disabled>Orthophoto IGN</button><button class="layer-button" type="button" aria-pressed="false" disabled>Cadastre</button><button class="layer-button" type="button" aria-pressed="false" disabled>Google Satellite</button><button class="layer-button" type="button" aria-pressed="false" disabled>Street View</button>
-        </div></div>
-        <div class="control-group" aria-labelledby="tools-heading"><p class="section-kicker" id="tools-heading">Outils</p><div class="button-row" role="toolbar" aria-label="Outils de cartographie">
-          <button class="tool-button is-selected" type="button" data-tool="Déplacement">Déplacement</button><button class="tool-button" type="button" data-tool="Sélection">Sélection</button><button class="tool-button" type="button" data-tool="Mesure de distance">Mesure de distance</button><button class="tool-button" type="button" data-tool="Mesure de surface">Mesure de surface</button><button class="tool-button" type="button" data-tool="Ajout d'annotation">Ajout d'annotation</button><button class="tool-button" type="button" data-tool="Suppression">Suppression</button><button class="tool-button" type="button" id="reset-view-button">Réinitialisation de la vue</button>
-        </div></div>
-      </section>
-      <section class="map-layout" aria-labelledby="map-heading">
-        <div class="map-panel"><div class="map-toolbar"><h2 id="map-heading">Zone carte centrale</h2><button class="icon-button" type="button" id="fullscreen-button" title="Plein écran">Plein écran</button></div>
-          <div class="map-placeholder" id="map-placeholder" role="img" aria-label="Aperçu de carte sans fond cartographique connecté"><div class="map-grid" aria-hidden="true"></div><div id="gps-marker" class="gps-marker" hidden><span class="marker-pin" aria-hidden="true"></span><span>GPS officiel</span></div><p id="map-empty" class="map-empty">La carte réelle sera intégrée ultérieurement.</p><div class="map-meta"><span>Échelle : <strong>100 m</strong></span><span>Zoom : <button type="button" class="zoom-button" id="zoom-out">-</button> <strong id="zoom-level">15</strong> <button type="button" class="zoom-button" id="zoom-in">+</button></span><span>Curseur : <strong id="cursor-coordinates">--.--, --.--</strong></span></div></div>
-        </div>
-        <aside class="gps-panel" aria-labelledby="gps-heading"><div class="section-heading"><p class="section-kicker">Point officiel</p><h2 id="gps-heading">Panneau GPS</h2></div>
-          <form id="gps-form"><div class="field-group"><label for="latitude">Latitude</label><input id="latitude" name="latitude" type="number" min="-90" max="90" step="any" placeholder="--.--------" readonly></div><div class="field-group"><label for="longitude">Longitude</label><input id="longitude" name="longitude" type="number" min="-180" max="180" step="any" placeholder="--.--------" readonly></div><div class="field-group"><label for="gps-state">État de validation</label><input id="gps-state" type="text" value="NON RENSEIGNÉ" readonly></div><div class="field-group"><label for="validation-date">Date de validation</label><input id="validation-date" type="text" value="--/--/---- --:--" readonly></div><div class="form-actions"><button class="secondary-button" type="button" id="correct-button">Corriger</button><button class="primary-button" type="submit" id="validate-button" disabled>Valider le GPS</button><button class="quiet-button" type="button" id="cancel-button">Annuler les modifications</button></div></form>
-          <p class="panel-note">Un GPS validé ne peut pas être remplacé silencieusement.</p>
+      <div class="workspace">
+        <aside class="sidebar" aria-label="Navigation principale">
+          <div class="sidebar-heading"><span>Parcours</span><span class="online-dot" title="Application disponible"></span></div>
+          <nav>
+            <p class="nav-section">Étapes</p>
+            <button class="nav-item is-active" id="client-step-button" type="button" data-step="client"><span class="nav-icon">01</span>1. Coordonnées client</button>
+            <button class="nav-item" id="layout-step-button" type="button" data-step="layout"><span class="nav-icon">02</span>2. Calepinage</button>
+          </nav>
+          <div class="sidebar-footer"><span class="status-indicator"></span>Environnement local</div>
         </aside>
-      </section>
-      <section class="legend" aria-label="Légende et état"><span><i class="legend-marker" aria-hidden="true"></i> GPS officiel</span><span><i class="legend-dot annotation" aria-hidden="true"></i> Annotation</span><span>Fond : Plan IGN (aperçu)</span></section>
-    </main>
-    <script src="/js/app.js"></script>
+        <main class="main-content" aria-labelledby="module-title">
+          <div class="breadcrumb"><span>Accueil</span><span>/</span><strong id="breadcrumb-module">Coordonnées client</strong></div>
+          <section class="module-header"><div><p class="eyebrow">Espace de travail</p><h1 id="module-title">Coordonnées client et localisation</h1><p id="module-description">Recherchez l’adresse, confirmez la maison puis dessinez la toiture.</p></div><span class="module-status">Socle V10</span></section>
+          <section id="cartography-module" class="cartography-module" aria-label="Application photovoltaïque">
+            <header class="cartography-context">
+              <div class="context-row">
+                <span class="context-label">Référence Projet</span>
+                <strong class="context-value">SCTD-2026-00042</strong>
+              </div>
+              <div class="context-row">
+                <span class="context-label">Client</span>
+                <strong class="context-value">Dupont Energie</strong>
+              </div>
+              <div class="context-row context-row-full">
+                <span class="context-label">Adresse chantier</span>
+                <strong class="context-value">12 rue des Tilleuls, 44000 Nantes</strong>
+              </div>
+              <div class="context-row">
+                <span class="context-label">Localisation</span>
+                <strong id="gps-status" class="context-value status-pill is-missing">NON CONFIRMEE</strong>
+              </div>
+            </header>
+
+            <section id="client-step-view" class="application-step-view" aria-label="Étape coordonnées client">
+              <section class="gps-panel client-step-form" aria-label="Coordonnées client et recherche adresse">
+                <div class="gps-field">
+                  <label for="client-name-input">Nom du client</label>
+                  <input id="client-name-input" type="text" placeholder="Nom du client">
+                </div>
+                <div class="gps-field">
+                  <label for="client-street-input">Adresse</label>
+                  <input id="client-street-input" type="text" placeholder="Numéro et voie" autocomplete="street-address">
+                </div>
+                <div class="gps-field">
+                  <label for="client-postcode-input">Code postal</label>
+                  <input id="client-postcode-input" type="text" inputmode="numeric" placeholder="Code postal">
+                </div>
+                <div class="gps-field">
+                  <label for="client-city-input">Ville</label>
+                  <input id="client-city-input" type="text" placeholder="Ville">
+                </div>
+                <div class="gps-field">
+                  <label for="gps-latitude">Latitude</label>
+                  <input id="gps-latitude" type="text" value="" placeholder="--.--------" readonly>
+                </div>
+                <div class="gps-field">
+                  <label for="gps-longitude">Longitude</label>
+                  <input id="gps-longitude" type="text" value="" placeholder="--.--------" readonly>
+                </div>
+                <div class="client-address-search__actions">
+                  <button id="find-client-home-button" type="button">Trouver la maison</button>
+                  <button id="confirm-client-location-button" type="button" disabled>Confirmer cette maison</button>
+                  <button id="center-marker-on-map-button" type="button" class="secondary-action">Placer le repère au centre de la carte</button>
+                </div>
+                <p id="client-location-status" class="client-address-status"></p>
+                <div id="client-address-results" class="client-address-results" aria-live="polite"></div>
+              </section>
+
+              <section id="cartography-tools" class="cartography-tools" aria-label="Outils toiture">
+              <section class="layer-panel" aria-label="Sélecteur de couches cartographiques">
+                <p class="layer-panel-title">Couches cartographiques</p>
+                <div class="layer-selector" role="radiogroup" aria-label="Choisir une couche cartographique">
+                  <label class="layer-option">
+                    <input type="radio" name="cartography-layer" value="osm" checked>
+                    <span>OpenStreetMap</span>
+                  </label>
+                  <label class="layer-option">
+                    <input type="radio" name="cartography-layer" value="ignPlan">
+                    <span>Plan IGN</span>
+                  </label>
+                  <label class="layer-option">
+                    <input type="radio" name="cartography-layer" value="ignOrthophoto">
+                    <span>Orthophoto IGN</span>
+                  </label>
+                  <label class="layer-option">
+                    <input type="radio" name="cartography-layer" value="cadastre">
+                    <span>Cadastre</span>
+                  </label>
+                  <label class="layer-option">
+                    <input type="radio" name="cartography-layer" value="googleSatellite">
+                    <span>Google Satellite</span>
+                  </label>
+                  <label class="layer-option">
+                    <input type="radio" name="cartography-layer" value="appleSatellite">
+                    <span>Apple Satellite</span>
+                  </label>
+                </div>
+                <p id="layer-availability" class="layer-availability" role="status" hidden></p>
+              </section>
+
+              <section class="drawing-toolbar" aria-label="Outils de dessin toiture">
+                <div class="drawing-modes drawing-modes--simple" role="toolbar" aria-label="Actions toiture">
+                  <button id="edit-roof-button" type="button" class="draw-mode-button is-active" data-draw-mode="selection" aria-pressed="true">Modifier la toiture</button>
+                  <button id="draw-roof-button" type="button" class="draw-mode-button" data-draw-mode="polygon" aria-pressed="false">Dessiner la toiture</button>
+                  <button id="draw-delete-polygon" type="button" class="draw-mode-button" data-draw-mode="erase" aria-pressed="false">Effacer la toiture</button>
+                  <button id="roof-zoom-button" type="button" class="draw-mode-button" title="Centrer et agrandir la toiture" aria-label="Zoom sur la toiture">Zoom sur la toiture</button>
+                </div>
+                <p class="drawing-snap-status">Dessinez le contour exact de la toiture après confirmation de la maison.</p>
+              </section>
+            </section>
+
+            <section class="drawing-workspace" aria-label="Espace de dessin">
+              <section class="map-panel" aria-label="Carte interactive">
+                <div class="map-provider-chip" aria-label="Fournisseur cartographique actif">Fournisseur actif : leaflet-osm</div>
+                <div id="leaflet-error" class="map-error" role="status" hidden></div>
+                <div id="leaflet-map" class="leaflet-map" aria-label="Carte OpenStreetMap"></div>
+                <div id="google-map" class="google-map" aria-label="Carte Google Satellite" hidden></div>
+                <p id="cursor-coordinates" class="cursor-coordinates">Curseur : --.--, --.--</p>
+              </section>
+
+              <div class="workspace-side-panel">
+                <aside id="client-step-sidebar" class="draw-objects-panel" aria-label="Étape coordonnées client">
+                  <h3>1. Coordonnées client</h3>
+                  <p>Mode actif : <strong id="draw-mode-status">Sélection</strong></p>
+                  <p>Points en cours : <strong id="draw-pending-points">0</strong></p>
+                  <p>Sommet courant : <strong id="draw-current-vertex">--.--, --.--</strong></p>
+                  <p>Périmètre en cours : <strong id="draw-live-perimeter">0 m</strong></p>
+                  <p>Surface en cours : <strong id="draw-live-area">0 m2</strong></p>
+                  <p>Longueur totale : <strong id="draw-total-length">0 m</strong></p>
+                  <p>Surface totale : <strong id="draw-total-area">0 m2</strong></p>
+                  <p>Adresse confirmée : <strong id="confirmed-address-display">Aucune</strong></p>
+                  <p>Précision : <strong id="confirmed-address-precision">-</strong></p>
+                  <button id="continue-to-layout-button" type="button" class="secondary-action" disabled>Continuer vers le calepinage</button>
+                  <p id="continue-to-layout-status" class="continue-to-layout-status" aria-live="polite"></p>
+                  <ul id="draw-objects-list" class="draw-objects-list"><li>Aucun objet dessine.</li></ul>
+                </aside>
+
+                <aside id="layout-step-view" class="draw-objects-panel is-hidden" aria-label="Étape calepinage">
+                  <section id="layout-panel" class="layout-panel" aria-label="Calepinage automatique">
+                    <div class="layout-panel-header">
+                      <h4>2. Calepinage photovoltaïque</h4>
+                      <button id="back-to-client-button" type="button" class="secondary-action">Retour aux coordonnées client</button>
+                    </div>
+                    <div id="layout-panel-body" class="layout-panel-body">
+                      <div class="layout-field">
+                        <span>Fabricant : Jinko Solar</span>
+                        <span>Modèle : Jinko 500 Wc</span>
+                        <span>Dimensions : 1961 × 1134 × 30 mm</span>
+                        <span>Poids : 27,0 kg</span>
+                        <span>Puissance : 500 Wc</span>
+                      </div>
+                      <p class="layout-field"><span>Toiture active</span><strong id="layout-roof-id">Aucune toiture sélectionnée</strong></p>
+                      <fieldset class="layout-orientation" aria-label="Orientation des panneaux">
+                        <legend>Portrait ou Paysage</legend>
+                        <label><input id="panel-orientation-portrait" type="radio" name="layout-orientation" value="portrait" checked> Portrait</label>
+                        <label><input id="panel-orientation-landscape" type="radio" name="layout-orientation" value="landscape"> Paysage</label>
+                      </fieldset>
+                      <label class="layout-field" for="desired-panel-count"><span>Nombre de panneaux souhaité</span><input id="desired-panel-count" type="number" min="1" max="500" step="1" value="" placeholder="Maximum possible"></label>
+                      <label class="layout-field" for="layout-panel-width"><span>Largeur panneau (m)</span><input id="layout-panel-width" type="number" min="0.5" step="0.001" value="1.134" readonly></label>
+                      <label class="layout-field" for="layout-panel-height"><span>Hauteur panneau (m)</span><input id="layout-panel-height" type="number" min="0.5" step="0.001" value="1.961" readonly></label>
+                      <label class="layout-field" for="layout-panel-power"><span>Puissance unitaire (kWc)</span><input id="layout-panel-power" type="number" min="0.1" step="0.001" value="0.500" readonly></label>
+                      <label class="layout-field" for="panel-layout-angle"><span>Orientation : <strong id="selection-angle-display">0°</strong></span><input id="panel-layout-angle" type="range" min="-180" max="180" step="1" value="0"></label>
+                      <label class="layout-field" for="panel-layout-angle-value"><span>Valeur de l’angle</span><input id="panel-layout-angle-value" type="number" min="-180" max="180" step="1" value="0"></label>
+                      <div class="desired-panel-count__actions">
+                        <button id="generate-layout-button" type="button" class="secondary-action">Générer les panneaux</button>
+                        <button id="optimize-layout-button" type="button" class="secondary-action">Optimiser</button>
+                        <button id="align-to-roof-button" type="button" class="secondary-action">Aligner sur la toiture</button>
+                        <button id="rotate-layout-left-button" type="button" class="secondary-action">−5°</button>
+                        <button id="rotate-layout-right-button" type="button" class="secondary-action">+5°</button>
+                      </div>
+                      <div class="layout-actions">
+                        <button id="layout-delete-panel" type="button" class="secondary-action">Supprimer la sélection</button>
+                        <button id="layout-clear-grid" type="button" class="secondary-action">Supprimer tous les panneaux</button>
+                      </div>
+                      <div id="layout-status" class="layout-status" aria-live="polite"></div>
+                      <p id="desired-panel-count-status" class="desired-panel-count-status" aria-live="polite"></p>
+                      <p>Nombre demandé : <strong id="layout-requested-panel-count">-</strong></p>
+                      <p>Nombre installé : <strong id="layout-panel-count"><span id="installed-panel-count">0</span></strong></p>
+                      <p>Puissance totale : <strong id="layout-installed-power"><span id="installed-power">0.00 kWc</span></strong></p>
+                      <p>Surface des panneaux : <strong id="layout-used-area"><span id="installed-panel-area">0.00 m2</span></strong></p>
+                      <p>Orientation retenue : <strong id="layout-optimized-orientation">Portrait</strong></p>
+                      <p id="panel-selection-status">Aucun panneau sélectionné</p>
+                      <div id="selection-toolbar" class="selection-toolbar is-hidden" aria-label="Rotation de la sélection">
+                        <button id="selection-rotate-left-button" type="button" class="secondary-action">−5°</button>
+                        <span id="panel-rotation-angle">0°</span>
+                        <button id="selection-rotate-right-button" type="button" class="secondary-action">+5°</button>
+                      </div>
+                    </div>
+                  </section>
+                </aside>
+              </div>
+            </section>
+          </section>
+          <section class="module-placeholder is-hidden" aria-live="polite"><div class="placeholder-symbol" aria-hidden="true">+</div><h2 id="placeholder-title">Module Projets</h2><p id="placeholder-message">Cet espace accueillera prochainement les écrans du module.</p><span class="development-label">Module en cours de développement</span></section>
+        </main>
+      </div>
+    </div>
+    <script
+      defer
+      src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+      integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+      crossorigin=""
+    ></script>
+    <script>
+      window.__APP_CONFIG__ = window.__APP_CONFIG__ || {};
+      window.__APP_CONFIG__.googleMapsApiKey =
+        window.__APP_CONFIG__.googleMapsApiKey ||
+        document.querySelector('meta[name="google-maps-api-key"]')?.content || "";
+    </script>
+    <script type="module" defer src="/js/app.js"></script>
   </body>
 </html>

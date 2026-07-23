@@ -54,6 +54,19 @@ de site incomplète et son unique Point GPS à l'état `NON_RENSEIGNE`.
 pytest
 ```
 
+## Migrations Alembic
+
+Le projet utilise Alembic pour faire evoluer le schema SQLite sans supprimer les donnees existantes.
+
+Commandes manuelles utiles :
+
+```bash
+python -m alembic upgrade head
+python -m alembic downgrade -1
+python -m alembic current
+python -m alembic history
+```
+
 ## Configuration
 
 Les valeurs par défaut sont adaptées au développement local. Elles peuvent être remplacées
