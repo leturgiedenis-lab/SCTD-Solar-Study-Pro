@@ -37,6 +37,16 @@ class GpsRead(BaseModel):
     latitude: Optional[float]
     longitude: Optional[float]
     statut: GpsStatus
+    date_validation: Optional[datetime]
+
+
+class GpsUpdate(BaseModel):
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+
+
+class GpsValidation(BaseModel):
+    confirmer: bool
 
 
 class AddressRead(BaseModel):
@@ -56,6 +66,8 @@ class ProjectRead(BaseModel):
     reference: str
     titre: str
     statut: ProjectStatus
+    client_nom: str
+    client_reference: str
     adresse_site: AddressRead
     point_gps: GpsRead
 

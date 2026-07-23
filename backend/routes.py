@@ -7,8 +7,15 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.database import get_db
-from backend.schemas import AddressUpdate, ClientCreate, ClientRead, ProjectRead
-from backend.services import create_client, get_client, get_project, update_project_address
+from backend.schemas import AddressUpdate, ClientCreate, ClientRead, GpsUpdate, ProjectRead
+from backend.services import (
+    correct_project_gps,
+    create_client,
+    get_client,
+    get_project,
+    update_project_address,
+    validate_project_gps,
+)
 
 router = APIRouter()
 
@@ -43,6 +50,24 @@ def update_address(project_id: str, payload: AddressUpdate, db: Session = Depend
         return update_project_address(db, project_id, payload)
     except LookupError as error:
         raise HTTPException(status_code=404, detail=str(error)) from None
+
+
+@router.put("/projets/{project_id}/gps/correction", response_model=ProjectRead, tags=["cartographie"])
+def correct_gps(project_id: str, payload: GpsUpdate, db: Session = Depends(get_db)) -> ProjectRead:
+    try:
+        return correct_project_gps(db, project_id, payload)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+
+
+@router.post("/projets/{project_id}/gps/validation", response_model=ProjectRead, tags=["cartographie"])
+def validate_gps(project_id: str, db: Session = Depends(get_db)) -> ProjectRead:
+    try:
+        return validate_project_gps(db, project_id)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
 
 
 @router.get("/health", tags=["system"])

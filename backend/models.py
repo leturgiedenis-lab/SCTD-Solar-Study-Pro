@@ -45,6 +45,8 @@ class AddressStatus(StrEnum):
 
 class GpsStatus(StrEnum):
 	NON_RENSEIGNE = "NON_RENSEIGNE"
+	NON_VALIDE = "NON_VALIDE"
+	VALIDE = "VALIDE"
 
 
 class Client(Base):
@@ -98,6 +100,14 @@ class Projet(Base):
 	adresse_site: Mapped["AdresseSite"] = relationship(back_populates="projet", uselist=False, cascade="all, delete-orphan")
 	point_gps: Mapped["PointGPS"] = relationship(back_populates="projet", uselist=False, cascade="all, delete-orphan")
 
+	@property
+	def client_nom(self) -> str:
+		return self.client.nom
+
+	@property
+	def client_reference(self) -> str:
+		return self.client.reference
+
 
 class AdresseSite(Base):
 	__tablename__ = "adresses_site"
@@ -125,6 +135,7 @@ class PointGPS(Base):
 	longitude: Mapped[Optional[float]] = mapped_column()
 	systeme_coordonnees: Mapped[Optional[str]] = mapped_column(String(40))
 	statut: Mapped[str] = mapped_column(String(32), default=GpsStatus.NON_RENSEIGNE, nullable=False)
+	date_validation: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
 	date_creation: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
 	date_modification: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
 

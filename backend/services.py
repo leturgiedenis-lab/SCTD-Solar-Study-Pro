@@ -7,8 +7,8 @@ from uuid import uuid4
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
-from backend.models import AdresseSite, Client, Etude, PointGPS, Projet, utc_now
-from backend.schemas import AddressUpdate, ClientCreate
+from backend.models import AdresseSite, Client, Etude, GpsStatus, PointGPS, Projet, utc_now
+from backend.schemas import AddressUpdate, ClientCreate, GpsUpdate
 
 logger = logging.getLogger(__name__)
 
@@ -64,13 +64,39 @@ def get_client(db: Session, client_id: str) -> Client:
 def get_project(db: Session, project_id: str) -> Projet:
     statement = (
         select(Projet)
-        .options(joinedload(Projet.adresse_site), joinedload(Projet.point_gps))
+        .options(joinedload(Projet.client), joinedload(Projet.adresse_site), joinedload(Projet.point_gps))
         .where(Projet.id == project_id)
     )
     project = db.execute(statement).scalar_one_or_none()
     if project is None:
         raise LookupError("Projet introuvable.")
     return project
+
+
+def correct_project_gps(db: Session, project_id: str, data: GpsUpdate) -> Projet:
+    project = get_project(db, project_id)
+    point = project.point_gps
+    point.latitude = data.latitude
+    point.longitude = data.longitude
+    point.statut = GpsStatus.NON_VALIDE
+    point.date_validation = None
+    point.date_modification = utc_now()
+    project.date_modification = utc_now()
+    db.commit()
+    return get_project(db, project_id)
+
+
+def validate_project_gps(db: Session, project_id: str) -> Projet:
+    project = get_project(db, project_id)
+    point = project.point_gps
+    if point.latitude is None or point.longitude is None:
+        raise ValueError("Positionnez un point avant de valider le GPS.")
+    point.statut = GpsStatus.VALIDE
+    point.date_validation = utc_now()
+    point.date_modification = utc_now()
+    project.date_modification = utc_now()
+    db.commit()
+    return get_project(db, project_id)
 
 
 def update_project_address(db: Session, project_id: str, data: AddressUpdate) -> Projet:

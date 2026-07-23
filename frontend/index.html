@@ -3,21 +3,45 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="SCTD Solar Study Pro">
-    <title>SCTD Solar Study Pro</title>
+    <meta name="description" content="Contrôle du GPS officiel d'un Projet SCTD">
+    <title>Cartographie | SCTD Solar Study Pro</title>
     <link rel="stylesheet" href="/css/style.css">
   </head>
   <body>
-    <main class="shell">
-      <section class="welcome" aria-labelledby="page-title">
-        <p class="eyebrow">SCTD INDUSTRIES</p>
-        <h1 id="page-title">Solar Study Pro</h1>
-        <p class="intro">La plateforme d'etude photovoltaïque est prête à accueillir vos prochains projets.</p>
-        <div class="status" role="status">
-          <span class="status-dot" aria-hidden="true"></span>
-          <span id="api-status">Vérification de l'API...</span>
-        </div>
+    <main class="app-shell">
+      <header class="topbar" aria-labelledby="page-title">
+        <div><p class="brand">SCTD INDUSTRIES <span>/ SOLAR STUDY PRO</span></p><h1 id="page-title">Cartographie</h1></div>
+        <div class="topbar-actions"><button class="text-button" type="button" id="help-button">Aide</button><button class="text-button" type="button" id="back-button">Retour</button></div>
+      </header>
+      <section class="project-context" aria-labelledby="project-heading">
+        <div><p class="section-kicker">Projet</p><h2 id="project-heading">Chargement du Projet...</h2><p id="project-client" class="context-line">Client en cours de chargement</p></div>
+        <div class="site-context"><p class="section-kicker">Adresse chantier</p><p id="site-address">Adresse en cours de chargement</p></div>
+        <div class="gps-status-block"><p class="section-kicker">GPS officiel</p><span id="gps-status" class="status-pill status-empty">NON RENSEIGNÉ</span></div>
       </section>
+      <div id="screen-message" class="screen-message" role="status" aria-live="polite">Chargement des informations du Projet...</div>
+      <section class="search-panel" aria-labelledby="search-heading">
+        <div class="section-heading"><p class="section-kicker">Recherche du site</p><h2 id="search-heading">Adresse chantier</h2></div>
+        <div class="search-row"><label class="visually-hidden" for="address-search">Adresse chantier</label><input id="address-search" type="search" readonly><button class="primary-button" type="button" id="search-button">Rechercher</button></div>
+        <button class="secondary-button" type="button" id="recenter-button">Recentrer sur le GPS officiel</button>
+      </section>
+      <section class="control-strip" aria-labelledby="layers-heading">
+        <div class="control-group"><p class="section-kicker" id="layers-heading">Fonds cartographiques</p><div class="button-row" role="group" aria-label="Fonds cartographiques disponibles">
+          <button class="layer-button is-active" type="button" aria-pressed="true" disabled>Plan IGN</button><button class="layer-button" type="button" aria-pressed="false" disabled>Orthophoto IGN</button><button class="layer-button" type="button" aria-pressed="false" disabled>Cadastre</button><button class="layer-button" type="button" aria-pressed="false" disabled>Google Satellite</button><button class="layer-button" type="button" aria-pressed="false" disabled>Street View</button>
+        </div></div>
+        <div class="control-group" aria-labelledby="tools-heading"><p class="section-kicker" id="tools-heading">Outils</p><div class="button-row" role="toolbar" aria-label="Outils de cartographie">
+          <button class="tool-button is-selected" type="button" data-tool="Déplacement">Déplacement</button><button class="tool-button" type="button" data-tool="Sélection">Sélection</button><button class="tool-button" type="button" data-tool="Mesure de distance">Mesure de distance</button><button class="tool-button" type="button" data-tool="Mesure de surface">Mesure de surface</button><button class="tool-button" type="button" data-tool="Ajout d'annotation">Ajout d'annotation</button><button class="tool-button" type="button" data-tool="Suppression">Suppression</button><button class="tool-button" type="button" id="reset-view-button">Réinitialisation de la vue</button>
+        </div></div>
+      </section>
+      <section class="map-layout" aria-labelledby="map-heading">
+        <div class="map-panel"><div class="map-toolbar"><h2 id="map-heading">Zone carte centrale</h2><button class="icon-button" type="button" id="fullscreen-button" title="Plein écran">Plein écran</button></div>
+          <div class="map-placeholder" id="map-placeholder" role="img" aria-label="Aperçu de carte sans fond cartographique connecté"><div class="map-grid" aria-hidden="true"></div><div id="gps-marker" class="gps-marker" hidden><span class="marker-pin" aria-hidden="true"></span><span>GPS officiel</span></div><p id="map-empty" class="map-empty">La carte réelle sera intégrée ultérieurement.</p><div class="map-meta"><span>Échelle : <strong>100 m</strong></span><span>Zoom : <button type="button" class="zoom-button" id="zoom-out">-</button> <strong id="zoom-level">15</strong> <button type="button" class="zoom-button" id="zoom-in">+</button></span><span>Curseur : <strong id="cursor-coordinates">--.--, --.--</strong></span></div></div>
+        </div>
+        <aside class="gps-panel" aria-labelledby="gps-heading"><div class="section-heading"><p class="section-kicker">Point officiel</p><h2 id="gps-heading">Panneau GPS</h2></div>
+          <form id="gps-form"><div class="field-group"><label for="latitude">Latitude</label><input id="latitude" name="latitude" type="number" min="-90" max="90" step="any" placeholder="--.--------" readonly></div><div class="field-group"><label for="longitude">Longitude</label><input id="longitude" name="longitude" type="number" min="-180" max="180" step="any" placeholder="--.--------" readonly></div><div class="field-group"><label for="gps-state">État de validation</label><input id="gps-state" type="text" value="NON RENSEIGNÉ" readonly></div><div class="field-group"><label for="validation-date">Date de validation</label><input id="validation-date" type="text" value="--/--/---- --:--" readonly></div><div class="form-actions"><button class="secondary-button" type="button" id="correct-button">Corriger</button><button class="primary-button" type="submit" id="validate-button" disabled>Valider le GPS</button><button class="quiet-button" type="button" id="cancel-button">Annuler les modifications</button></div></form>
+          <p class="panel-note">Un GPS validé ne peut pas être remplacé silencieusement.</p>
+        </aside>
+      </section>
+      <section class="legend" aria-label="Légende et état"><span><i class="legend-marker" aria-hidden="true"></i> GPS officiel</span><span><i class="legend-dot annotation" aria-hidden="true"></i> Annotation</span><span>Fond : Plan IGN (aperçu)</span></section>
     </main>
     <script src="/js/app.js"></script>
   </body>
