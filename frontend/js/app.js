@@ -775,7 +775,7 @@ const DEFAULT_PANEL_POWER_WP = 500;
 const USE_LAYOUT_ENGINE_V11 = true;
 const SCTD_BUILD_VERSION = window.SCTD_BUILD_VERSION || "20260728-nav-stable-restore-1";
 const OFFICIAL_LOGO_DEFAULT_URL = "/assets/logo-officiel.jpg";
-const RESET_APPLICATION_STATE_ON_START = true;
+const RESET_APPLICATION_STATE_ON_START = false;
 
 window.SCTD_BUILD_VERSION = SCTD_BUILD_VERSION;
 window.SCTD_USE_ROOF_V41 = true;
