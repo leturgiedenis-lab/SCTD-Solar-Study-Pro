@@ -1,0 +1,22 @@
+<section class="pdf-page">
+  <div class="pdf-page__content">
+    {% set moduleTitle = "Matériels sélectionnés" %}
+    {% include "partials/header.html" %}
+    <h2 class="pdf-section-title">Matériels sélectionnés</h2>
+    <div class="equipment-grid">
+      {% for item in equipment %}
+      <article class="equipment-card">
+        <div class="equipment-card__visual">SCTD</div>
+        <div>
+          <h3>{{ item.name }}</h3>
+          {% if item.reference %}<p>Référence : {{ item.reference }}</p>{% endif %}
+          <p>Quantité : {{ item.quantity }}</p>
+          {% if item.warranty %}<p>Garantie : {{ item.warranty }}</p>{% endif %}
+          {% if item.characteristics %}<p>{{ item.characteristics }}</p>{% endif %}
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+  </div>
+  {% include "partials/footer.html" %}
+</section>

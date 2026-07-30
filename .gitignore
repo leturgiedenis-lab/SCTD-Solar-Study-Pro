@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.env
+database/*.db
+.vscode/
+# Sauvegardes locales
+BACKUP_*/
+backup_*/
+diagnostic_backup_*/
+.checkpoint/

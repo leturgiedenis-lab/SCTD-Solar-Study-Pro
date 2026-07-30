@@ -1,0 +1,13 @@
+<header class="pdf-page__header">
+  <div>
+    {% if company.logoUrl %}
+      <img src="{{ company.logoUrl }}" alt="Logo SCTD">
+    {% endif %}
+    <div class="pdf-module-title">SCTD INDUSTRIES</div>
+    {% if moduleTitle %}<div class="pdf-subtitle">{{ moduleTitle }}</div>{% endif %}
+  </div>
+  <div class="pdf-page__header-meta">
+    <div>Réf. {{ document.reference }}</div>
+    <div>{{ client.fullName }}</div>
+  </div>
+</header>

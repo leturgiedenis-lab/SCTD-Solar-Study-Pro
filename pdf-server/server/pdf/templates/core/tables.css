@@ -1,0 +1,43 @@
+.pdf-table,
+.quote-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.pdf-table thead,
+.quote-table thead {
+  display: table-header-group;
+}
+
+.pdf-table th,
+.pdf-table td,
+.quote-table th,
+.quote-table td {
+  border: 1px solid var(--color-border);
+  padding: 2.2mm 2.4mm;
+  vertical-align: top;
+  font-size: 11px;
+}
+
+.pdf-table th,
+.quote-table th {
+  background: var(--color-surface);
+  color: var(--color-primary);
+  font-weight: 700;
+  text-align: left;
+}
+
+.pdf-table tr,
+.quote-table tr {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.table-col-number { width: 8%; }
+.table-col-description { width: 52%; }
+.table-col-qty { width: 8%; }
+.table-col-unit { width: 7%; }
+.table-col-unit-price { width: 10%; }
+.table-col-vat { width: 7%; }
+.table-col-total { width: 8%; }

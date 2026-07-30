@@ -1,0 +1,227 @@
+* {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+body {
+  margin: 0;
+  background: #e7ece9;
+  color: var(--color-text);
+  font-family: var(--font-body);
+}
+
+.pdf-document {
+  width: 100%;
+}
+
+.pdf-page {
+  width: var(--pdf-page-width);
+  min-height: var(--pdf-page-min-height);
+  position: relative;
+  margin: 0 auto 10mm;
+  background: #ffffff;
+  padding: var(--pdf-padding-top) var(--pdf-padding-right) var(--pdf-padding-bottom) var(--pdf-padding-left);
+  break-after: page;
+  page-break-after: always;
+}
+
+.pdf-page:last-child {
+  break-after: auto;
+  page-break-after: auto;
+}
+
+.pdf-page__content {
+  min-height: calc(var(--pdf-page-min-height) - var(--pdf-padding-top) - var(--pdf-padding-bottom));
+  padding-bottom: var(--pdf-footer-safe-space);
+}
+
+.pdf-page__footer {
+  position: absolute;
+  left: var(--pdf-padding-left);
+  right: var(--pdf-padding-right);
+  bottom: var(--pdf-footer-bottom);
+  height: 7mm;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid var(--color-border);
+  color: var(--color-muted);
+  font-size: 9px;
+}
+
+.pdf-page__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8mm;
+  margin-bottom: 6mm;
+  border-bottom: 1px solid var(--color-border);
+  padding-bottom: 3mm;
+}
+
+.pdf-page__header img {
+  max-width: 28mm;
+  max-height: 16mm;
+  object-fit: contain;
+}
+
+.pdf-page__header-meta {
+  text-align: right;
+  font-size: 11px;
+  color: var(--color-muted);
+}
+
+.pdf-module-title {
+  font-family: var(--font-heading);
+  color: var(--color-primary);
+  font-size: 22px;
+  margin: 0 0 3mm;
+}
+
+.pdf-section-title {
+  font-family: var(--font-heading);
+  color: var(--color-primary);
+  font-size: 17px;
+  margin: 0 0 4mm;
+}
+
+.pdf-subtitle {
+  color: var(--color-muted);
+  font-size: 12px;
+  margin: 0 0 6mm;
+}
+
+.pdf-card,
+.pdf-compact-card,
+.quote-totals,
+.quote-payment,
+.signature-group,
+.terms-article,
+.layout-figure,
+.production-chart,
+.equipment-card {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.pdf-card {
+  border: 1px solid var(--color-border);
+  border-radius: 4mm;
+  padding: 4mm;
+  background: #ffffff;
+}
+
+.pdf-card h3,
+.pdf-card h4,
+.pdf-compact-card h3,
+.pdf-compact-card h4 {
+  margin: 0 0 2mm;
+  color: var(--color-primary);
+}
+
+.pdf-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5mm;
+}
+
+.pdf-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4mm;
+}
+
+.pdf-kpi {
+  border: 1px solid var(--color-border);
+  border-radius: 3mm;
+  padding: 3.5mm;
+  background: var(--color-surface-alt);
+}
+
+.pdf-kpi__label {
+  display: block;
+  font-size: 10px;
+  color: var(--color-muted);
+  margin-bottom: 1mm;
+}
+
+.pdf-kpi__value {
+  display: block;
+  color: var(--color-primary);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.pdf-note {
+  margin-top: 4mm;
+  padding: 3mm 3.5mm;
+  background: var(--color-warning);
+  border: 1px solid var(--color-warning-border);
+  border-radius: 3mm;
+  font-size: 11px;
+}
+
+.pdf-list {
+  margin: 0;
+  padding-left: 4.5mm;
+}
+
+.pdf-list li {
+  margin-bottom: 1mm;
+}
+
+.layout-figure img,
+.annex-image,
+.diagram-image {
+  width: 100%;
+  max-height: 150mm;
+  object-fit: contain;
+  border: 1px solid var(--color-border);
+  border-radius: 3mm;
+  background: #ffffff;
+}
+
+.equipment-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6mm;
+}
+
+.equipment-card {
+  display: grid;
+  grid-template-columns: 22mm 1fr;
+  gap: 4mm;
+  border: 1px solid var(--color-border);
+  border-radius: 4mm;
+  padding: 4mm;
+  background: #ffffff;
+}
+
+.equipment-card__visual {
+  width: 22mm;
+  height: 22mm;
+  border-radius: 3mm;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-muted);
+  font-size: 10px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

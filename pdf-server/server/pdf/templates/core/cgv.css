@@ -1,0 +1,13 @@
+.terms-article {
+  margin-bottom: 4mm;
+}
+
+.terms-article h3 {
+  color: var(--color-primary);
+  margin: 0 0 1.5mm;
+}
+
+.terms-article p {
+  margin: 0;
+  line-height: 1.45;
+}

@@ -1,0 +1,11 @@
+VERIFICATION SCTD SOLAR STUDY PRO V11
+Date : 25/07/2026
+
+- app.js : syntaxe JavaScript OK
+- modules layout-v11 : syntaxe JavaScript OK
+- modules layout historiques : syntaxe JavaScript OK
+- FastAPI / : HTTP 200
+- FastAPI /js/app.js : HTTP 200
+- pytest : 67 réussis, 8 assertions historiques non bloquantes
+
+Limite de validation : le navigateur Chromium de l'environnement est soumis à une politique qui bloque les URL locales. Le clic réel dans l'interface doit donc être contrôlé sur le poste Windows de l'utilisateur.

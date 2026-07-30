@@ -1,0 +1,489 @@
+
+/* V23 — interactions de calepinage */
+.solar-panel {
+  cursor: grab;
+  pointer-events: all;
+  touch-action: none;
+}
+body.is-dragging-panels .solar-panel,
+.solar-panel.is-dragging {
+  cursor: grabbing;
+}
+
+/* V27 - actions de validation des panneaux toujours visibles */
+.panel-lock-action,
+#lock-roof-panels-button,
+#unlock-roof-panels-button {
+  min-height: 44px;
+  margin-top: 10px;
+  position: relative;
+  z-index: 5;
+}
+
+.solar-panel {
+  pointer-events: auto;
+  touch-action: none;
+}
+
+body.is-dragging-panels,
+body.is-dragging-panels * {
+  cursor: grabbing !important;
+  user-select: none !important;
+}
+
+/* Sprint 3 - fullscreen layout workspace */
+.location-layout-page.layout-page-v11 {
+  height: auto;
+  max-height: none;
+  overflow: visible;
+  display: grid;
+  width: 100%;
+  max-width: none;
+}
+
+.layout-page-v11 > .layout-page-header,
+.layout-page-v11 > .location-search-panel {
+  display: none !important;
+}
+
+#layout-page-v11,
+#layout-page-v11-content {
+  height: auto;
+  max-height: none;
+  overflow: visible;
+}
+
+.layout-workspace-v11 {
+  display: grid !important;
+  flex: none;
+  min-height: 650px;
+  width: 100%;
+  overflow: visible;
+}
+
+.layout-sidebar-v11 {
+  display: grid;
+}
+
+.layout-map-column-v11,
+.layout-main-v11,
+.map-column,
+.map-panel {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: none;
+}
+
+.layout-main-v11,
+.map-column {
+  flex: none;
+  min-height: 650px;
+  overflow: visible;
+}
+
+.map-panel {
+  flex: none;
+  min-height: 650px;
+  margin: 0;
+  overflow: visible;
+}
+
+.layout-map-shell-v11 {
+  display: block;
+  flex: none;
+  min-height: 650px;
+  position: relative;
+}
+
+.layout-map-v11,
+#layout-map-v11,
+.google-map {
+  height: clamp(650px, 75vh, 950px) !important;
+  min-height: 650px !important;
+  max-height: none !important;
+}
+
+.layout-page-v11,
+.layout-page-v11 * {
+  max-width: 100%;
+}
+
+.layout-page-v11 {
+  overflow-x: clip;
+}
+
+.layout-map-options-toolbar {
+  margin: 0 0 8px;
+  border: 1px solid #d2ddd7;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 4px 14px rgba(22, 52, 42, 0.08);
+  overflow: hidden;
+}
+
+.layout-map-options-toggle {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: #2b453b;
+  background: #f4f8f5;
+  cursor: pointer;
+}
+
+.layout-map-options-toggle::-webkit-details-marker {
+  display: none;
+}
+
+.layout-map-options-content {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+}
+
+.layout-map-options-content > * {
+  flex: 0 0 auto;
+}
+
+.layout-map-options-content .map-layer-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.layout-map-options-content .map-layer-grid .map-layer-button {
+  flex: 0 0 auto;
+}
+
+.layout-map-options-content .map-layer-button {
+  min-height: 32px;
+  font-size: 12px;
+  padding: 4px 7px;
+}
+
+.layout-map-quick-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.layout-map-quick-actions .secondary-button {
+  min-height: 32px;
+  padding: 5px 9px;
+  font-size: 12px;
+}
+
+.layout-bottom-dock {
+  position: relative;
+  z-index: 20;
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 7px 8px;
+  border: 1px solid #d2ddd7;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 8px 18px rgba(22, 52, 42, 0.09);
+  flex: 0 0 auto;
+}
+
+.layout-bottom-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.layout-bottom-line-panels {
+  padding-top: 8px;
+  border-top: 1px dashed #d4ddd7;
+}
+
+.layout-bottom-line-panels.panel-v41-controls {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 6px;
+  overflow: visible;
+}
+
+.panel-v41-toolbar-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+
+.panel-v41-toolbar-line1 {
+  justify-content: flex-start;
+}
+
+.panel-v41-toolbar-line1 #reset-layout-v41-button {
+  min-width: 240px;
+}
+
+.panel-v41-toolbar-line2 {
+  align-items: flex-end;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.panel-v41-toolbar-line2 > * {
+  flex: 0 0 auto;
+}
+
+.panel-v41-stack {
+  display: grid;
+  gap: 4px;
+}
+
+.panel-v41-nb-max-stack {
+  min-width: 148px;
+}
+
+.panel-v41-manual-stack {
+  min-width: 200px;
+}
+
+.panel-v41-action-group,
+.panel-v41-extra-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: nowrap;
+}
+
+.panel-v41-extra-actions {
+  margin-left: 0;
+}
+
+.panel-v41-manual-stack #add-manual-panels-button {
+  width: 100%;
+}
+
+.panel-v41-slope-field {
+  min-width: 110px;
+}
+
+.panel-v41-controls .floating-button {
+  min-height: 28px;
+  height: 28px;
+  padding: 4px 7px;
+  border-radius: 7px;
+  font-size: 10.5px;
+  line-height: 1.1;
+}
+
+.panel-v41-controls .panel-lock-action,
+.panel-v41-controls #lock-roof-panels-button,
+.panel-v41-controls #unlock-roof-panels-button {
+  min-height: 28px !important;
+  height: 28px !important;
+}
+
+.layout-bottom-kpis {
+  margin-left: auto;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(130px, 1fr));
+  gap: 8px;
+}
+
+.floating-roof-kpi {
+  display: grid;
+  gap: 2px;
+  padding: 5px 8px;
+  border: 1px solid #d6dfd9;
+  border-radius: 10px;
+  background: rgba(249, 252, 249, 0.92);
+  min-width: 0;
+}
+
+.floating-roof-kpi span {
+  color: #607569;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+}
+
+.floating-roof-kpi strong {
+  color: #1e3f34;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.floating-button {
+  min-height: 32px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  font-size: 11px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.floating-field-block {
+  display: grid;
+  gap: 2px;
+  min-width: 92px;
+}
+
+.floating-field-block label,
+.floating-field-block > span {
+  color: #5f7468;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .03em;
+}
+
+.floating-field-block input {
+  min-height: 32px;
+  padding: 5px 7px;
+  border: 1px solid #c7d3cc;
+  border-radius: 8px;
+  background: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  color: #1e3f34;
+  max-width: 92px;
+}
+
+.floating-max-block {
+  min-width: 132px;
+}
+
+.floating-max-block .desired-panel-count-status {
+  margin: 0;
+  padding: 6px 8px;
+  min-height: 32px;
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.floating-orientation {
+  margin: 0;
+  padding: 4px 6px;
+  border: 1px solid #d4ddd7;
+  border-radius: 10px;
+  background: rgba(246, 250, 247, 0.92);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.floating-orientation legend {
+  display: none;
+}
+
+.floating-orientation label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.layout-bottom-line-panels .panel-lock-action,
+.layout-bottom-line-panels #lock-roof-panels-button,
+.layout-bottom-line-panels #unlock-roof-panels-button {
+  margin-top: 0;
+  min-height: 32px;
+  z-index: auto;
+}
+
+.floating-placed-block {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border: 1px solid #d2ddd6;
+  border-radius: 10px;
+  background: rgba(246, 250, 247, 0.92);
+  color: #2a463b;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.floating-production-inline {
+  min-width: 150px;
+}
+
+.floating-production-status {
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px solid #d4ddd7;
+  border-radius: 10px;
+  background: rgba(246, 250, 247, 0.92);
+  color: #2f4a3e;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+@media (max-width: 1200px) {
+  .layout-map-options-content .map-layer-grid {
+    width: 100%;
+  }
+
+  .layout-bottom-kpis {
+    margin-left: 0;
+    grid-template-columns: repeat(3, minmax(104px, 1fr));
+  }
+
+  .layout-bottom-line {
+    gap: 5px;
+  }
+}
+
+@media (max-width: 900px) {
+  .layout-map-options-content {
+    padding: 6px 8px;
+  }
+
+  .layout-map-options-content .map-layer-grid {
+    width: 100%;
+  }
+
+  .layout-bottom-kpis {
+    grid-template-columns: repeat(2, minmax(100px, 1fr));
+  }
+
+  .floating-placed-block {
+    margin-left: 0;
+  }
+
+  .floating-button {
+    font-size: 10px;
+    padding: 4px 6px;
+  }
+
+  .floating-field-block input {
+    max-width: 82px;
+  }
+
+  .panel-v41-toolbar-line2 {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+}

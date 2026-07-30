@@ -1,0 +1,24 @@
+<section class="pdf-page">
+  <div class="pdf-page__content">
+    {% set moduleTitle = "Devis complet" %}
+    {% include "partials/header.html" %}
+    <h2 class="pdf-section-title">Validation et signatures</h2>
+    <div class="signature-grid signature-group">
+      <div>
+        <h3>Validation SCTD</h3>
+        <div class="signature-box">
+          <strong>{{ company.name }}</strong><br>
+          Cachet / signature
+        </div>
+      </div>
+      <div>
+        <h3>Signature client</h3>
+        <div class="signature-box">
+          Bon pour accord<br><br>
+          Date : ____ / ____ / ________
+        </div>
+      </div>
+    </div>
+  </div>
+  {% include "partials/footer.html" %}
+</section>

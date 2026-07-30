@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SCTD PDF Document Studio</title>
+  <style>
+    :root {
+      --bg: #eff4f1;
+      --panel: #ffffff;
+      --text: #17251f;
+      --muted: #61716c;
+      --accent: #24a57a;
+      --accent-dark: #147a5a;
+      --border: #d7e0dc;
+    }
+    body {
+      margin: 0;
+      font-family: "Trebuchet MS", "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .shell {
+      max-width: 1580px;
+      margin: 0 auto;
+      padding: 1rem;
+      display: grid;
+      gap: 1rem;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: .75rem;
+      align-items: center;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: .75rem;
+    }
+    .toolbar button {
+      border: 1px solid var(--border);
+      background: #fff;
+      padding: .5rem .8rem;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    .toolbar button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+      font-weight: 600;
+    }
+    .meta {
+      font-size: .9rem;
+      color: var(--muted);
+      margin-left: auto;
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: 320px 1fr;
+      gap: .75rem;
+      min-height: 80vh;
+    }
+    .side {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: .8rem;
+      display: grid;
+      gap: .75rem;
+      align-content: start;
+    }
+    .side h2 {
+      margin: 0;
+      font-size: 1rem;
+    }
+    .page-list {
+      display: grid;
+      gap: .5rem;
+    }
+    .page-item {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: #fff;
+      padding: .5rem;
+      display: grid;
+      gap: .35rem;
+    }
+    .page-item .line {
+      display: flex;
+      align-items: center;
+      gap: .45rem;
+      font-size: .9rem;
+    }
+    .page-item .actions {
+      display: flex;
+      gap: .35rem;
+      flex-wrap: wrap;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      border-radius: 999px;
+      padding: .1rem .5rem;
+      font-size: .72rem;
+      font-weight: 700;
+      letter-spacing: .02em;
+      border: 1px solid transparent;
+    }
+    .badge.complete { background: #e7f7ef; color: #0a6f43; border-color: #b8e6cc; }
+    .badge.partial { background: #fff5e8; color: #8b5d0d; border-color: #f1d2a0; }
+    .badge.absent { background: #fdecec; color: #9d1f1f; border-color: #f1b9b9; }
+    .badge.disabled { background: #eef1f3; color: #52606b; border-color: #d4dbe0; }
+    .page-item button {
+      border: 1px solid var(--border);
+      background: #fff;
+      padding: .28rem .5rem;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: .78rem;
+    }
+    .main {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: .6rem;
+      display: grid;
+      grid-template-rows: auto 1fr;
+      gap: .5rem;
+    }
+    .a4-guide {
+      display: flex;
+      gap: .75rem;
+      color: var(--muted);
+      font-size: .85rem;
+    }
+    .pdf-frame {
+      width: 100%;
+      height: 100%;
+      min-height: 70vh;
+      border: 0;
+      border-radius: 8px;
+      background: #fff;
+    }
+    .debug-on .main {
+      outline: 2px dashed var(--accent-dark);
+      outline-offset: 4px;
+    }
+    .status {
+      font-size: .82rem;
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: .45rem;
+      background: #fbfdfc;
+      white-space: pre-wrap;
+    }
+    #provider-frame {
+      position: fixed;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+      pointer-events: none;
+      left: -9999px;
+      top: -9999px;
+    }
+    @media (max-width: 1120px) {
+      .layout {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell" id="shell">
+    <div class="toolbar">
+      <button id="btn-open-report" class="primary" type="button">Ouvrir etude client</button>
+      <button id="btn-preview" type="button">Generer apercu</button>
+      <button id="btn-download" type="button">Telecharger dossier complet</button>
+      <button id="btn-refresh" type="button">Recharger donnees</button>
+      <button id="btn-debug" type="button" aria-pressed="false">Mode debug: OFF</button>
+      <div class="meta" id="meta">Template: ...</div>
+    </div>
+
+    <div class="layout">
+      <aside class="side">
+        <h2>Selection des pages</h2>
+        <div id="page-list" class="page-list"></div>
+        <div class="status" id="status">Studio pret.</div>
+      </aside>
+
+      <div class="main">
+        <div class="a4-guide">
+          <span>A4: 210 x 297 mm</span>
+          <span>|</span>
+          <span>Vue: pages PDF reelles</span>
+          <span>|</span>
+          <span>Debug: marges/header/footer/zones/pagination</span>
+        </div>
+        <iframe id="pdf-frame" class="pdf-frame" src="about:blank" title="Apercu PDF modularise"></iframe>
+      </div>
+    </div>
+  </div>
+
+  <iframe id="provider-frame" src="/?cb=20260730-pdf-modular-bridge-v3" title="Provider" aria-hidden="true"></iframe>
+
+  <script type="module">
+    import { SCTD_PDF_TEMPLATE_VERSION } from "/js/pdf/template/SCTDPdfTokens.js";
+
+    const providerFrame = document.getElementById("provider-frame");
+    const pdfFrame = document.getElementById("pdf-frame");
+    const pageList = document.getElementById("page-list");
+    const statusBox = document.getElementById("status");
+    const meta = document.getElementById("meta");
+    const shell = document.getElementById("shell");
+
+    let debug = false;
+    let registry = [];
+    let validationById = {};
+
+    meta.textContent = `Template: ${SCTD_PDF_TEMPLATE_VERSION} | Route: /pdf-preview`;
+
+    function setStatus(message) {
+      statusBox.textContent = String(message || "");
+    }
+
+    function toBadgeMeta(item) {
+      if (item.enabled === false) {
+        return { className: "disabled", label: "Désactivé" };
+      }
+      const state = validationById[item.id]?.validation?.dataState || "absent";
+      if (state === "complete") return { className: "complete", label: "Complet" };
+      if (state === "partial") return { className: "partial", label: "Partiel" };
+      return { className: "absent", label: "Données manquantes" };
+    }
+
+    function buildRequest(action, payload = {}) {
+      return {
+        type: "SCTD_PDF_BRIDGE_REQUEST",
+        requestId: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        action,
+        ...payload
+      };
+    }
+
+    function sendBridgeRequest(action, payload = {}) {
+      const request = buildRequest(action, payload);
+      return new Promise((resolve, reject) => {
+        const timeoutId = window.setTimeout(() => {
+          window.removeEventListener("message", onMessage);
+          reject(new Error("Bridge timeout"));
+        }, 30000);
+
+        function onMessage(event) {
+          const message = event?.data;
+          if (!message || message.type !== "SCTD_PDF_BRIDGE_RESPONSE" || message.requestId !== request.requestId) {
+            return;
+          }
+          window.clearTimeout(timeoutId);
+          window.removeEventListener("message", onMessage);
+          if (message.ok) {
+            resolve(message.payload || {});
+            return;
+          }
+          reject(new Error(message.error || "Bridge error"));
+        }
+
+        window.addEventListener("message", onMessage);
+        providerFrame.contentWindow?.postMessage(request, window.location.origin);
+      });
+    }
+
+    function formatRegistryForBridge() {
+      return registry.map((item) => ({
+        id: item.id,
+        label: item.label,
+        enabled: item.enabled !== false,
+        order: Number(item.order || 0)
+      }));
+    }
+
+    function reorderRegistry(id, direction) {
+      const sorted = [...registry].sort((a, b) => Number(a.order || 0) - Number(b.order || 0));
+      const index = sorted.findIndex((item) => item.id === id);
+      if (index < 0) {
+        return;
+      }
+
+      const target = direction === "up"
+        ? Math.max(0, index - 1)
+        : Math.min(sorted.length - 1, index + 1);
+
+      if (target === index) {
+        return;
+      }
+
+      const swap = sorted[target];
+      sorted[target] = sorted[index];
+      sorted[index] = swap;
+      registry = sorted.map((item, idx) => ({ ...item, order: (idx + 1) * 10 }));
+      renderPageList();
+    }
+
+    async function downloadModule(moduleId) {
+      try {
+        await sendBridgeRequest("DOWNLOAD_MODULE", { moduleId });
+        setStatus(`Export module effectue: ${moduleId}`);
+      } catch (error) {
+        setStatus(`Erreur export module ${moduleId}: ${error.message}`);
+      }
+    }
+
+    function renderPageList() {
+      pageList.innerHTML = "";
+      registry
+        .sort((a, b) => Number(a.order || 0) - Number(b.order || 0))
+        .forEach((page) => {
+          const item = document.createElement("div");
+          item.className = "page-item";
+
+          const line = document.createElement("label");
+          line.className = "line";
+
+          const checkbox = document.createElement("input");
+          checkbox.type = "checkbox";
+          checkbox.checked = page.enabled !== false;
+          checkbox.addEventListener("change", () => {
+            page.enabled = checkbox.checked;
+          });
+
+          const label = document.createElement("span");
+          label.textContent = page.label;
+
+          const badge = document.createElement("span");
+          const badgeMeta = toBadgeMeta(page);
+          badge.className = `badge ${badgeMeta.className}`;
+          badge.textContent = badgeMeta.label;
+
+          line.appendChild(checkbox);
+          line.appendChild(label);
+          line.appendChild(badge);
+
+          const actions = document.createElement("div");
+          actions.className = "actions";
+
+          const up = document.createElement("button");
+          up.type = "button";
+          up.textContent = "Monter";
+          up.addEventListener("click", () => reorderRegistry(page.id, "up"));
+
+          const down = document.createElement("button");
+          down.type = "button";
+          down.textContent = "Descendre";
+          down.addEventListener("click", () => reorderRegistry(page.id, "down"));
+
+          const single = document.createElement("button");
+          single.type = "button";
+          single.textContent = "Telecharger module";
+          single.addEventListener("click", () => downloadModule(page.id));
+
+          actions.appendChild(up);
+          actions.appendChild(down);
+          actions.appendChild(single);
+
+          item.appendChild(line);
+          item.appendChild(actions);
+          pageList.appendChild(item);
+        });
+    }
+
+    async function loadRegistry() {
+      const payload = await sendBridgeRequest("GET_MODULE_REGISTRY");
+      registry = Array.isArray(payload.registry) ? payload.registry : [];
+      renderPageList();
+      setStatus("Registre des modules charge.");
+    }
+
+    async function generatePreview() {
+      setStatus("Generation en cours...");
+      const payload = await sendBridgeRequest("GENERATE_MANIFEST_PREVIEW", {
+        registry: formatRegistryForBridge(),
+        documentTitle: "Etude photovoltaique SCTD"
+      });
+      if (payload.previewUrl) {
+        pdfFrame.src = payload.previewUrl;
+      }
+
+      validationById = Object.fromEntries((payload.validation || []).map((item) => [item.id, item]));
+      renderPageList();
+
+      const warnings = Array.isArray(payload.validation)
+        ? payload.validation.flatMap((item) => item.validation?.warnings || [])
+        : [];
+
+      setStatus([
+        `Pages generees: ${payload.pageCount || 0}`,
+        `Modules: ${(payload.modulesIncluded || []).join(", ") || "-"}`,
+        `Modules ignores: ${(payload.modulesSkipped || []).join(", ") || "-"}`,
+        `Warnings: ${warnings.length > 0 ? warnings.join(" | ") : "Aucun"}`
+      ].join("\n"));
+    }
+
+    async function downloadManifest() {
+      await sendBridgeRequest("DOWNLOAD_MANIFEST", {
+        registry: formatRegistryForBridge(),
+        documentTitle: "Etude photovoltaique SCTD"
+      });
+      setStatus("Telechargement dossier complet lance.");
+    }
+
+    document.getElementById("btn-open-report").addEventListener("click", async () => {
+      try {
+        await loadRegistry();
+      } catch (error) {
+        setStatus(`Erreur ouverture etude: ${error.message}`);
+      }
+    });
+
+    document.getElementById("btn-preview").addEventListener("click", async () => {
+      try {
+        await generatePreview();
+      } catch (error) {
+        setStatus(`Erreur apercu PDF: ${error.message}`);
+      }
+    });
+
+    document.getElementById("btn-download").addEventListener("click", async () => {
+      try {
+        await downloadManifest();
+      } catch (error) {
+        setStatus(`Erreur telechargement: ${error.message}`);
+      }
+    });
+
+    document.getElementById("btn-refresh").addEventListener("click", async () => {
+      providerFrame.contentWindow?.location.reload();
+      pdfFrame.src = "about:blank";
+      setStatus("Rechargement des donnees... patientez 2 secondes.");
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      try {
+        await loadRegistry();
+      } catch (error) {
+        setStatus(`Erreur rechargement: ${error.message}`);
+      }
+    });
+
+    document.getElementById("btn-debug").addEventListener("click", (event) => {
+      debug = !debug;
+      shell.classList.toggle("debug-on", debug);
+      event.currentTarget.setAttribute("aria-pressed", String(debug));
+      event.currentTarget.textContent = `Mode debug: ${debug ? "ON" : "OFF"}`;
+    });
+
+    providerFrame.addEventListener("load", async () => {
+      try {
+        await loadRegistry();
+      } catch (error) {
+        setStatus(`Bridge non pret: ${error.message}`);
+      }
+    });
+  </script>
+</body>
+</html>

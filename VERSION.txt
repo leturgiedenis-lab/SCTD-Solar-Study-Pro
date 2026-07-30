@@ -1,0 +1,7 @@
+SCTD Solar Study Pro
+Base officielle : V40
+Date de création : 25/07/2026
+Tag interne : SPRINT2_VALIDATED
+
+Cette archive est la base unique de développement.
+Ne pas lancer une ancienne version simultanément.

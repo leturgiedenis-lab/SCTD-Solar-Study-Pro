@@ -1,0 +1,677 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Shell principal de SCTD Solar Study Pro V40">
+    <meta name="google-maps-api-key" content="">
+    <title>SCTD Solar Study Pro V40</title>
+    <link rel="icon" type="image/jpeg" href="/assets/logo-officiel.jpg">
+    <link
+      rel="stylesheet"
+      href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+      crossorigin=""
+    >
+    <link
+      rel="stylesheet"
+      href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css"
+      crossorigin=""
+    >
+    <link rel="stylesheet" href="/css/style.css?cb=20260729-address-verify-v1">
+    <link rel="stylesheet" href="/css/styles.css?cb=20260729-address-verify-v1">
+    <link rel="stylesheet" href="/css/single-line-diagram-v1.css?cb=20260729-single-line-diagram-v1">
+    <link rel="stylesheet" href="/css/crm-clients-v1.css?cb=20260729-crm-clients-orders-table-v1">
+      <link rel="stylesheet" href="/css/wattuneed-integration-v1.css?cb=20260729-wattuneed-last-50-orders-v1">
+      <link rel="stylesheet" href="/css/crm-study-quote.css?cb=20260729-crm-study-quote-v2-gmail-oauth">
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="Accueil SCTD Solar Study Pro"><span class="brand-mark"><img class="official-logo official-logo--topbar" src="/assets/logo-officiel.jpg" alt="Logo officiel SCTD" onerror="this.hidden=true;this.nextElementSibling.hidden=false;"><span class="brand-mark-fallback" hidden>S</span></span><span><strong>SCTD</strong> Solar Study Pro</span></a>
+        <div class="topbar-context"><span class="project-label">Projet actif</span><strong>Étude photovoltaïque</strong><span class="version-badge">V40</span></div>
+        <div class="user-menu"><span class="user-avatar" aria-hidden="true">US</span><span><strong>Utilisateur</strong><small>Administrateur</small></span></div>
+      </header>
+      <div class="workspace">
+        <aside class="sidebar" aria-label="Navigation principale">
+          <div class="sidebar-heading"><span>Parcours</span><span class="online-dot" title="Application disponible"></span></div>
+          <nav>
+            <p class="nav-section">Dossiers</p>
+            <button class="nav-item" id="study-quote-main-button" type="button" data-main-workspace="studyQuote"><span class="nav-icon">SQ</span>ÉTUDE DEVIS</button>
+            <button class="nav-item" id="crm-main-button" type="button" data-main-workspace="crm"><span class="nav-icon">CRM</span>CRM</button>
+            <div id="study-quote-step-proxy" class="is-hidden" aria-hidden="true" hidden>
+              <button class="nav-item is-active" id="client-step-button" type="button" data-step="client" data-page-target="client-page"><span class="nav-icon">01</span>1. Coordonnées client</button>
+              <button class="nav-item" id="layout-step-button" type="button" data-step="layout" data-page-target="layout-page-v11"><span class="nav-icon">02</span>2. Localisation &amp; calepinage</button>
+              <button class="nav-item" id="production-step-button" type="button" data-step="production" data-page-target="production-study-page"><span class="nav-icon">03</span>3. Étude de production</button>
+              <button class="nav-item" id="quote-step-button" type="button" data-step="quote" data-page-target="quote-page"><span class="nav-icon">04</span>4. Devis</button>
+              <button class="nav-item" id="financial-step-button" type="button" data-step="financial" data-page-target="financial-data-page"><span class="nav-icon">05</span>5. Données financières</button>
+              <button class="nav-item" id="report-step-button" type="button" data-step="report" data-page-target="report-page"><span class="nav-icon">06</span>6. Étude client</button>
+            </div>
+            <span class="is-hidden" aria-hidden="true">4. Données financières</span>
+          </nav>
+          <div class="sidebar-footer"><span class="status-indicator"></span>Environnement local</div>
+        </aside>
+        <main class="main-content" aria-labelledby="module-title">
+          <div class="breadcrumb"><span>Accueil</span><span>/</span><strong id="breadcrumb-module">Coordonnées client</strong></div>
+          <section class="module-header"><div><p class="eyebrow">Espace de travail</p><h1 id="module-title">Coordonnées client</h1><p id="module-description">Saisissez les données client puis passez à la localisation et au calepinage.</p></div><span class="module-status">Moteur V41 actif</span></section>
+          <section id="cartography-module" class="cartography-module" aria-label="Application photovoltaïque">
+            <section id="client-page" class="application-step-view application-page is-active" aria-label="Étape coordonnées client" aria-hidden="false">
+              <form id="client-form" class="gps-panel client-step-form" aria-label="Coordonnées client">
+                <div class="gps-field">
+                  <label for="client-first-name-input">Prénom</label>
+                  <input id="client-first-name-input" type="text" placeholder="Prénom" autocomplete="given-name" required>
+                </div>
+                <div class="gps-field">
+                  <label for="client-last-name-input">Nom</label>
+                  <input id="client-last-name-input" type="text" placeholder="Nom" autocomplete="family-name" required>
+                </div>
+                <div class="gps-field">
+                  <label for="client-phone-input">Téléphone</label>
+                  <input id="client-phone-input" type="tel" placeholder="Téléphone" autocomplete="tel">
+                </div>
+                <div class="gps-field">
+                  <label for="client-email-input">E-mail</label>
+                  <input id="client-email-input" type="email" placeholder="E-mail" autocomplete="email">
+                </div>
+                <div class="gps-field">
+                  <label for="client-street-input">Adresse</label>
+                  <input id="client-street-input" type="text" placeholder="Numéro et voie" autocomplete="street-address">
+                </div>
+                <div class="gps-field">
+                  <label for="client-postcode-input">Code postal</label>
+                  <input id="client-postcode-input" type="text" inputmode="numeric" placeholder="Code postal">
+                </div>
+                <div class="gps-field">
+                  <label for="client-city-input">Ville</label>
+                  <input id="client-city-input" type="text" placeholder="Ville">
+                </div>
+                <section class="client-raw-import" aria-label="Import client brut">
+                  <h3>Import infos client brutes</h3>
+                  <label for="client-raw-input">Collez les informations client (nom, adresse, telephone, email)</label>
+                  <textarea
+                    id="client-raw-input"
+                    rows="5"
+                    placeholder="Exemple:\nJean Dupont\n12 rue des Lilas\n75015 Paris\n06 12 34 56 78\njean.dupont@email.fr"
+                  ></textarea>
+                  <div class="client-raw-import-actions">
+                    <button id="client-raw-parse-button" type="button" class="secondary-action">Analyser et remplir</button>
+                  </div>
+                  <p id="client-raw-parse-status" class="client-address-status" aria-live="polite"></p>
+                </section>
+                <div class="gps-actions">
+                  <button id="client-verify-address-button" type="button" class="secondary-action">Verifier / corriger l'adresse</button>
+                  <button id="client-next-button" type="button">Continuer vers le calepinage</button>
+                </div>
+                <section class="layout-control-section" aria-label="Consommation électrique">
+                  <h3>Consommation électrique</h3>
+                  <label for="client-annual-consumption-kwh">Consommation annuelle du client</label>
+                  <div class="input-with-unit">
+                    <input
+                      id="client-annual-consumption-kwh"
+                      name="annualConsumptionKwh"
+                      type="number"
+                      min="0"
+                      step="1"
+                      inputmode="numeric"
+                      placeholder="Exemple : 10000"
+                    >
+                    <span>kWh/an</span>
+                  </div>
+                  <p>Indiquez la consommation annuelle figurant sur la facture d’électricité du client.</p>
+                  <small>Cette valeur sera utilisée pour l’étude de rentabilité.</small>
+                </section>
+                <p id="client-form-status" class="client-address-status" aria-live="polite"></p>
+              </form>
+            </section>
+
+            <section id="layout-page-v11" class="application-step-view application-page is-hidden" aria-label="Étape localisation et calepinage" aria-hidden="true" hidden>
+              <section id="layout-page-v11-content" class="location-layout-page layout-page-v11">
+                <header class="layout-page-header">
+                  <div class="layout-page-header-main">
+                    <div>
+                      <span class="layout-step-label">Étape 2</span>
+                      <h1>Localisation et calepinage</h1>
+                      <p id="layout-site-address">Adresse du site</p>
+                    </div>
+                    <div class="layout-page-header-actions">
+                      <button id="return-client-button" type="button" class="secondary-button">Retour aux coordonnées client</button>
+                    </div>
+                  </div>
+                  <div class="layout-page-header-meta is-hidden" aria-hidden="true">
+                    <strong id="hero-project-name">Étude photovoltaïque</strong>
+                    <strong id="hero-client-name">Client non renseigné</strong>
+                    <strong id="hero-project-address">Adresse non renseignée</strong>
+                    <strong id="hero-project-reference">-</strong>
+                    <strong id="project-reference-display">-</strong>
+                    <strong id="project-client-name-display">Client non renseigné</strong>
+                    <strong id="project-address-display">Adresse non renseignée</strong>
+                    <strong id="project-phone-display">Non renseigné</strong>
+                    <strong id="project-email-display">Non renseigné</strong>
+                    <strong id="project-location-status-display">NON VALIDÉE</strong>
+                  </div>
+                </header>
+
+                <section class="location-search-panel client-address-search" aria-label="Recherche de la maison">
+                  <div id="automatic-location-status" class="automatic-location-status" aria-live="polite"></div>
+                </section>
+
+                <section class="location-layout-workspace layout-workspace-v11" aria-label="Espace localisation et calepinage">
+                  <section id="production-study-section" hidden aria-hidden="true"></section>
+                  <aside class="layout-controls draw-objects-panel layout-sidebar-v11" aria-label="Outils calepinage">
+                    <section id="manual-panel-section" hidden aria-hidden="true"></section>
+                    <section id="roof-energy-section" hidden aria-hidden="true">
+                      <h3>Configuration des panneaux</h3>
+                      <p>Placement des panneaux</p>
+                      <p>Modification</p>
+                      <p>Production</p>
+                      <p>Orientation géographique</p>
+                      <p>Pente de la toiture (%)</p>
+                      <p>Calculer la production</p>
+                    </section>
+                    <input id="desired-panel-count" type="number" min="1" max="500" step="1" required value="" hidden>
+                    <select id="manual-panel-orientation" hidden>
+                      <option value="portrait">Portrait</option>
+                      <option value="landscape">Paysage</option>
+                    </select>
+                    <input id="active-roof-tilt" type="number" min="0" max="90" step="0.1" value="16.7" hidden>
+                    <select id="active-roof-azimuth-mode" hidden>
+                      <option value="auto">Automatique</option>
+                      <option value="manual">Manuel</option>
+                    </select>
+                    <input id="active-roof-azimuth" type="number" min="0" max="359" step="1" placeholder="0-359" hidden>
+                    <button id="reverse-active-roof-azimuth-button" type="button" class="secondary-button" hidden>Inverser de 180°</button>
+                    <input id="layout-panel-width" type="number" min="0.5" step="0.001" value="1.134" readonly hidden>
+                    <input id="layout-panel-height" type="number" min="0.5" step="0.001" value="1.961" readonly hidden>
+                    <input id="layout-panel-power" type="number" min="0.1" step="0.001" value="0.500" readonly hidden>
+                    <button id="cancel-manual-panel-placement-button" type="button" class="secondary-button is-hidden">Terminer l’ajout</button>
+                    <p id="manual-panel-placement-status" aria-live="polite"></p>
+                    <input id="panel-layout-angle" type="range" min="-180" max="180" step="1" value="0" hidden>
+                    <input id="panel-layout-angle-value" type="number" min="-180" max="180" step="1" value="0" hidden>
+                    <button id="optimize-layout-button" type="button" hidden>Optimiser</button>
+                    <div id="selection-toolbar" class="selection-toolbar is-hidden" aria-label="Rotation de la sélection">
+                      <button id="selection-rotate-left-button" type="button" class="secondary-button">−5°</button>
+                      <span id="panel-rotation-angle">0°</span>
+                      <button id="selection-rotate-right-button" type="button" class="secondary-button">+5°</button>
+                    </div>
+                  </aside>
+
+                  <main class="map-column layout-map-column-v11 layout-main-v11" aria-label="Carte de calepinage photovoltaïque">
+                    <div class="layout-map-toolbar-v11" hidden aria-hidden="true"></div>
+                    <details class="layout-map-options-toolbar layout-map-toolbar-v11" open>
+                      <summary class="layout-map-options-toggle">Options carte</summary>
+                      <div class="layout-map-options-content" aria-live="polite">
+                        <div class="map-provider-info">
+                          <span>Fond actif</span>
+                          <strong id="active-map-provider">Orthophoto IGN</strong>
+                        </div>
+                        <div class="map-site-info">
+                          <span>Site étudié</span>
+                          <strong id="map-site-address">Adresse site non localisée</strong>
+                        </div>
+                        <div class="map-layer-grid" role="group" aria-label="Choix du fond cartographique">
+                          <button type="button" class="map-layer-button is-active" data-layer="osm">OpenStreetMap</button>
+                          <button type="button" class="map-layer-button" data-layer="ignPlan">Plan IGN</button>
+                          <button type="button" class="map-layer-button" data-layer="ignOrthophoto">Orthophoto IGN</button>
+                          <button type="button" class="map-layer-button" data-layer="cadastre">Cadastre</button>
+                          <button type="button" class="map-layer-button" data-layer="googleSatellite">Google Satellite</button>
+                          <button type="button" class="map-layer-button" data-layer="appleSatellite">Apple Satellite</button>
+                        </div>
+                        <div class="layout-map-quick-actions">
+                          <button id="recenter-layout-map-button" type="button" class="secondary-button">Recentrer sur le site</button>
+                          <button id="toggle-layout-map-height-button" type="button" class="secondary-button">Agrandir la carte</button>
+                        </div>
+                        <div class="is-hidden" aria-hidden="true">
+                          <input type="radio" name="cartography-layer" value="osm" checked>
+                          <input type="radio" name="cartography-layer" value="ignPlan">
+                          <input type="radio" name="cartography-layer" value="ignOrthophoto">
+                          <input type="radio" name="cartography-layer" value="cadastre">
+                          <input type="radio" name="cartography-layer" value="googleSatellite">
+                          <input type="radio" name="cartography-layer" value="appleSatellite">
+                        </div>
+                        <p id="layer-availability" class="layer-availability" role="status" hidden></p>
+                      </div>
+                    </details>
+                    <section class="map-panel" aria-label="Carte interactive">
+                      <div class="map-provider-chip" aria-label="Fournisseur cartographique actif">Fournisseur actif : leaflet-osm</div>
+                      <div class="layout-map-shell-v11">
+                        <div id="layout-map-loading" class="layout-map-loading">Chargement de la carte…</div>
+                        <div id="leaflet-error" class="map-error" role="status" hidden></div>
+                        <div id="layout-map-v11" class="leaflet-map layout-map-v11" aria-label="Carte de calepinage photovoltaïque"></div>
+                        <div id="google-map" class="google-map" aria-label="Carte Google Satellite" hidden></div>
+                      </div>
+                      <p id="cursor-coordinates" class="cursor-coordinates">Curseur : --.--, --.--</p>
+                    </section>
+
+                    <section class="layout-bottom-dock" aria-label="Commandes calepinage">
+                      <div class="layout-bottom-line layout-bottom-line-roof" aria-label="Gestion des toitures">
+                        <button id="reset-map-before-new-roof-button" type="button" class="secondary-button floating-button" title="Réinitialiser la carte avant de tracer une nouvelle toiture">Réinitialiser carte</button>
+                        <button id="draw-roof-button" type="button" class="secondary-button floating-button" title="Ajouter une toiture">+ Toiture</button>
+                        <button id="validate-roof-button" type="button" class="secondary-button floating-button" title="Valider le tracé" disabled>Valider</button>
+                        <button id="edit-roof-button" type="button" class="secondary-button floating-button" title="Modifier la toiture active">Modifier</button>
+                        <button id="draw-delete-polygon" type="button" class="secondary-button floating-button" title="Effacer la toiture active">Effacer</button>
+                        <button id="unlock-roof-button" type="button" class="secondary-button floating-button is-hidden" title="Déverrouiller la toiture">Déverrouiller</button>
+                        <button id="roof-zoom-button" type="button" class="secondary-button floating-button" title="Centrer la toiture active">Zoom</button>
+
+                        <div class="layout-bottom-kpis" aria-label="Résumé toiture active">
+                          <div class="floating-roof-kpi">
+                            <span>Toiture active</span>
+                            <strong id="layout-roof-id">Aucune toiture</strong>
+                          </div>
+                          <div class="floating-roof-kpi">
+                            <span>Surface</span>
+                            <strong id="floating-roof-area-value">-</strong>
+                          </div>
+                          <div class="floating-roof-kpi">
+                            <span>Orientation</span>
+                            <strong id="active-roof-azimuth-label">-</strong>
+                          </div>
+                          <div class="floating-roof-kpi">
+                            <span>Pente</span>
+                            <strong id="active-roof-tilt-label">16,7°</strong>
+                          </div>
+                          <div class="floating-roof-kpi">
+                            <span>État</span>
+                            <strong id="active-roof-status" class="status-badge">Non dessinée</strong>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div class="layout-bottom-line layout-bottom-line-panels panel-v41-controls" aria-label="Calepinage">
+                        <div class="panel-v41-toolbar-row panel-v41-toolbar-line2">
+                          <div class="panel-v41-stack panel-v41-nb-max-stack">
+                            <div class="floating-field-block">
+                              <label for="requested-panel-count">Nb</label>
+                              <input id="requested-panel-count" type="number" min="1" step="1" value="" placeholder="Nombre demandé">
+                            </div>
+                            <div class="floating-field-block floating-max-block">
+                              <span>Max</span>
+                              <input id="maximum-panel-count" type="number" min="0" step="1" value="" readonly aria-label="Maximum de panneaux possible">
+                              <p id="desired-panel-count-status" class="desired-panel-count-status" aria-live="polite">Maximum possible</p>
+                            </div>
+                          </div>
+
+                          <fieldset class="layout-orientation floating-orientation" aria-label="Orientation des panneaux">
+                            <legend>Orientation</legend>
+                            <label><input id="panel-orientation-portrait" type="radio" name="layout-orientation" value="portrait" checked> Portrait</label>
+                            <label><input id="panel-orientation-landscape" type="radio" name="layout-orientation" value="landscape"> Paysage</label>
+                          </fieldset>
+                          <select id="panel-orientation" hidden>
+                            <option value="portrait">Portrait</option>
+                            <option value="landscape">Paysage</option>
+                          </select>
+
+                          <div class="floating-field-block panel-v41-slope-field">
+                            <label for="active-roof-slope-percent">Pente (%)</label>
+                            <input id="active-roof-slope-percent" type="number" min="0" max="300" step="1" value="30">
+                          </div>
+
+                          <div class="panel-v41-stack panel-v41-manual-stack">
+                            <div class="floating-field-block floating-max-block">
+                              <label for="manual-panel-count">Nombre manuel</label>
+                              <input id="manual-panel-count" type="number" min="1" max="50" step="1" value="1">
+                            </div>
+                            <button id="add-manual-panels-button" type="button" class="secondary-button floating-button" disabled>Ajouter un panneau manuellement</button>
+                          </div>
+
+                          <div class="panel-v41-action-group">
+                            <button id="reset-layout-v41-button" type="button" class="secondary-button floating-button" title="Supprimer toutes les toitures et tous les panneaux">Réinitialiser</button>
+                            <button id="generate-layout-button" type="button" class="primary-button floating-button" title="Générer le calepinage">Générer</button>
+                            <button id="lock-roof-panels-button" type="button" class="primary-button floating-button panel-lock-action">Verrouiller</button>
+                            <button id="delete-selected-panels-button" type="button" class="danger-button floating-button">Supprimer</button>
+                          </div>
+
+                          <div class="panel-v41-extra-actions">
+                            <button id="move-map-mode-button" type="button" class="secondary-button floating-button">Sélection</button>
+                            <button id="move-selected-panel-button" type="button" class="secondary-button floating-button is-hidden" hidden>Déplacer</button>
+                            <button id="rotate-layout-left-button" type="button" class="secondary-button floating-button" title="Rotation gauche">↶</button>
+                            <button id="rotate-layout-right-button" type="button" class="secondary-button floating-button" title="Rotation droite">↷</button>
+                            <button id="unlock-roof-panels-button" type="button" class="secondary-button floating-button" hidden>Déverrouiller</button>
+                            <button id="duplicate-selected-panels-v41" type="button" class="secondary-button floating-button" disabled>Dupliquer</button>
+                            <button id="generate-study-image-button" type="button" class="secondary-button floating-button" title="Générer l'image officielle de l'étude" hidden aria-hidden="true" tabindex="-1">🖼 Générer l'image de l'étude</button>
+                            <button id="calculate-project-production-button" type="button" class="primary-button floating-button floating-production-inline" title="Calculer la production + générer l'image étude">Calculer production + image</button>
+                          </div>
+                        </div>
+
+                        <p id="production-status" class="floating-production-status" aria-live="polite">Recalcul requis</p>
+                        <div class="floating-placed-block" aria-live="polite">
+                          <span>Placés :</span>
+                          <strong id="layout-panel-count"><span id="installed-panel-count">0</span></strong>
+                          <span id="installed-power" hidden>0 kWc</span>
+                          <span id="installed-panel-area" hidden>0 m2</span>
+                          <span>/</span>
+                          <strong id="layout-requested-panel-count">-</strong>
+                        </div>
+
+                        <p id="panel-v41-help" class="panel-v41-help">
+                          Tracez d’abord la ligne de gouttière. La deuxième ligne dessinée détermine automatiquement l’orientation du pan.
+                        </p>
+
+                        <div
+                          id="panel-v41-message"
+                          class="panel-v41-message"
+                          role="status"
+                          aria-live="polite"
+                        ></div>
+                      </div>
+                    </section>
+                  </main>
+                </section>
+              </section>
+            </section>
+
+            <section id="production-study-page" class="application-step-view application-page is-hidden" aria-label="Étape étude de production" aria-hidden="true" hidden>
+              <section class="production-page">
+                <header class="sctd-hero-banner production-hero" aria-label="Bandeau étude de production SCTD">
+                  <div class="sctd-hero-brand">
+                    <img class="official-logo official-logo--hero" src="/assets/logo-officiel.jpg" alt="Logo officiel SCTD" onerror="this.hidden=true;">
+                    <div>
+                      <p class="sctd-hero-kicker">SCTD Industries</p>
+                      <h2>Étude de Production</h2>
+                    </div>
+                  </div>
+                  <div class="sctd-hero-grid">
+                    <div>
+                      <span>Projet</span>
+                      <strong id="production-project-name">Étude photovoltaïque</strong>
+                    </div>
+                    <div>
+                      <span>Client</span>
+                      <strong id="production-client-name">Client non renseigné</strong>
+                    </div>
+                    <div>
+                      <span>Adresse</span>
+                      <strong id="production-project-address">Adresse non renseignée</strong>
+                    </div>
+                    <div>
+                      <span>Référence dossier</span>
+                      <strong id="production-project-reference">-</strong>
+                    </div>
+                  </div>
+                </header>
+
+                <section class="production-grid" aria-label="Synthèse production">
+                  <article class="production-card production-card--capture">
+                    <section class="production-layout-preview">
+                      <h3>Vue de l’implantation photovoltaïque</h3>
+                      <div id="production-layout-image-container">
+                        <img id="production-layout-image" alt="Vue de la maison et implantation des panneaux photovoltaïques" hidden>
+                      </div>
+                      <div id="production-layout-image-placeholder">
+                        Calculez la production pour générer la vue du calepinage.
+                      </div>
+                    </section>
+                  </article>
+
+                  <article class="production-card production-card--kpis">
+                    <h3>Total de l’installation</h3>
+                    <p>Panneaux : <strong id="production-summary-total-panels">0</strong></p>
+                    <p>Puissance installée : <strong id="production-summary-installed-power">0.00 kWc</strong></p>
+                    <p>Production annuelle : <strong id="production-summary-annual">0 kWh/an</strong></p>
+                    <p>Économie annuelle : <strong id="production-summary-savings">0 € / an</strong></p>
+                    <p>Retour sur investissement : <strong id="production-summary-roi">-</strong></p>
+                    <span id="production-total-panel-count" hidden>0</span>
+                    <span id="production-total-installed-power" hidden>0.00 kWc</span>
+                    <span id="production-total-annual" hidden>0 kWh/an</span>
+                    <span id="production-total-monthly" hidden>0 kWh/mois</span>
+                  </article>
+
+                  <article class="production-card production-card--kpis">
+                    <h3>Base production V41</h3>
+                    <p>Nombre de panneaux : <strong id="production-v41-base-panel-count">0</strong></p>
+                    <p>Puissance unitaire : <strong id="production-v41-base-panel-power">500 Wc</strong></p>
+                    <p>Puissance installée : <strong id="production-v41-base-installed-power-wp">0 Wc</strong></p>
+                    <p>Puissance installée : <strong id="production-v41-base-installed-power-kwp">0,00 kWc</strong></p>
+                    <p>Répartition par toiture :</p>
+                    <ul id="production-v41-base-roofs">
+                      <li>Aucune toiture avec panneaux.</li>
+                    </ul>
+                  </article>
+                </section>
+
+                <section class="production-card">
+                  <div class="production-card-header">
+                    <h3>Production par toiture</h3>
+                    <button id="calculate-project-production-button-page" type="button" class="secondary-action">Calculer la production</button>
+                  </div>
+                  <p id="production-status-page" class="production-status">Le calepinage a changé. Recalculez la production.</p>
+                  <div class="production-table-wrapper">
+                    <table class="production-table">
+                      <thead>
+                        <tr>
+                          <th>Toiture</th>
+                          <th>Panneaux</th>
+                          <th>Puissance</th>
+                          <th>Orientation</th>
+                          <th>Inclinaison</th>
+                          <th>Productible spécifique</th>
+                          <th>Production annuelle</th>
+                        </tr>
+                      </thead>
+                      <tbody id="production-by-roof-body-page">
+                        <tr>
+                          <td colspan="7">Aucun calcul de production.</td>
+                        </tr>
+                      </tbody>
+                      <tbody id="production-by-roof-body" hidden aria-hidden="true"></tbody>
+                    </table>
+                  </div>
+                </section>
+
+                <section class="production-grid">
+                  <article class="production-card">
+                    <h3>Graphiques mensuels</h3>
+                    <div id="production-monthly-chart" class="monthly-chart-bars"></div>
+                  </article>
+                  <article class="production-card">
+                    <h3>Prévisualisation PDF</h3>
+                    <ul class="pdf-outline">
+                      <li>Couverture : logo SCTD, calepinage, résumé projet</li>
+                      <li>Détails toiture par toiture</li>
+                      <li>Graphiques mensuels</li>
+                      <li>Analyse financière et rentabilité (sans indicateur IRR)</li>
+                      <li>Synthèse finale installation</li>
+                    </ul>
+                  </article>
+                </section>
+              </section>
+            </section>
+
+            <section id="financial-data-page" class="application-step-view application-page is-hidden" aria-label="Étape données financières" aria-hidden="true" hidden>
+              <section class="production-page">
+                <header class="sctd-hero-banner" aria-label="Bandeau données financières SCTD">
+                  <div class="sctd-hero-brand">
+                    <img class="official-logo official-logo--hero" src="/assets/logo-officiel.jpg" alt="Logo officiel SCTD" onerror="this.hidden=true;">
+                    <div>
+                      <p class="sctd-hero-kicker">SCTD Industries</p>
+                      <h2>Données financières</h2>
+                    </div>
+                  </div>
+                </header>
+
+                <section class="production-card" aria-label="Documents à inclure dans le rapport">
+                  <div class="production-card-header">
+                    <h3>DOCUMENTS À INCLURE DANS LE RAPPORT</h3>
+                    <div class="single-line-diagram-actions-v1">
+                      <button id="report-options-select-all-v1" type="button" class="secondary-action">Tout sélectionner</button>
+                      <button id="report-options-clear-all-v1" type="button" class="secondary-action">Tout désélectionner</button>
+                    </div>
+                  </div>
+                  <div class="report-options-grid-v1">
+                    <label><input type="checkbox" id="report-option-cover-v1"> Page de garde</label>
+                    <label><input type="checkbox" id="report-option-projectSummary-v1"> Synthèse du projet</label>
+                    <label><input type="checkbox" id="report-option-layout-v1"> Implantation photovoltaïque</label>
+                    <label><input type="checkbox" id="report-option-production-v1"> Étude de production</label>
+                    <label><input type="checkbox" id="report-option-finance-v1"> Analyse financière</label>
+                    <label><input type="checkbox" id="report-option-quotation-v1"> Devis</label>
+                    <label><input type="checkbox" id="report-option-electricalDiagram-v1"> Schéma unifilaire</label>
+                    <label><input type="checkbox" id="report-option-equipment-v1"> Matériels sélectionnés</label>
+                    <label><input type="checkbox" id="report-option-warranties-v1"> Garanties</label>
+                    <label><input type="checkbox" id="report-option-terms-v1"> Conditions générales</label>
+                    <label><input type="checkbox" id="report-option-annexes-v1"> Annexes techniques</label>
+                  </div>
+                  <div class="single-line-diagram-actions-v1">
+                    <button id="report-profile-commercial-v1" type="button" class="secondary-action">Profil commercial</button>
+                    <button id="report-profile-technical-v1" type="button" class="secondary-action">Profil technique</button>
+                    <button id="report-profile-complete-v1" type="button" class="secondary-action">Dossier complet</button>
+                    <button id="report-preview-generate-v1" type="button" class="primary-action">Générer l’aperçu</button>
+                    <button id="report-download-pdf-v1" type="button" class="primary-action">Télécharger le PDF</button>
+                  </div>
+                </section>
+
+                <section class="production-card" aria-label="Facture et consommation du client">
+                  <h3>Consommation client</h3>
+                  <p class="financial-source-note">Consommation annuelle issue de la fiche client</p>
+                  <div class="financial-grid">
+                    <input id="financial-annual-consumption-kwh" type="number" hidden>
+                    <label>Consommation annuelle du client (kWh/an)
+                      <input id="financial-client-consumption-kwh" type="number" readonly>
+                    </label>
+                    <button id="financial-edit-client-consumption-button" type="button" class="secondary-action">Modifier dans la fiche client</button>
+                  </div>
+                </section>
+
+                <section class="production-card" aria-label="Tarif électrique">
+                  <h3>Tarif électrique</h3>
+                  <div class="financial-grid">
+                    <label for="electricity-price-euro-per-kwh">Tarif de l’électricité</label>
+                    <div class="input-with-unit">
+                      <input id="electricity-price-euro-per-kwh" type="number" min="0" step="0.001" value="0.24">
+                      <span>€/kWh</span>
+                    </div>
+                    <label>Coût annuel calculé
+                      <input id="financial-annual-electricity-cost-euro" type="text" readonly>
+                    </label>
+                  </div>
+                  <p id="financial-coherence-warning" class="production-status" aria-live="polite"></p>
+                </section>
+
+                <section class="production-card" aria-label="Batterie">
+                  <h3>Batterie</h3>
+                  <div class="financial-grid">
+                    <label>Capacité batterie
+                      <select id="battery-capacity-kwh">
+                        <option value="">Sans batterie</option>
+                        <option value="5.12">Batterie 5,12 kWh</option>
+                        <option value="15.36">Batterie 15,36 kWh</option>
+                      </select>
+                    </label>
+                    <p id="battery-limits-summary">Charge max: 5 kW | Décharge max: 5 kW | Décharge max: 85% | Réserve min: 15%</p>
+                  </div>
+                </section>
+
+                <section class="production-card" aria-label="Devis">
+                  <h3>Coût réel de l’installation</h3>
+                  <div class="financial-grid">
+                    <p>Référence devis : <strong id="financial-quote-reference">Aucun devis</strong></p>
+                    <p>Montant TTC : <strong id="financial-installation-cost-ttc">Indisponible</strong></p>
+                    <p id="financial-installation-cost-source">Créez ou validez le devis afin d’intégrer le coût réel de l’installation dans le calcul de rentabilité.</p>
+                    <button id="refresh-installation-cost-from-quote-button" type="button" class="secondary-action">Actualiser depuis le devis</button>
+                  </div>
+                </section>
+
+                <section class="production-card" aria-label="Hypothèses de calcul">
+                  <h3>Projection</h3>
+                  <div class="financial-grid">
+                    <label>Durée de projection (ans)<input id="financial-projection-years" type="number" min="1" step="1" value="20"></label>
+                    <label>Hausse annuelle de l’électricité (%)<input id="financial-electricity-increase-percent" type="number" min="0" step="0.01" value="4"></label>
+                    <label>Dégradation panneaux annuelle (%)<input id="financial-panel-degradation-percent" type="number" min="0" step="0.01" value="0.5"></label>
+                  </div>
+                </section>
+
+                <section class="production-card" aria-label="Rentabilité">
+                  <div class="production-card-header">
+                    <h3>Rentabilité</h3>
+                    <button id="calculate-profitability-button" type="button" class="primary-action">Calculer la rentabilité</button>
+                  </div>
+                  <p id="profitability-status" class="production-status" aria-live="polite">Les données ont changé. Recalculez les résultats.</p>
+                  <div class="financial-kpis" id="financial-kpis"></div>
+                  <div class="production-table-wrapper">
+                    <table class="production-table">
+                      <thead>
+                        <tr>
+                          <th>Année</th>
+                          <th>Consommation client</th>
+                          <th>Production photovoltaïque</th>
+                          <th>Autoconsommation directe</th>
+                          <th>Énergie batterie</th>
+                          <th>Achat réseau</th>
+                          <th>Prix kWh</th>
+                          <th>Facture sans PV</th>
+                          <th>Facture avec PV</th>
+                          <th>Économie</th>
+                          <th>Économie cumulée</th>
+                          <th>Solde après investissement</th>
+                        </tr>
+                      </thead>
+                      <tbody id="financial-yearly-body">
+                        <tr><td colspan="12">Aucun calcul financier.</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+
+                <section class="production-card" aria-label="Rapport financier">
+                  <h3>Analyse financière et rentabilité</h3>
+                  <p id="financial-report-disclaimer">La rentabilité est estimée à partir de la consommation annuelle indiquée sur la facture du client et d’un profil de consommation réel ou estimé.</p>
+                  <p id="financial-profile-type">Profil : estimé à partir de la consommation annuelle</p>
+                  <div id="financial-report-summary"></div>
+                </section>
+              </section>
+            </section>
+
+            <section id="quote-page" class="application-step-view application-page is-hidden" aria-label="Étape devis" aria-hidden="true" hidden></section>
+            <section id="report-page" class="application-step-view application-page is-hidden" aria-label="Étape rapport" aria-hidden="true" hidden></section>
+            <section id="study-quote-page" class="application-step-view application-page is-hidden" aria-label="Espace étude devis" aria-hidden="true" hidden></section>
+            <section id="crm-page" class="application-step-view application-page is-hidden" aria-label="Espace CRM" aria-hidden="true" hidden></section>
+          </section>
+          <footer class="app-footer" aria-label="Pied de page SCTD">
+            <span class="app-footer-brand"><img class="official-logo official-logo--footer" src="/assets/logo-officiel.jpg" alt="Logo officiel SCTD" onerror="this.hidden=true;this.nextElementSibling.hidden=false;"><span hidden>SCTD Industries</span></span>
+            <span>Étude photovoltaïque</span>
+            <span id="app-footer-reference">Référence : -</span>
+          </footer>
+          <section class="module-placeholder is-hidden" aria-live="polite"><div class="placeholder-symbol" aria-hidden="true">+</div><h2 id="placeholder-title">Module Projets</h2><p id="placeholder-message">Cet espace accueillera prochainement les écrans du module.</p><span class="development-label">Module en cours de développement</span></section>
+          <section id="pdf-report-preview-modal-v1" class="pdf-report-preview-modal-v1 is-hidden" aria-hidden="true" hidden>
+            <div class="pdf-report-preview-panel-v1">
+              <header class="pdf-report-preview-header-v1">
+                <h3>Aperçu dossier client</h3>
+                <button id="pdf-report-preview-close-v1" type="button" class="secondary-action">Fermer</button>
+              </header>
+              <div class="pdf-report-preview-meta-v1" id="pdf-report-preview-meta-v1"></div>
+              <iframe id="pdf-report-preview-frame-v1" title="Aperçu PDF dossier client"></iframe>
+              <div class="single-line-diagram-actions-v1">
+                <button id="pdf-report-preview-regenerate-v1" type="button" class="secondary-action">Régénérer</button>
+                <button id="pdf-report-preview-download-v1" type="button" class="primary-action">Télécharger le PDF</button>
+              </div>
+            </div>
+          </section>
+        </main>
+      </div>
+    </div>
+    <script
+      defer
+      src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+      integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+      crossorigin=""
+    ></script>
+    <script
+      defer
+      src="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.js"
+      crossorigin=""
+    ></script>
+    <script>
+      window.__APP_CONFIG__ = window.__APP_CONFIG__ || {};
+      window.__APP_CONFIG__.googleMapsApiKey =
+        window.__APP_CONFIG__.googleMapsApiKey ||
+        document.querySelector('meta[name="google-maps-api-key"]')?.content || "";
+      window.__APP_CONFIG__.officialLogoUrl =
+        window.__APP_CONFIG__.officialLogoUrl ||
+        "/assets/logo-officiel.jpg";
+    </script>
+    <script
+      defer
+      src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"
+      crossorigin=""
+    ></script>
+    <script type="module" defer src="/js/app.js?cb=20260730-pdf-modular-bridge-v1"></script>
+  </body>
+</html>

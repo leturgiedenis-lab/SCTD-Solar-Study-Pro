@@ -1,0 +1,18 @@
+<section class="pdf-page">
+  <div class="pdf-page__content">
+    {% set moduleTitle = "Annexes techniques" %}
+    {% include "partials/header.html" %}
+    <h2 class="pdf-section-title">Annexes techniques fournies</h2>
+    <div class="annexes-list">
+      {% for annex in annexes %}
+      <article class="annex-item">
+        <h3>{{ annex.title }}</h3>
+        {% if annex.imageUrl %}
+          <img class="annex-image" src="{{ annex.imageUrl }}" alt="{{ annex.title }}">
+        {% endif %}
+      </article>
+      {% endfor %}
+    </div>
+  </div>
+  {% include "partials/footer.html" %}
+</section>

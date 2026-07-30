@@ -1,0 +1,9 @@
+{
+  "name": "sctd-solar-study-pro-pdf-tools",
+  "private": true,
+  "scripts": {
+    "pdf:server": "npm --prefix pdf-server run server",
+    "pdf:test": "npm --prefix pdf-server run test:pdf",
+    "pdf:smoke": "npm --prefix pdf-server run smoke:pdf"
+  }
+}

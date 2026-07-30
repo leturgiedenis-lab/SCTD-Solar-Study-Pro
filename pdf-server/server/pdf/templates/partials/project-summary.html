@@ -1,0 +1,33 @@
+<section class="pdf-page">
+  <div class="pdf-page__content">
+    {% set moduleTitle = "Synthèse du projet" %}
+    {% include "partials/header.html" %}
+    <h2 class="pdf-section-title">Synthèse du projet</h2>
+    <div class="pdf-grid-4">
+      <div class="pdf-kpi"><span class="pdf-kpi__label">Puissance</span><span class="pdf-kpi__value">{{ project.powerKwc if project.powerKwc else "À renseigner" }}</span></div>
+      <div class="pdf-kpi"><span class="pdf-kpi__label">Panneaux</span><span class="pdf-kpi__value">{{ project.panelCount if project.panelCount else "-" }}</span></div>
+      <div class="pdf-kpi"><span class="pdf-kpi__label">Production annuelle</span><span class="pdf-kpi__value">{{ production.annualKwh if production.annualKwh else "-" }}</span></div>
+      <div class="pdf-kpi"><span class="pdf-kpi__label">Économies annuelles</span><span class="pdf-kpi__value">{{ finance.annualSavings if finance.annualSavings else "-" }}</span></div>
+    </div>
+    <div class="pdf-grid-2" style="margin-top:6mm;">
+      <article class="pdf-card">
+        <h3>Client</h3>
+        <p><strong>{{ client.fullName }}</strong></p>
+        <p>{{ client.address }} {{ client.postalCode }} {{ client.city }}</p>
+        {% if client.phone %}<p>{{ client.phone }}</p>{% endif %}
+        {% if client.email %}<p>{{ client.email }}</p>{% endif %}
+      </article>
+      <article class="pdf-card">
+        <h3>Projet</h3>
+        <p>Référence : {{ project.reference }}</p>
+        <p>Type : {{ project.installationType }}</p>
+        {% if project.orientation %}<p>Orientation : {{ project.orientation }}</p>{% endif %}
+        {% if project.slope %}<p>Pente : {{ project.slope }}</p>{% endif %}
+      </article>
+    </div>
+    {% if not production.available %}
+      <div class="pdf-note">Les résultats techniques seront disponibles après finalisation du calepinage.</div>
+    {% endif %}
+  </div>
+  {% include "partials/footer.html" %}
+</section>

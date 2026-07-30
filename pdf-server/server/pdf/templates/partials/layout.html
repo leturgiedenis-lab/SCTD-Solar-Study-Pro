@@ -1,0 +1,37 @@
+<section class="pdf-page">
+  <div class="pdf-page__content">
+    {% set moduleTitle = "Calepinage" %}
+    {% include "partials/header.html" %}
+    <h2 class="pdf-section-title">Implantation et calepinage</h2>
+    {% if project.layoutImageUrl %}
+      <figure class="layout-figure">
+        <img src="{{ project.layoutImageUrl }}" alt="Capture du calepinage">
+      </figure>
+    {% endif %}
+    <div class="pdf-grid-4" style="margin-top:5mm;">
+      <div class="pdf-kpi"><span class="pdf-kpi__label">Toitures</span><span class="pdf-kpi__value">{{ project.roofCount if project.roofCount else "-" }}</span></div>
+      <div class="pdf-kpi"><span class="pdf-kpi__label">Panneaux</span><span class="pdf-kpi__value">{{ project.panelCount if project.panelCount else "-" }}</span></div>
+      <div class="pdf-kpi"><span class="pdf-kpi__label">Puissance</span><span class="pdf-kpi__value">{{ project.powerKwc if project.powerKwc else "-" }}</span></div>
+      <div class="pdf-kpi"><span class="pdf-kpi__label">Orientation</span><span class="pdf-kpi__value">{{ project.orientation if project.orientation else "-" }}</span></div>
+    </div>
+    {% if project.roofs.length %}
+      <table class="pdf-table" style="margin-top:6mm;">
+        <thead>
+          <tr><th>Toiture</th><th>Panneaux</th><th>Puissance</th><th>Orientation</th><th>Pente</th></tr>
+        </thead>
+        <tbody>
+          {% for roof in project.roofs %}
+          <tr>
+            <td>{{ roof.name }}</td>
+            <td>{{ roof.panelCount }}</td>
+            <td>{{ roof.powerKwc }}</td>
+            <td>{{ roof.orientation }}</td>
+            <td>{{ roof.slope }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% endif %}
+  </div>
+  {% include "partials/footer.html" %}
+</section>

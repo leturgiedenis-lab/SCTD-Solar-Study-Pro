@@ -1,0 +1,31 @@
+<section class="pdf-page">
+  <div class="pdf-page__content">
+    {% set moduleTitle = "Devis complet" %}
+    {% include "partials/header.html" %}
+    <h2 class="pdf-section-title">Totaux et conditions de paiement</h2>
+    <div class="quote-summary-grid">
+      <section class="quote-payment">
+        <h3>Conditions de paiement</h3>
+        {% for item in quote.paymentSchedule %}
+        <p>{{ item.label }} : <strong>{{ item.amount }}</strong></p>
+        {% endfor %}
+        {% if quote.notes.length %}
+          <div class="quote-notes" style="margin-top:4mm; padding:0; border:0;">
+            <h3>Notes</h3>
+            <ul class="pdf-list">
+              {% for note in quote.notes %}<li>{{ note }}</li>{% endfor %}
+            </ul>
+          </div>
+        {% endif %}
+      </section>
+      <section class="quote-totals">
+        <h3>Totaux</h3>
+        <p>Total HT : <strong>{{ quote.subtotalExcludingTax }}</strong></p>
+        <p>TVA : <strong>{{ quote.taxAmount }}</strong></p>
+        <p>Total TTC : <strong>{{ quote.totalIncludingTax }}</strong></p>
+        <div class="quote-totals__net">NET À PAYER : {{ quote.totalIncludingTax }}</div>
+      </section>
+    </div>
+  </div>
+  {% include "partials/footer.html" %}
+</section>

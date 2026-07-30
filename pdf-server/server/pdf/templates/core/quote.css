@@ -1,0 +1,74 @@
+.quote-header-grid {
+  display: grid;
+  grid-template-columns: 1.1fr .9fr;
+  gap: 6mm;
+}
+
+.quote-company-box,
+.quote-client-box,
+.quote-meta-box,
+.quote-notes,
+.quote-payment,
+.quote-totals,
+.signature-group {
+  border: 1px solid var(--color-border);
+  border-radius: 4mm;
+  background: #ffffff;
+  padding: 4mm;
+}
+
+.quote-table__description {
+  width: 52%;
+}
+
+.quote-line-title {
+  font-weight: 700;
+  color: var(--color-primary);
+  margin-bottom: 1mm;
+}
+
+.quote-line-description,
+.quote-line-reference,
+.quote-line-bullets {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.quote-line-bullets {
+  margin: 1.2mm 0 0 4mm;
+  padding: 0;
+}
+
+.quote-line-bullets li {
+  margin-bottom: .8mm;
+}
+
+.quote-summary-grid {
+  display: grid;
+  grid-template-columns: 1fr .9fr;
+  gap: 6mm;
+}
+
+.quote-totals__net {
+  margin-top: 3mm;
+  padding-top: 2mm;
+  border-top: 2px solid var(--color-primary);
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--color-primary);
+}
+
+.signature-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6mm;
+}
+
+.signature-box {
+  min-height: 34mm;
+  border: 1px solid var(--color-border);
+  border-radius: 4mm;
+  margin-top: 3mm;
+  padding: 4mm;
+}

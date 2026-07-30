@@ -1,0 +1,67 @@
+{
+  "login": {
+    "authenticatedMarkers": [
+      "#order-list tbody tr",
+      "main table tbody tr",
+      "table.order-list tbody tr",
+      "table#history tbody tr",
+      "[data-testid='order-history-row']",
+      "[data-testid='order-history-table']"
+    ]
+  },
+  "orders": {
+    "ordersLink": [
+      "a[href*='order']",
+      "a[href*='history']"
+    ],
+    "ordersTable": [
+      "table",
+      ".orders"
+    ],
+    "orderRows": [
+      "main table tbody tr",
+      "main table tr",
+      "#order-list tbody tr",
+      "table#order-list tbody tr",
+      ".table tbody tr",
+      "tbody tr",
+      "table tr"
+    ],
+    "orderReference": [
+      "th:nth-child(1)",
+      "th[scope='row']",
+      "td:nth-child(1)",
+      "[data-col='reference']"
+    ],
+    "orderDate": [
+      "td:nth-child(2)",
+      "[data-col='date']"
+    ],
+    "orderStatus": [
+      "td:nth-child(5)",
+      "[data-col='status']"
+    ],
+    "orderTotal": [
+      "td:nth-child(3)",
+      "[data-col='total']"
+    ],
+    "nextPage": [
+      "a[rel='next']",
+      ".pagination-next a"
+    ]
+  },
+  "orderDetail": {
+    "customerName": ["#delivery-address .address_name", "#delivery-address", ".customer-name", "[data-col='customer']"],
+    "deliveryAddress": ["#delivery-address", ".addresses #delivery-address", ".delivery-address", "[data-col='delivery-address']", ".addresses"],
+    "billingAddress": ["#invoice-address", ".addresses #invoice-address", ".billing-address", "[data-col='billing-address']"],
+    "email": ["a[href^='mailto:']", ".customer-email"],
+    "phone": ["a[href^='tel:']", ".customer-phone"],
+    "productRows": ["table tbody tr", ".order-lines tr"],
+    "productReference": ["td:nth-child(1)", "[data-col='reference']"],
+    "productName": ["td:nth-child(2)", "[data-col='name']"],
+    "quantity": ["td:nth-child(3)", "[data-col='quantity']"],
+    "unitPrice": ["td:nth-child(4)", "[data-col='unit-price']"],
+    "lineTotal": ["td:nth-child(5)", "[data-col='line-total']"],
+    "documents": ["a[href*='pdf']", "a[href$='.pdf']", ".documents a"]
+  }
+}

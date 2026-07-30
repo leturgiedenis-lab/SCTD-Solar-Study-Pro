@@ -1,0 +1,16 @@
+{
+  "name": "sctd-pdf-server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "server": "node server.js",
+    "test:pdf": "node tests/pdf/runPdfTests.js",
+    "smoke:pdf": "node tests/pdf/pdfSmokeTest.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "nunjucks": "^3.2.4",
+    "pdf-lib": "^1.17.1",
+    "puppeteer": "^24.16.0"
+  }
+}

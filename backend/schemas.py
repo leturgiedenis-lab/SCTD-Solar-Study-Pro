@@ -1,0 +1,607 @@
+"""API contracts and input validation for Sprint 1."""
+
+import re
+from datetime import datetime
+from typing import Optional
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from backend.models import ClientStatus, ClientType, GpsStatus, ProjectStatus, StudyStatus
+
+
+class ClientCreate(BaseModel):
+    type_client: ClientType
+    nom: str = Field(min_length=1, max_length=160)
+    prenom: Optional[str] = Field(default=None, max_length=160)
+    raison_sociale: Optional[str] = Field(default=None, max_length=200)
+    email_principal: Optional[str] = None
+    telephone_principal: Optional[str] = Field(default=None, max_length=40)
+
+    @model_validator(mode="after")
+    def validate_identity(self):
+        self.nom = self.nom.strip()
+        if not self.nom:
+            raise ValueError("Le nom du client est obligatoire.")
+        if self.type_client == ClientType.PARTICULIER and not self.prenom:
+            raise ValueError("Le prénom est obligatoire pour un particulier.")
+        if self.type_client == ClientType.ENTREPRISE and not self.raison_sociale:
+            raise ValueError("La raison sociale est obligatoire pour une entreprise.")
+        if self.email_principal and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", self.email_principal):
+            raise ValueError("L'adresse email est invalide.")
+        return self
+
+
+class GpsRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    latitude: Optional[float]
+    longitude: Optional[float]
+    statut: GpsStatus
+    date_validation: Optional[datetime]
+
+
+class GpsUpdate(BaseModel):
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+
+
+class GpsValidation(BaseModel):
+    confirmer: bool
+
+
+class AddressRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    ligne_principale: Optional[str]
+    complement: Optional[str]
+    code_postal: Optional[str]
+    commune: Optional[str]
+    pays: str
+    statut_completude: str
+
+
+class ProjectRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    reference: str
+    titre: str
+    statut: ProjectStatus
+    client_nom: str
+    client_reference: str
+    adresse_site: AddressRead
+    point_gps: GpsRead
+
+
+class StudyRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    reference: str
+    statut: StudyStatus
+    projet: ProjectRead
+
+
+class ClientRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    reference: str
+    type_client: ClientType
+    nom: str
+    prenom: Optional[str]
+    raison_sociale: Optional[str]
+    email_principal: Optional[str]
+    telephone_principal: Optional[str]
+    statut: ClientStatus
+    date_creation: datetime
+    date_modification: datetime
+    etudes: list[StudyRead]
+
+
+class AddressUpdate(BaseModel):
+    ligne_principale: Optional[str] = Field(default=None, max_length=200)
+    complement: Optional[str] = Field(default=None, max_length=200)
+    code_postal: Optional[str] = Field(default=None, max_length=20)
+    commune: Optional[str] = Field(default=None, max_length=160)
+    pays: str = Field(default="France", min_length=1, max_length=80)
+
+
+class GmailConnectResponse(BaseModel):
+    auth_url: str
+    status: str
+
+
+class GmailEmailStatusRead(BaseModel):
+    account_email: Optional[str]
+    status: str
+    last_sync_at: Optional[str]
+    messages_analyzed: int
+    signed_quotes_detected: int
+    documents_to_verify: int
+    authorization_expires_at: Optional[str]
+
+
+class GmailSyncResponse(GmailEmailStatusRead):
+    imported_new_documents: int = 0
+    duplicates_detected: int = 0
+    failed_messages: int = 0
+    failed_attachments: int = 0
+
+
+class GmailInsightDocumentRead(BaseModel):
+    filename: str
+    mime_type: Optional[str]
+    imported_at: Optional[str]
+    client_name: Optional[str]
+    client_email: Optional[str]
+    project_reference: Optional[str]
+    matched: bool
+
+
+class GmailInsightTopClientRead(BaseModel):
+    client_name: str
+    documents: int
+
+
+class GmailInsightsRead(BaseModel):
+    status: str
+    account_email: Optional[str]
+    last_sync_at: Optional[str]
+    total_imported_documents: int
+    documents_to_verify: int
+    documents_linked_to_client: int
+    recent_documents: list[GmailInsightDocumentRead]
+    top_clients: list[GmailInsightTopClientRead]
+
+
+class GmailAssistantCreateClientsRequest(BaseModel):
+    search_query: str = Field(min_length=1, max_length=240)
+    max_documents: int = Field(default=5, ge=1, le=20)
+
+
+class GmailAssistantCreatedClientRead(BaseModel):
+    client_id: str
+    client_reference: str
+    full_name: str
+    email: Optional[str]
+    phone: Optional[str]
+    address: Optional[str]
+    postal_code: Optional[str]
+    city: Optional[str]
+    project_id: Optional[str]
+    project_reference: Optional[str]
+    source_document: str
+    already_existing: bool = False
+
+
+class GmailAssistantCreateClientsResponse(BaseModel):
+    search_query: str
+    documents_scanned: int
+    clients_created: int
+    clients_reused: int
+    clients: list[GmailAssistantCreatedClientRead]
+
+
+class WattuneedStatusRead(BaseModel):
+    connected: bool
+    accountLabel: str
+    lastSuccessfulSyncAt: Optional[str]
+    sessionExpiresAt: Optional[str]
+    requiresLogin: bool
+
+
+class WattuneedSyncRequest(BaseModel):
+    limit: int = Field(default=50, ge=1, le=50)
+    dryRun: bool = True
+
+
+class WattuneedImportDecision(BaseModel):
+    supplierOrderReference: str = Field(min_length=1, max_length=120)
+    action: str = Field(default="confirm")
+    clientId: Optional[str] = None
+
+
+class WattuneedImportRequest(BaseModel):
+    runId: Optional[str] = None
+    decisions: list[WattuneedImportDecision] = Field(default_factory=list)
+
+
+class WattuneedPreviewRow(BaseModel):
+    supplierOrderReference: str
+    recipientLabel: str
+    addressLabel: str
+    totalInclTax: Optional[float]
+    proposedClientLabel: str
+    proposedClientId: Optional[str]
+    score: int
+    customerCreationRecommendation: str
+    matchStatus: str
+    materialSummary: str
+
+
+class WattuneedSyncSummaryRead(BaseModel):
+    runId: str
+    dryRun: bool
+    requestedLimit: int
+    commandesAnalysees: int
+    nouvellesCommandes: int
+    commandesDejaPresentes: int
+    clientsAssociesAutomatiquement: int
+    associationsAVerifier: int
+    nouvellesFichesProposees: int
+    commandesSansClientIdentifiable: int
+    erreurs: int
+    associationsCertaines: list[WattuneedPreviewRow]
+    associationsAVerifierList: list[WattuneedPreviewRow]
+    nouveauxClientsProposes: list[WattuneedPreviewRow]
+    commandesNonRapprochees: list[WattuneedPreviewRow]
+
+
+class WattuneedImportResultRead(BaseModel):
+    runId: str
+    importedOrders: int
+    updatedOrders: int
+    createdClients: int
+    matchedClients: int
+    unresolvedOrders: int
+    warnings: int
+    errors: int
+    status: str
+
+
+class WattuneedOrderListRowRead(BaseModel):
+    supplierOrderReference: str
+    orderDate: Optional[str]
+    clientLabel: str
+    materialSummary: str
+    materialDetails: list[str] = Field(default_factory=list)
+    totalInclTax: Optional[float]
+    status: str
+    matchStatus: str
+
+
+class WattuneedOrdersListRead(BaseModel):
+    rows: list[WattuneedOrderListRowRead]
+
+
+class CrmClientMoneyTotalsV1(BaseModel):
+    ht: float = 0
+    vat: float = 0
+    ttc: float = 0
+
+
+class CrmClientVatLineV1(BaseModel):
+    rate: float
+    baseHt: float
+    vatAmount: float
+    totalTtc: float
+
+
+class CrmClientTableRowV1(BaseModel):
+    clientId: str
+    clientReference: str
+    fullName: str
+    firstName: str
+    lastName: str
+    company: str
+    fullAddress: str
+    address: str
+    postalCode: str
+    city: str
+    email: str
+    phone: str
+    quotationTotals: CrmClientMoneyTotalsV1
+    supplierTotals: CrmClientMoneyTotalsV1
+    marginHt: float = 0
+    vatBreakdown: list[CrmClientVatLineV1] = Field(default_factory=list)
+    wattuneedReferences: list[str] = Field(default_factory=list)
+    equipmentSummary: str = ""
+    documentCount: int = 0
+    status: str = "Prospect"
+    updatedAt: Optional[str] = None
+    responsible: str = ""
+    supplierOrders: list[dict] = Field(default_factory=list)
+    quotations: list[dict] = Field(default_factory=list)
+    documents: list[dict] = Field(default_factory=list)
+
+
+class CrmClientsTableResponseV1(BaseModel):
+    rows: list[CrmClientTableRowV1] = Field(default_factory=list)
+    total: int = 0
+    page: int = 1
+    pageSize: int = 50
+    lastSyncAt: Optional[str] = None
+
+
+class CrmClientFolderResponseV1(BaseModel):
+    clientId: str
+    clientReference: str
+    header: dict
+    overview: dict
+    supplierOrders: list[dict] = Field(default_factory=list)
+    equipment: list[dict] = Field(default_factory=list)
+    documents: list[dict] = Field(default_factory=list)
+
+
+class ExcelConnectResponse(BaseModel):
+    auth_url: str
+    status: str
+
+
+class ExcelStatusRead(BaseModel):
+    account_email: Optional[str]
+    status: str
+    last_sync_at: Optional[str]
+    authorization_expires_at: Optional[str]
+    last_workbook_item_id: Optional[str]
+    last_table_name: Optional[str]
+    last_rows_count: int = 0
+
+
+class ExcelFileRead(BaseModel):
+    id: str
+    driveId: Optional[str] = None
+    itemId: str
+    name: str
+    webUrl: Optional[str] = None
+    lastModifiedDateTime: Optional[str] = None
+
+
+class ExcelFilesListResponse(BaseModel):
+    files: list[ExcelFileRead] = Field(default_factory=list)
+    count: int = 0
+
+
+class ExcelWorksheetRead(BaseModel):
+    id: str
+    name: str
+    position: int = 0
+    visibility: Optional[str] = None
+
+
+class ExcelTableMetadataRead(BaseModel):
+    id: str
+    name: str
+    worksheetName: Optional[str] = None
+    headers: list[str] = Field(default_factory=list)
+
+
+class ExcelWorkbookMetadataResponse(BaseModel):
+    driveId: Optional[str] = None
+    itemId: str
+    worksheets: list[ExcelWorksheetRead] = Field(default_factory=list)
+    tables: list[ExcelTableMetadataRead] = Field(default_factory=list)
+
+
+class ExcelSourceConnectionRead(BaseModel):
+    id: str
+    sourceKey: str
+    label: str
+    driveId: Optional[str] = None
+    itemId: Optional[str] = None
+    workbookName: Optional[str] = None
+    worksheetName: Optional[str] = None
+    tableName: Optional[str] = None
+    enabled: bool = True
+    columnMapping: dict[str, str] = Field(default_factory=dict)
+    lastSyncAt: Optional[str] = None
+    lastSyncStatus: str = ""
+    rowsRead: int = 0
+    lastError: Optional[str] = None
+
+
+class ExcelSourcesResponse(BaseModel):
+    sources: list[ExcelSourceConnectionRead] = Field(default_factory=list)
+
+
+class ExcelSourceUpsertRequest(BaseModel):
+    label: Optional[str] = Field(default=None, max_length=120)
+    driveId: Optional[str] = Field(default=None, max_length=260)
+    itemId: Optional[str] = Field(default=None, max_length=260)
+    workbookName: Optional[str] = Field(default=None, max_length=260)
+    worksheetName: Optional[str] = Field(default=None, max_length=260)
+    tableName: Optional[str] = Field(default=None, max_length=260)
+    enabled: bool = True
+    columnMapping: dict[str, str] = Field(default_factory=dict)
+
+
+class ExcelSourcePreviewRequest(BaseModel):
+    top: int = Field(default=200, ge=1, le=1000)
+    hasHeader: bool = True
+    columnMap: dict[str, str] = Field(default_factory=dict)
+
+
+class ExcelPreviewRowRead(BaseModel):
+    source: str
+    sourceLabel: str
+    rowIndex: int
+    externalRowId: str
+    name: str
+    phone: str
+    email: str
+    address: str
+    postalCode: str = ""
+    city: str = ""
+    proposedClientId: Optional[str] = None
+    proposedClientReference: Optional[str] = None
+    action: str
+    confidence: float = 0
+    matchMethod: str = ""
+    conflicts: list[dict] = Field(default_factory=list)
+    proposedUpdates: list[str] = Field(default_factory=list)
+    linkedSources: list[str] = Field(default_factory=list)
+    raw: dict = Field(default_factory=dict)
+
+
+class ExcelSourcePreviewResponse(BaseModel):
+    sourceKey: str
+    label: str
+    workbookItemId: Optional[str] = None
+    tableName: Optional[str] = None
+    rowsRead: int = 0
+    actionCounts: dict[str, int] = Field(default_factory=dict)
+    rows: list[ExcelPreviewRowRead] = Field(default_factory=list)
+    lastSyncAt: Optional[str] = None
+
+
+class ExcelSyncDecisionRead(BaseModel):
+    rowIndex: Optional[int] = None
+    externalRowId: Optional[str] = Field(default=None, max_length=120)
+    action: str = Field(min_length=3, max_length=40)
+    targetClientId: Optional[str] = Field(default=None, max_length=36)
+
+
+class ExcelSourceSyncRequest(BaseModel):
+    top: int = Field(default=200, ge=1, le=1000)
+    hasHeader: bool = True
+    columnMap: dict[str, str] = Field(default_factory=dict)
+    decisions: list[ExcelSyncDecisionRead] = Field(default_factory=list)
+    allowConflictOverwrite: bool = False
+
+
+class ExcelSourceSyncResponse(BaseModel):
+    sourceKey: str
+    label: str
+    rowsRead: int = 0
+    createdClients: int = 0
+    updatedClients: int = 0
+    identicalRows: int = 0
+    duplicatesBetweenSources: int = 0
+    conflictsToReview: int = 0
+    errors: list[str] = Field(default_factory=list)
+    status: str
+    lastSyncAt: Optional[str] = None
+    results: list[dict] = Field(default_factory=list)
+
+
+class ExcelSyncBothRequest(BaseModel):
+    top: int = Field(default=200, ge=1, le=1000)
+    hasHeader: bool = True
+    allowConflictOverwrite: bool = False
+
+
+class ExcelSyncBothResponse(BaseModel):
+    status: str
+    rowsRead: int = 0
+    createdClients: int = 0
+    updatedClients: int = 0
+    duplicatesBetweenSources: int = 0
+    conflictsToReview: int = 0
+    errors: list[str] = Field(default_factory=list)
+    sources: list[dict] = Field(default_factory=list)
+    lastSyncAt: Optional[str] = None
+
+
+class ExcelSyncHistoryResponse(BaseModel):
+    runs: list[dict] = Field(default_factory=list)
+
+
+class ExcelSyncRequest(BaseModel):
+    workbookItemId: str = Field(min_length=1, max_length=260)
+    tableName: Optional[str] = Field(default=None, max_length=200)
+    top: int = Field(default=200, ge=1, le=1000)
+    hasHeader: bool = True
+    columnMap: dict[str, str] = Field(default_factory=dict)
+
+
+class ExcelSyncTableRowRead(BaseModel):
+    index: int
+    id: str
+    values: list = Field(default_factory=list)
+
+
+class ExcelSyncTableResponse(BaseModel):
+    status: str
+    workbookItemId: str
+    tableName: str
+    rowsCount: int
+    rows: list[ExcelSyncTableRowRead] = Field(default_factory=list)
+    lastSyncAt: Optional[str] = None
+
+
+class ExcelClientSyncMatchRead(BaseModel):
+    rowIndex: int
+    clientId: str
+    clientReference: str
+    updatedFields: list[str] = Field(default_factory=list)
+
+
+class ExcelClientSyncResponse(BaseModel):
+    status: str
+    workbookItemId: str
+    tableName: str
+    processedRows: int
+    matchedRows: int
+    updatedClients: int
+    updatedFieldsCount: int
+    skippedRows: int
+    unmatchedRows: int
+    matches: list[ExcelClientSyncMatchRead] = Field(default_factory=list)
+    lastSyncAt: Optional[str] = None
+    anomalies: list[str] = Field(default_factory=list)
+    history: list[dict] = Field(default_factory=list)
+
+
+class CrmMaintenanceRepairRequest(BaseModel):
+    dryRun: bool = True
+
+
+class CrmBillingRowRead(BaseModel):
+    id: str
+    sourceType: str
+    sourceId: str
+    fileName: str
+    importedAt: Optional[str] = None
+    currentModule: str
+    detectedType: str
+    hasInvoiceNumber: bool = False
+    hasQuoteNumber: bool = False
+    hasSignedPdf: bool = False
+    clientMatch: Optional[str] = None
+    quoteNumber: str = ""
+    invoiceNumber: str = ""
+    proposedAction: str
+    confidence: float = 0.0
+    reason: str = ""
+
+
+class CrmBillingTabsRead(BaseModel):
+    quotes: list[CrmBillingRowRead] = Field(default_factory=list)
+    signedQuotes: list[CrmBillingRowRead] = Field(default_factory=list)
+    invoices: list[CrmBillingRowRead] = Field(default_factory=list)
+    payments: list[CrmBillingRowRead] = Field(default_factory=list)
+    toReview: list[CrmBillingRowRead] = Field(default_factory=list)
+
+
+class CrmBillingCountsRead(BaseModel):
+    quotes: int = 0
+    signedQuotes: int = 0
+    invoices: int = 0
+    payments: int = 0
+    toReview: int = 0
+
+
+class CrmBillingOverviewResponse(BaseModel):
+    tabs: CrmBillingTabsRead
+    counts: CrmBillingCountsRead
+    rows: list[CrmBillingRowRead] = Field(default_factory=list)
+
+
+class CrmMaintenanceRepairResponse(BaseModel):
+    operationKey: str
+    dryRun: bool
+    status: str
+    analyzed: int = 0
+    keptInvoices: int = 0
+    movedQuotes: int = 0
+    movedSignedQuotes: int = 0
+    toReview: int = 0
+    detectedClientRows: int = 0
+    createdClients: int = 0
+    updatedClients: int = 0
+    duplicatesAvoided: int = 0
+    errors: list[str] = Field(default_factory=list)
+    backupPath: Optional[str] = None
+    audit: list[dict] = Field(default_factory=list)
+
+
+class CrmMaintenanceRunsHistoryResponse(BaseModel):
+    runs: list[dict] = Field(default_factory=list)

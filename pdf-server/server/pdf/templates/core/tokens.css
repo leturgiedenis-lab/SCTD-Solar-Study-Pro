@@ -1,0 +1,21 @@
+:root {
+  --pdf-page-width: 210mm;
+  --pdf-page-min-height: 297mm;
+  --pdf-padding-top: 18mm;
+  --pdf-padding-right: 16mm;
+  --pdf-padding-bottom: 18mm;
+  --pdf-padding-left: 16mm;
+  --pdf-footer-safe-space: 15mm;
+  --pdf-footer-bottom: 8mm;
+  --color-primary: #123d32;
+  --color-accent: #24a57a;
+  --color-text: #17251f;
+  --color-muted: #61716c;
+  --color-border: #d7e0dc;
+  --color-surface: #f7faf8;
+  --color-surface-alt: #fafcfb;
+  --color-warning: #fff4ed;
+  --color-warning-border: #f79009;
+  --font-body: "Segoe UI", "Trebuchet MS", sans-serif;
+  --font-heading: "Trebuchet MS", "Segoe UI", sans-serif;
+}

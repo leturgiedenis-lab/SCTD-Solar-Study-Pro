@@ -1,0 +1,23 @@
+<section class="pdf-page">
+  <div class="pdf-page__content">
+    {% set moduleTitle = "Votre partenaire photovoltaïque" %}
+    {% include "partials/header.html" %}
+    <h1 class="pdf-module-title">SCTD INDUSTRIES</h1>
+    <p class="pdf-subtitle">Votre partenaire photovoltaïque</p>
+    <p>SCTD INDUSTRIES accompagne ses clients dans l’étude, la fourniture, l’installation et le suivi de solutions photovoltaïques adaptées à leur projet.</p>
+    <div class="pdf-grid-2">
+      <article class="pdf-card"><h3>Étude personnalisée</h3><p>Analyse du site, dimensionnement et préparation du dossier.</p></article>
+      <article class="pdf-card"><h3>Matériels sélectionnés</h3><p>Choix d’équipements adaptés au projet et à ses contraintes.</p></article>
+      <article class="pdf-card"><h3>Installation et mise en service</h3><p>Accompagnement à la pose, aux réglages et à la réception.</p></article>
+      <article class="pdf-card"><h3>Suivi et garanties</h3><p>Assistance, garanties fabricants et accompagnement après livraison.</p></article>
+    </div>
+    <div class="pdf-card" style="margin-top:6mm;">
+      <h3>Coordonnées</h3>
+      <p>{{ company.address }}</p>
+      <p>{{ company.phone }} · {{ company.email }} · {{ company.website }}</p>
+      <p>SIREN : {{ company.siren }} · TVA : {{ company.vatNumber }}</p>
+      <p>Assurances : {{ company.insurance }} · Expérience : {{ company.experienceYears }} ans</p>
+    </div>
+  </div>
+  {% include "partials/footer.html" %}
+</section>

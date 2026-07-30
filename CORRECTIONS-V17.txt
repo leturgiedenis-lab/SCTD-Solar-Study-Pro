@@ -1,0 +1,8 @@
+SCTD Solar Study Pro V17
+
+- Première page forcée sur Coordonnées client à chaque ouverture.
+- CGV retirées du devis et du PDF global (à joindre séparément).
+- Étude client enrichie : synthèse, capture calepinage, courbe mensuelle, flux énergétiques, analyse financière, équipements, schéma de principe, impact environnemental et synthèse de l'offre.
+- Impression PDF améliorée : pages A4, sauts de page, image de calepinage centrée et non déformée.
+- Boutons toiture reconnectés à une source V11 canonique : valider, modifier, effacer et zoomer.
+- Menu latéral maintenu visible pendant le défilement sur ordinateur.

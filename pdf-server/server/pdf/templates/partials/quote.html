@@ -1,0 +1,66 @@
+<section class="pdf-page">
+  <div class="pdf-page__content">
+    {% set moduleTitle = "Devis complet" %}
+    {% include "partials/header.html" %}
+    <h2 class="pdf-section-title">Devis complet</h2>
+    <div class="quote-header-grid">
+      <div class="quote-company-box">
+        <strong>{{ company.name }}</strong><br>
+        {{ company.address }}<br>
+        {{ company.phone }}<br>
+        {{ company.email }}<br>
+        TVA : {{ company.vatNumber }}<br>
+        SIREN : {{ company.siren }}
+      </div>
+      <div class="quote-client-box">
+        <strong>{{ client.fullName }}</strong><br>
+        {{ client.address }} {{ client.postalCode }} {{ client.city }}<br>
+        {% if client.phone %}{{ client.phone }}<br>{% endif %}
+        {% if client.email %}{{ client.email }}{% endif %}
+      </div>
+    </div>
+    <div class="quote-meta-box" style="margin-top:5mm;">
+      <p><strong>Référence :</strong> {{ quote.number }}</p>
+      <p><strong>Date :</strong> {{ quote.date }}</p>
+      <p><strong>Validité :</strong> {{ quote.validUntil }}</p>
+    </div>
+    <table class="quote-table" style="margin-top:6mm;">
+      <thead>
+        <tr>
+          <th class="table-col-number">N°</th>
+          <th class="table-col-description">Désignation</th>
+          <th class="table-col-qty">Qté</th>
+          <th class="table-col-unit">U.</th>
+          <th class="table-col-unit-price">Prix unitaire</th>
+          <th class="table-col-vat">TVA</th>
+          <th class="table-col-total">Total HT</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for line in quote.lines %}
+        <tr>
+          <td>{{ line.lineNumber }}</td>
+          <td class="quote-table__description">
+            <div class="quote-line-title">{{ line.title }}</div>
+            {% if line.reference %}<div class="quote-line-reference">Référence : {{ line.reference }}</div>{% endif %}
+            {% if line.description %}<div class="quote-line-description">{{ line.description }}</div>{% endif %}
+            {% if line.bullets.length %}
+              <ul class="quote-line-bullets">
+                {% for bullet in line.bullets %}
+                <li>{{ bullet }}</li>
+                {% endfor %}
+              </ul>
+            {% endif %}
+          </td>
+          <td>{{ line.quantity }}</td>
+          <td>{{ line.unit }}</td>
+          <td>{{ line.unitPrice }}</td>
+          <td>{{ line.vatRate }} %</td>
+          <td>{{ line.totalExcludingTax }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "partials/footer.html" %}
+</section>

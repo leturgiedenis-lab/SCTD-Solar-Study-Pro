@@ -1,0 +1,28 @@
+.sctd-pdf-document {
+  background: #ffffff;
+  color: #17251f;
+}
+
+.sctd-pdf-document .sctd-pdf-page {
+  position: relative;
+  width: 210mm;
+  min-height: 297mm;
+  padding: 14mm 16mm 16mm 16mm;
+  box-sizing: border-box;
+  background: #ffffff;
+  color: #17251f;
+  overflow: hidden;
+  page-break-after: always;
+  break-after: page;
+}
+
+.sctd-pdf-document .sctd-pdf-page:last-child {
+  page-break-after: auto;
+  break-after: auto;
+}
+
+.sctd-pdf-document .sctd-pdf-card {
+  border: 1px solid #d7e0dc;
+  border-radius: 3mm;
+  background: #f7faf8;
+}

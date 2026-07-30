@@ -1,0 +1,500 @@
+"""SQLAlchemy models for the Sprint 1 project foundation."""
+
+from datetime import datetime, timezone
+from enum import StrEnum
+from typing import Optional
+from uuid import uuid4
+
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from backend.database import Base
+
+
+def utc_now() -> datetime:
+	return datetime.now(timezone.utc)
+
+
+class ClientType(StrEnum):
+	PARTICULIER = "PARTICULIER"
+	ENTREPRISE = "ENTREPRISE"
+	COLLECTIVITE = "COLLECTIVITE"
+	ASSOCIATION = "ASSOCIATION"
+	AUTRE = "AUTRE"
+
+
+class ClientStatus(StrEnum):
+	PROSPECT = "PROSPECT"
+	ACTIF = "ACTIF"
+	INACTIF = "INACTIF"
+	ARCHIVE = "ARCHIVE"
+
+
+class ProjectStatus(StrEnum):
+	BROUILLON = "BROUILLON"
+
+
+class StudyStatus(StrEnum):
+	BROUILLON = "BROUILLON"
+
+
+class AddressStatus(StrEnum):
+	INCOMPLETE = "INCOMPLETE"
+	COMPLETE = "COMPLETE"
+
+
+class GpsStatus(StrEnum):
+	NON_RENSEIGNE = "NON_RENSEIGNE"
+	NON_VALIDE = "NON_VALIDE"
+	VALIDE = "VALIDE"
+
+
+class Client(Base):
+	__tablename__ = "clients"
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	reference: Mapped[str] = mapped_column(String(32), unique=True, nullable=False)
+	type_client: Mapped[str] = mapped_column(String(32), nullable=False)
+	nom: Mapped[str] = mapped_column(String(160), nullable=False)
+	prenom: Mapped[Optional[str]] = mapped_column(String(160))
+	raison_sociale: Mapped[Optional[str]] = mapped_column(String(200))
+	email_principal: Mapped[Optional[str]] = mapped_column(String(320))
+	telephone_principal: Mapped[Optional[str]] = mapped_column(String(40))
+	statut: Mapped[str] = mapped_column(String(32), default=ClientStatus.PROSPECT, nullable=False)
+	date_creation: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+	date_modification: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+	etudes: Mapped[list["Etude"]] = relationship(back_populates="client")
+	projets: Mapped[list["Projet"]] = relationship(back_populates="client")
+
+
+class Etude(Base):
+	__tablename__ = "etudes"
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	reference: Mapped[str] = mapped_column(String(32), unique=True, nullable=False)
+	client_id: Mapped[str] = mapped_column(ForeignKey("clients.id"), nullable=False)
+	statut: Mapped[str] = mapped_column(String(32), default=StudyStatus.BROUILLON, nullable=False)
+	date_creation: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+	date_modification: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+	client: Mapped[Client] = relationship(back_populates="etudes")
+	projet: Mapped["Projet"] = relationship(back_populates="etude", uselist=False)
+
+
+class Projet(Base):
+	__tablename__ = "projets"
+	__table_args__ = (UniqueConstraint("etude_id", name="uq_projet_etude"),)
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	reference: Mapped[str] = mapped_column(String(32), unique=True, nullable=False)
+	titre: Mapped[str] = mapped_column(String(200), nullable=False)
+	client_id: Mapped[str] = mapped_column(ForeignKey("clients.id"), nullable=False)
+	etude_id: Mapped[str] = mapped_column(ForeignKey("etudes.id"), unique=True, nullable=False)
+	statut: Mapped[str] = mapped_column(String(32), default=ProjectStatus.BROUILLON, nullable=False)
+	date_creation: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+	date_modification: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+	client: Mapped[Client] = relationship(back_populates="projets")
+	etude: Mapped[Etude] = relationship(back_populates="projet")
+	adresse_site: Mapped["AdresseSite"] = relationship(back_populates="projet", uselist=False, cascade="all, delete-orphan")
+	point_gps: Mapped["PointGPS"] = relationship(back_populates="projet", uselist=False, cascade="all, delete-orphan")
+
+	@property
+	def client_nom(self) -> str:
+		return self.client.nom
+
+	@property
+	def client_reference(self) -> str:
+		return self.client.reference
+
+
+class AdresseSite(Base):
+	__tablename__ = "adresses_site"
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	projet_id: Mapped[str] = mapped_column(ForeignKey("projets.id"), unique=True, nullable=False)
+	ligne_principale: Mapped[Optional[str]] = mapped_column(String(200))
+	complement: Mapped[Optional[str]] = mapped_column(String(200))
+	code_postal: Mapped[Optional[str]] = mapped_column(String(20))
+	commune: Mapped[Optional[str]] = mapped_column(String(160))
+	pays: Mapped[str] = mapped_column(String(80), default="France", nullable=False)
+	statut_completude: Mapped[str] = mapped_column(String(32), default=AddressStatus.INCOMPLETE, nullable=False)
+	date_creation: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+	date_modification: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+	projet: Mapped[Projet] = relationship(back_populates="adresse_site")
+
+
+class PointGPS(Base):
+	__tablename__ = "points_gps"
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	projet_id: Mapped[str] = mapped_column(ForeignKey("projets.id"), unique=True, nullable=False)
+	latitude: Mapped[Optional[float]] = mapped_column()
+	longitude: Mapped[Optional[float]] = mapped_column()
+	systeme_coordonnees: Mapped[Optional[str]] = mapped_column(String(40))
+	statut: Mapped[str] = mapped_column(String(32), default=GpsStatus.NON_RENSEIGNE, nullable=False)
+	date_validation: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+	date_creation: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+	date_modification: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+	projet: Mapped[Projet] = relationship(back_populates="point_gps")
+
+
+class GmailConnectionStatus(StrEnum):
+	DISCONNECTED = "DISCONNECTED"
+	CONNECTED = "CONNECTED"
+	EXPIRED = "EXPIRED"
+
+
+class GmailOAuthConnection(Base):
+	__tablename__ = "gmail_oauth_connections"
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	account_email: Mapped[Optional[str]] = mapped_column(String(320))
+	status: Mapped[str] = mapped_column(String(24), default=GmailConnectionStatus.DISCONNECTED, nullable=False)
+	encrypted_tokens: Mapped[Optional[str]] = mapped_column(Text)
+	scopes: Mapped[Optional[str]] = mapped_column(Text)
+	oauth_state: Mapped[Optional[str]] = mapped_column(String(128))
+	oauth_state_expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+	authorization_expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+	last_sync_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+	messages_analyzed: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+	signed_quotes_detected: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+	documents_to_verify: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+	date_creation: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+	date_modification: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+
+class GmailImportedDocument(Base):
+	__tablename__ = "gmail_imported_documents"
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	gmail_message_id: Mapped[str] = mapped_column(String(128), nullable=False)
+	attachment_id: Mapped[str] = mapped_column(String(128), nullable=False)
+	filename: Mapped[str] = mapped_column(String(260), nullable=False)
+	mime_type: Mapped[Optional[str]] = mapped_column(String(120))
+	sha256: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+	saved_path: Mapped[str] = mapped_column(String(500), nullable=False)
+	client_id: Mapped[Optional[str]] = mapped_column(ForeignKey("clients.id"))
+	project_id: Mapped[Optional[str]] = mapped_column(ForeignKey("projets.id"))
+	imported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class CrmImportedSourceType(StrEnum):
+	GMAIL = "GMAIL"
+	SUPPLIER_ORDER_DOCUMENT = "SUPPLIER_ORDER_DOCUMENT"
+
+
+class CrmDetectedDocumentType(StrEnum):
+	QUOTE = "QUOTE"
+	SIGNED_QUOTE = "SIGNED_QUOTE"
+	INVOICE = "INVOICE"
+	PAYMENT = "PAYMENT"
+	CLIENT_ONLY = "CLIENT_ONLY"
+	REVIEW = "REVIEW"
+
+
+class CrmDocumentClassification(Base):
+	__tablename__ = "crm_document_classifications"
+	__table_args__ = (
+		UniqueConstraint("source_type", "source_id", name="uq_crm_doc_classification_source"),
+	)
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	source_type: Mapped[str] = mapped_column(String(40), nullable=False)
+	source_id: Mapped[str] = mapped_column(String(36), nullable=False)
+	current_module: Mapped[str] = mapped_column(String(32), default="billing", nullable=False)
+	detected_type: Mapped[str] = mapped_column(String(32), default=CrmDetectedDocumentType.REVIEW, nullable=False)
+	has_invoice_number: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+	has_quote_number: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+	has_signed_proof: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+	client_id: Mapped[Optional[str]] = mapped_column(ForeignKey("clients.id"))
+	proposed_action: Mapped[str] = mapped_column(String(40), default="MOVE_TO_REVIEW", nullable=False)
+	confidence: Mapped[float] = mapped_column(default=0.0, nullable=False)
+	fingerprint: Mapped[str] = mapped_column(String(80), default="", nullable=False)
+	audit_payload_json: Mapped[Optional[str]] = mapped_column(Text)
+	applied_migration_key: Mapped[Optional[str]] = mapped_column(String(80))
+	created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+	updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+
+class CrmReviewQueueItem(Base):
+	__tablename__ = "crm_review_queue_items"
+	__table_args__ = (
+		UniqueConstraint("source_type", "source_id", "reason", name="uq_crm_review_source_reason"),
+	)
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	source_type: Mapped[str] = mapped_column(String(40), nullable=False)
+	source_id: Mapped[str] = mapped_column(String(36), nullable=False)
+	reason: Mapped[str] = mapped_column(String(80), nullable=False)
+	payload_json: Mapped[Optional[str]] = mapped_column(Text)
+	resolved: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+	created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+	updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+
+class CrmClientImportTrace(Base):
+	__tablename__ = "crm_client_import_traces"
+	__table_args__ = (
+		UniqueConstraint("source_type", "source_id", name="uq_crm_client_import_source"),
+	)
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	source_type: Mapped[str] = mapped_column(String(40), nullable=False)
+	source_id: Mapped[str] = mapped_column(String(36), nullable=False)
+	client_id: Mapped[Optional[str]] = mapped_column(ForeignKey("clients.id"))
+	decision: Mapped[str] = mapped_column(String(40), default="REVIEW", nullable=False)
+	confidence: Mapped[float] = mapped_column(default=0.0, nullable=False)
+	score: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+	raw_payload_json: Mapped[Optional[str]] = mapped_column(Text)
+	created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+	updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+
+class CrmMaintenanceRun(Base):
+	__tablename__ = "crm_maintenance_runs"
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	operation_key: Mapped[str] = mapped_column(String(80), nullable=False)
+	dry_run: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+	analyzed_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+	kept_invoices: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+	moved_quotes: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+	moved_signed_quotes: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+	to_review_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+	detected_client_rows: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+	created_clients: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+	updated_clients: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+	duplicates_avoided: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+	errors_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+	status: Mapped[str] = mapped_column(String(20), default="DRY_RUN", nullable=False)
+	backup_path: Mapped[Optional[str]] = mapped_column(String(600))
+	summary_json: Mapped[Optional[str]] = mapped_column(Text)
+	executed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class ExcelConnectionStatus(StrEnum):
+	DISCONNECTED = "DISCONNECTED"
+	CONNECTED = "CONNECTED"
+	EXPIRED = "EXPIRED"
+
+
+class ExcelOAuthConnection(Base):
+	__tablename__ = "excel_oauth_connections"
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	account_email: Mapped[Optional[str]] = mapped_column(String(320))
+	status: Mapped[str] = mapped_column(String(24), default=ExcelConnectionStatus.DISCONNECTED, nullable=False)
+	encrypted_tokens: Mapped[Optional[str]] = mapped_column(Text)
+	scopes: Mapped[Optional[str]] = mapped_column(Text)
+	oauth_state: Mapped[Optional[str]] = mapped_column(String(128))
+	oauth_state_expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+	authorization_expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+	last_sync_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+	last_workbook_item_id: Mapped[Optional[str]] = mapped_column(String(200))
+	last_table_name: Mapped[Optional[str]] = mapped_column(String(200))
+	last_rows_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+	date_creation: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+	date_modification: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+
+class ExcelSourceKey(StrEnum):
+	SOURCE_1 = "SOURCE_1"
+	SOURCE_2 = "SOURCE_2"
+
+
+class ExcelSyncRunStatus(StrEnum):
+	SUCCESS = "SUCCESS"
+	PARTIAL = "PARTIAL"
+	FAILED = "FAILED"
+
+
+class ExcelSourceConnection(Base):
+	__tablename__ = "excel_source_connections"
+	__table_args__ = (UniqueConstraint("source_key", name="uq_excel_source_key"),)
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	source_key: Mapped[str] = mapped_column(String(20), nullable=False)
+	label: Mapped[str] = mapped_column(String(120), nullable=False)
+	drive_id: Mapped[Optional[str]] = mapped_column(String(200))
+	item_id: Mapped[Optional[str]] = mapped_column(String(260))
+	workbook_name: Mapped[Optional[str]] = mapped_column(String(260))
+	worksheet_name: Mapped[Optional[str]] = mapped_column(String(260))
+	table_name: Mapped[Optional[str]] = mapped_column(String(260))
+	enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+	column_mapping_json: Mapped[Optional[str]] = mapped_column(Text)
+	last_sync_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+	last_sync_status: Mapped[Optional[str]] = mapped_column(String(40))
+	rows_read: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+	last_error: Mapped[Optional[str]] = mapped_column(Text)
+	date_creation: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+	date_modification: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+
+class ExcelSourceSyncRun(Base):
+	__tablename__ = "excel_source_sync_runs"
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	run_scope: Mapped[str] = mapped_column(String(20), nullable=False)
+	source_key: Mapped[Optional[str]] = mapped_column(String(20))
+	status: Mapped[str] = mapped_column(String(20), default=ExcelSyncRunStatus.SUCCESS, nullable=False)
+	rows_read: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+	created_clients: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+	updated_clients: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+	identical_rows: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+	duplicate_rows: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+	conflicts_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+	errors_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+	summary_json: Mapped[Optional[str]] = mapped_column(Text)
+	started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+	finished_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+
+
+class ExcelClientSourceLink(Base):
+	__tablename__ = "excel_client_source_links"
+	__table_args__ = (
+		UniqueConstraint("source_key", "external_row_id", name="uq_excel_source_external_row"),
+	)
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	client_id: Mapped[str] = mapped_column(ForeignKey("clients.id"), nullable=False)
+	source_key: Mapped[str] = mapped_column(String(20), nullable=False)
+	external_row_id: Mapped[str] = mapped_column(String(120), nullable=False)
+	row_index: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+	last_sync_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+	raw_payload_json: Mapped[Optional[str]] = mapped_column(Text)
+	date_creation: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+	date_modification: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+
+class SupplierMatchStatus(StrEnum):
+	AUTO = "AUTO"
+	REVIEW = "REVIEW"
+	UNMATCHED = "UNMATCHED"
+	IGNORED = "IGNORED"
+
+
+class SupplierRunStatus(StrEnum):
+	PREVIEW = "PREVIEW"
+	IMPORTED = "IMPORTED"
+	FAILED = "FAILED"
+
+
+class WattuneedSession(Base):
+	__tablename__ = "wattuneed_sessions"
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	user_id: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+	account_label: Mapped[Optional[str]] = mapped_column(String(200))
+	encrypted_storage_state: Mapped[Optional[str]] = mapped_column(Text)
+	session_expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+	last_successful_sync_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+	connected: Mapped[bool] = mapped_column(default=False, nullable=False)
+	date_creation: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+	date_modification: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+
+class SupplierOrder(Base):
+	__tablename__ = "supplier_orders"
+	__table_args__ = (
+		UniqueConstraint("supplier", "supplier_order_reference", name="uq_supplier_order_ref"),
+	)
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	supplier: Mapped[str] = mapped_column(String(40), nullable=False)
+	supplier_order_id: Mapped[Optional[str]] = mapped_column(String(120))
+	supplier_order_reference: Mapped[str] = mapped_column(String(120), nullable=False)
+	client_id: Mapped[Optional[str]] = mapped_column(ForeignKey("clients.id"))
+	project_id: Mapped[Optional[str]] = mapped_column(ForeignKey("projets.id"))
+	order_date: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+	status: Mapped[Optional[str]] = mapped_column(String(80))
+	subtotal_excl_tax: Mapped[Optional[float]] = mapped_column()
+	tax_amount: Mapped[Optional[float]] = mapped_column()
+	total_incl_tax: Mapped[Optional[float]] = mapped_column()
+	currency: Mapped[str] = mapped_column(String(10), default="EUR", nullable=False)
+	delivery_address_json: Mapped[Optional[str]] = mapped_column(Text)
+	billing_address_json: Mapped[Optional[str]] = mapped_column(Text)
+	shipment_json: Mapped[Optional[str]] = mapped_column(Text)
+	imported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+	last_synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+	raw_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+	match_score: Mapped[Optional[int]] = mapped_column(Integer)
+	match_status: Mapped[str] = mapped_column(String(24), default=SupplierMatchStatus.UNMATCHED, nullable=False)
+
+
+class SupplierOrderItem(Base):
+	__tablename__ = "supplier_order_items"
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	supplier_order_id: Mapped[str] = mapped_column(ForeignKey("supplier_orders.id"), nullable=False)
+	supplier_line_id: Mapped[Optional[str]] = mapped_column(String(120))
+	product_name: Mapped[Optional[str]] = mapped_column(String(260))
+	manufacturer: Mapped[Optional[str]] = mapped_column(String(160))
+	supplier_reference: Mapped[Optional[str]] = mapped_column(String(160))
+	manufacturer_reference: Mapped[Optional[str]] = mapped_column(String(160))
+	quantity: Mapped[float] = mapped_column(default=0, nullable=False)
+	unit_price_excl_tax: Mapped[Optional[float]] = mapped_column()
+	total_excl_tax: Mapped[Optional[float]] = mapped_column()
+	category: Mapped[Optional[str]] = mapped_column(String(120))
+	product_url: Mapped[Optional[str]] = mapped_column(String(500))
+
+
+class SupplierOrderDocument(Base):
+	__tablename__ = "supplier_order_documents"
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	supplier_order_id: Mapped[str] = mapped_column(ForeignKey("supplier_orders.id"), nullable=False)
+	type: Mapped[Optional[str]] = mapped_column(String(80))
+	reference: Mapped[Optional[str]] = mapped_column(String(160))
+	filename: Mapped[Optional[str]] = mapped_column(String(260))
+	local_path_or_storage_id: Mapped[Optional[str]] = mapped_column(String(600))
+	imported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class WattuneedSyncRun(Base):
+	__tablename__ = "wattuneed_sync_runs"
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	user_id: Mapped[str] = mapped_column(String(64), nullable=False)
+	started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+	completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+	requested_limit: Mapped[int] = mapped_column(Integer, default=50, nullable=False)
+	fetched_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+	created_order_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+	updated_order_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+	created_client_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+	matched_client_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+	unresolved_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+	warning_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+	error_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+	status: Mapped[str] = mapped_column(String(24), default=SupplierRunStatus.PREVIEW, nullable=False)
+	preview_payload_json: Mapped[Optional[str]] = mapped_column(Text)
+
+
+__all__ = [
+	"AdresseSite",
+	"AddressStatus",
+	"Base",
+	"Client",
+	"ClientStatus",
+	"ClientType",
+	"Etude",
+	"GpsStatus",
+	"PointGPS",
+	"Projet",
+	"ProjectStatus",
+	"GmailConnectionStatus",
+	"GmailOAuthConnection",
+	"GmailImportedDocument",
+	"SupplierOrder",
+	"SupplierOrderDocument",
+	"SupplierOrderItem",
+	"SupplierMatchStatus",
+	"SupplierRunStatus",
+	"WattuneedSession",
+	"WattuneedSyncRun",
+	"StudyStatus",
+]

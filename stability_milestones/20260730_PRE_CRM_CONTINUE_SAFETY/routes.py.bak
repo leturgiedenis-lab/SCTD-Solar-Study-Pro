@@ -1,0 +1,747 @@
+"""HTTP routes for the Sprint 1 foundation."""
+
+import json
+import logging
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
+from fastapi.responses import HTMLResponse
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from backend.database import get_db
+from backend.crm.clients_service_v1 import delete_crm_client_v1, get_crm_client_folder_v1, get_crm_clients_table_v1
+from backend.excel_online import (
+    ExcelOAuthConfigError,
+    create_excel_connect_url,
+    disconnect_excel,
+    excel_sync_history,
+    excel_connection_status,
+    handle_excel_oauth_callback,
+    list_excel_files,
+    list_excel_sources,
+    preview_excel_source,
+    save_excel_source_connection,
+    sync_both_excel_sources_to_crm,
+    sync_excel_source_to_crm,
+    sync_excel_clients_to_crm,
+    sync_excel_table,
+    workbook_metadata,
+)
+from backend.integrations.wattuneed import (
+    connect_wattuneed_account_v1,
+    disconnect_wattuneed_v1,
+    get_wattuneed_orders_v1,
+    get_wattuneed_status_v1,
+    import_wattuneed_preview_v1,
+    sync_wattuneed_orders_v1,
+)
+from backend.gmail_oauth import (
+    GmailOAuthConfigError,
+    connection_status,
+    create_clients_from_searched_mail_documents,
+    create_connect_url,
+    disconnect_gmail,
+    get_gmail_sync_insights,
+    handle_oauth_callback,
+    refresh_authorization,
+    sync_gmail_signed_quotes,
+)
+from backend.schemas import (
+    AddressUpdate,
+    CrmClientFolderResponseV1,
+    CrmClientsTableResponseV1,
+    ClientCreate,
+    ClientRead,
+    GmailConnectResponse,
+    GmailEmailStatusRead,
+    GmailInsightsRead,
+    GmailSyncResponse,
+    ExcelConnectResponse,
+    ExcelFilesListResponse,
+    ExcelWorkbookMetadataResponse,
+    ExcelSourcesResponse,
+    ExcelSourceUpsertRequest,
+    ExcelSourceConnectionRead,
+    ExcelSourcePreviewRequest,
+    ExcelSourcePreviewResponse,
+    ExcelSourceSyncRequest,
+    ExcelSourceSyncResponse,
+    ExcelSyncBothRequest,
+    ExcelSyncBothResponse,
+    ExcelSyncHistoryResponse,
+    ExcelStatusRead,
+    ExcelSyncRequest,
+    ExcelSyncTableResponse,
+    ExcelClientSyncResponse,
+    GpsUpdate,
+    GmailAssistantCreateClientsRequest,
+    GmailAssistantCreateClientsResponse,
+    WattuneedImportRequest,
+    WattuneedImportResultRead,
+    WattuneedOrdersListRead,
+    WattuneedStatusRead,
+    WattuneedSyncRequest,
+    WattuneedSyncSummaryRead,
+    ProjectRead,
+)
+from backend.services import (
+    correct_project_gps,
+    create_client,
+    get_client,
+    get_project,
+    update_project_address,
+    validate_project_gps,
+)
+
+router = APIRouter()
+logger = logging.getLogger(__name__)
+
+
+def _human_excel_error(detail: str) -> str:
+    lowered = str(detail or "").lower()
+    if "aadsts50020" in lowered:
+        return (
+            "AADSTS50020: le compte Microsoft personnel n'est pas accepte par la configuration actuelle. "
+            "Verifiez que le Client ID correspond a l'application 'SCTD Solar Study Pro Excel Connector', "
+            "que signInAudience=AzureADandPersonalMicrosoftAccount, "
+            "et que l'URL OAuth utilise /common/."
+        )
+    return str(detail or "Erreur OAuth Microsoft inconnue.")
+
+
+def _raise_mapped_email_error(error: Exception) -> None:
+    if isinstance(error, GmailOAuthConfigError):
+        raise HTTPException(status_code=500, detail=str(error)) from None
+    if isinstance(error, ValueError):
+        raise HTTPException(status_code=400, detail=str(error)) from None
+    if isinstance(error, RuntimeError):
+        raise HTTPException(status_code=400, detail=str(error)) from None
+    if isinstance(error, LookupError):
+        raise HTTPException(status_code=404, detail=str(error)) from None
+    logger.exception("Erreur OAuth Gmail non mappée", exc_info=error)
+    raise HTTPException(status_code=502, detail="Erreur technique OAuth Gmail.") from None
+
+
+def _raise_mapped_excel_error(error: Exception) -> None:
+    if isinstance(error, ExcelOAuthConfigError):
+        raise HTTPException(status_code=500, detail=str(error)) from None
+    if isinstance(error, ValueError):
+        raise HTTPException(status_code=400, detail=_human_excel_error(str(error))) from None
+    if isinstance(error, RuntimeError):
+        raise HTTPException(status_code=400, detail=_human_excel_error(str(error))) from None
+    if isinstance(error, LookupError):
+        raise HTTPException(status_code=404, detail=str(error)) from None
+    logger.exception("Erreur OAuth Excel non mappée", exc_info=error)
+    raise HTTPException(status_code=502, detail="Erreur technique OAuth Excel Online.") from None
+
+
+def _wattuneed_user_and_permission(
+    x_sctd_user_id: str | None = Header(default=None),
+    x_sctd_permissions: str | None = Header(default=None),
+) -> str:
+    permissions = [part.strip() for part in str(x_sctd_permissions or "").split(",") if part.strip()]
+    if "supplier.wattuneed.read" not in permissions:
+        raise HTTPException(status_code=403, detail="Permission supplier.wattuneed.read requise.")
+    return str(x_sctd_user_id or "local-user")
+
+
+def _require_permission(required: str, raw_permissions: str | None) -> None:
+    permissions = [part.strip() for part in str(raw_permissions or "").split(",") if part.strip()]
+    if required not in permissions:
+        raise HTTPException(status_code=403, detail=f"Permission {required} requise.")
+
+
+@router.post("/clients", response_model=ClientRead, status_code=status.HTTP_201_CREATED, tags=["clients"])
+def create_client_route(payload: ClientCreate, db: Session = Depends(get_db)) -> ClientRead:
+    try:
+        return create_client(db, payload)
+    except IntegrityError:
+        raise HTTPException(status_code=409, detail="Un client similaire existe déjà.") from None
+
+
+@router.get("/clients/{client_id}", response_model=ClientRead, tags=["clients"])
+def read_client(client_id: str, db: Session = Depends(get_db)) -> ClientRead:
+    try:
+        return get_client(db, client_id)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+
+
+@router.get("/crm/clients/v1", response_model=CrmClientsTableResponseV1, tags=["crm-clients"])
+def read_crm_clients_v1(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=200),
+    search: str = Query(default=""),
+    status_filter: str | None = Query(default=None),
+    city: str | None = Query(default=None),
+    vat_rate: float | None = Query(default=None),
+    with_battery: bool | None = Query(default=None),
+    sort_by: str = Query(default="updatedAt"),
+    sort_dir: str = Query(default="desc"),
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> CrmClientsTableResponseV1:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    payload = get_crm_clients_table_v1(
+        db,
+        page=page,
+        page_size=page_size,
+        search=search,
+        status=status_filter,
+        city=city,
+        vat_rate=vat_rate,
+        with_battery=with_battery,
+        sort_by=sort_by,
+        sort_dir=sort_dir,
+    )
+    return CrmClientsTableResponseV1(**payload)
+
+
+@router.get("/crm/clients/v1/{client_id}", response_model=CrmClientFolderResponseV1, tags=["crm-clients"])
+def read_crm_client_folder_v1(
+    client_id: str,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> CrmClientFolderResponseV1:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    try:
+        payload = get_crm_client_folder_v1(db, client_id)
+        return CrmClientFolderResponseV1(**payload)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+
+
+@router.delete("/crm/clients/v1/{client_id}", tags=["crm-clients"])
+def delete_crm_client_route(
+    client_id: str,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    try:
+        return delete_crm_client_v1(db, client_id)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+
+
+@router.get("/projets/{project_id}", response_model=ProjectRead, tags=["projets"])
+def read_project(project_id: str, db: Session = Depends(get_db)) -> ProjectRead:
+    try:
+        return get_project(db, project_id)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+
+
+@router.patch("/projets/{project_id}/adresse", response_model=ProjectRead, tags=["projets"])
+def update_address(project_id: str, payload: AddressUpdate, db: Session = Depends(get_db)) -> ProjectRead:
+    try:
+        return update_project_address(db, project_id, payload)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+
+
+@router.put("/projets/{project_id}/gps/correction", response_model=ProjectRead, tags=["cartographie"])
+def correct_gps(project_id: str, payload: GpsUpdate, db: Session = Depends(get_db)) -> ProjectRead:
+    try:
+        return correct_project_gps(db, project_id, payload)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+
+
+@router.post("/projets/{project_id}/gps/validation", response_model=ProjectRead, tags=["cartographie"])
+def validate_gps(project_id: str, db: Session = Depends(get_db)) -> ProjectRead:
+    try:
+        return validate_project_gps(db, project_id)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
+
+
+@router.get("/health", tags=["system"])
+def health_check() -> dict[str, str]:
+    """Return a lightweight status response for monitoring and local checks."""
+    return {
+        "status": "ok",
+        "service": "sctd-solar-study-pro",
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+@router.get("/crm/email/google/connect", response_model=GmailConnectResponse, tags=["crm-email"])
+def gmail_connect(db: Session = Depends(get_db)) -> GmailConnectResponse:
+    try:
+        payload = create_connect_url(db)
+        return GmailConnectResponse(**payload)
+    except Exception as error:
+        _raise_mapped_email_error(error)
+
+
+@router.get("/crm/excel/connect", response_model=ExcelConnectResponse, tags=["crm-excel"])
+def excel_connect(db: Session = Depends(get_db)) -> ExcelConnectResponse:
+    try:
+        payload = create_excel_connect_url(db)
+        return ExcelConnectResponse(**payload)
+    except Exception as error:
+        _raise_mapped_excel_error(error)
+
+
+@router.get("/crm/excel/callback", response_class=HTMLResponse, tags=["crm-excel"])
+@router.get("/integrations/microsoft/callback", response_class=HTMLResponse, tags=["crm-excel"])
+def excel_callback(
+    code: str | None = Query(default=None),
+    state: str | None = Query(default=None),
+    error: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+) -> HTMLResponse:
+    if error:
+        message_payload = json.dumps({"type": "excel-oauth", "ok": False, "error": _human_excel_error(error)}, ensure_ascii=True)
+        html = (
+            "<html><body><script>"
+            "window.opener&&window.opener.postMessage(" + message_payload + ",'*');"
+            "window.close();"
+            "</script><p>Connexion Excel Online refusee. Vous pouvez fermer cette fenetre.</p></body></html>"
+        )
+        return HTMLResponse(content=html, status_code=400)
+
+    if not code or not state:
+        message_payload = json.dumps(
+            {"type": "excel-oauth", "ok": False, "error": "missing_code_or_state"}, ensure_ascii=True
+        )
+        return HTMLResponse(
+            content=(
+                "<html><body><script>"
+                "window.opener&&window.opener.postMessage(" + message_payload + ",'*');"
+                "window.close();"
+                "</script><p>Parametres OAuth manquants. Vous pouvez fermer cette fenetre.</p></body></html>"
+            ),
+            status_code=400,
+        )
+
+    try:
+        payload = handle_excel_oauth_callback(db, code=code, state=state)
+        status_value = str(payload.get("status") or "CONNECTED")
+        message_payload = json.dumps({"type": "excel-oauth", "ok": True, "status": status_value}, ensure_ascii=True)
+        html = (
+            "<html><body><script>"
+            "window.opener&&window.opener.postMessage(" + message_payload + ",'*');"
+            "window.close();"
+            "</script><p>Connexion Excel Online reussie. Vous pouvez fermer cette fenetre.</p></body></html>"
+        )
+        return HTMLResponse(content=html)
+    except Exception as callback_error:
+        detail = _human_excel_error(str(callback_error))
+        message_payload = json.dumps({"type": "excel-oauth", "ok": False, "error": detail}, ensure_ascii=True)
+        html = (
+            "<html><body><script>"
+            "window.opener&&window.opener.postMessage(" + message_payload + ",'*');"
+            "window.close();"
+            "</script><p>Echec de la connexion Excel Online. Vous pouvez fermer cette fenetre.</p></body></html>"
+        )
+        return HTMLResponse(content=html, status_code=400)
+
+
+@router.get("/crm/excel/status", response_model=ExcelStatusRead, tags=["crm-excel"])
+def excel_status(
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> ExcelStatusRead:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    try:
+        payload = excel_connection_status(db)
+        return ExcelStatusRead(**payload)
+    except Exception as error:
+        _raise_mapped_excel_error(error)
+
+
+@router.get("/crm/excel/files", response_model=ExcelFilesListResponse, tags=["crm-excel"])
+def excel_files_route(
+    top: int = Query(default=100, ge=10, le=200),
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> ExcelFilesListResponse:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    try:
+        payload = list_excel_files(db, top=top)
+        return ExcelFilesListResponse(**payload)
+    except Exception as error:
+        _raise_mapped_excel_error(error)
+
+
+@router.get("/crm/excel/workbook-metadata", response_model=ExcelWorkbookMetadataResponse, tags=["crm-excel"])
+def excel_workbook_metadata_route(
+    item_id: str = Query(min_length=1, alias="itemId"),
+    drive_id: str | None = Query(default=None, alias="driveId"),
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> ExcelWorkbookMetadataResponse:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    try:
+        payload = workbook_metadata(db, drive_id=drive_id, item_id=item_id)
+        return ExcelWorkbookMetadataResponse(**payload)
+    except Exception as error:
+        _raise_mapped_excel_error(error)
+
+
+@router.get("/crm/excel/sources", response_model=ExcelSourcesResponse, tags=["crm-excel"])
+def excel_sources_route(
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> ExcelSourcesResponse:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    try:
+        payload = list_excel_sources(db)
+        return ExcelSourcesResponse(**payload)
+    except Exception as error:
+        _raise_mapped_excel_error(error)
+
+
+@router.put("/crm/excel/sources/{source_key}", response_model=ExcelSourceConnectionRead, tags=["crm-excel"])
+def excel_source_upsert_route(
+    source_key: str,
+    request: ExcelSourceUpsertRequest,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> ExcelSourceConnectionRead:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    try:
+        payload = save_excel_source_connection(
+            db,
+            source_key=source_key,
+            label=request.label,
+            drive_id=request.driveId,
+            item_id=request.itemId,
+            workbook_name=request.workbookName,
+            worksheet_name=request.worksheetName,
+            table_name=request.tableName,
+            enabled=request.enabled,
+            column_mapping=request.columnMapping,
+        )
+        return ExcelSourceConnectionRead(**payload)
+    except Exception as error:
+        _raise_mapped_excel_error(error)
+
+
+@router.post("/crm/excel/sources/{source_key}/preview", response_model=ExcelSourcePreviewResponse, tags=["crm-excel"])
+def excel_source_preview_route(
+    source_key: str,
+    request: ExcelSourcePreviewRequest,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> ExcelSourcePreviewResponse:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    try:
+        payload = preview_excel_source(
+            db,
+            source_key=source_key,
+            top=request.top,
+            has_header=request.hasHeader,
+            column_map=request.columnMap,
+        )
+        return ExcelSourcePreviewResponse(**payload)
+    except Exception as error:
+        _raise_mapped_excel_error(error)
+
+
+@router.post("/crm/excel/sources/{source_key}/sync", response_model=ExcelSourceSyncResponse, tags=["crm-excel"])
+def excel_source_sync_route(
+    source_key: str,
+    request: ExcelSourceSyncRequest,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> ExcelSourceSyncResponse:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    try:
+        payload = sync_excel_source_to_crm(
+            db,
+            source_key=source_key,
+            top=request.top,
+            has_header=request.hasHeader,
+            column_map=request.columnMap,
+            decisions=[item.model_dump() for item in request.decisions],
+            allow_conflict_overwrite=request.allowConflictOverwrite,
+        )
+        return ExcelSourceSyncResponse(**payload)
+    except Exception as error:
+        _raise_mapped_excel_error(error)
+
+
+@router.post("/crm/excel/sources/sync-both", response_model=ExcelSyncBothResponse, tags=["crm-excel"])
+def excel_sync_both_route(
+    request: ExcelSyncBothRequest,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> ExcelSyncBothResponse:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    try:
+        payload = sync_both_excel_sources_to_crm(
+            db,
+            top=request.top,
+            has_header=request.hasHeader,
+            allow_conflict_overwrite=request.allowConflictOverwrite,
+        )
+        return ExcelSyncBothResponse(**payload)
+    except Exception as error:
+        _raise_mapped_excel_error(error)
+
+
+@router.get("/crm/excel/history", response_model=ExcelSyncHistoryResponse, tags=["crm-excel"])
+def excel_sync_history_route(
+    limit: int = Query(default=30, ge=1, le=100),
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> ExcelSyncHistoryResponse:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    try:
+        payload = excel_sync_history(db, limit=limit)
+        return ExcelSyncHistoryResponse(**payload)
+    except Exception as error:
+        _raise_mapped_excel_error(error)
+
+
+@router.post("/crm/excel/sync-table", response_model=ExcelSyncTableResponse, tags=["crm-excel"])
+def excel_sync_table_route(
+    request: ExcelSyncRequest,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> ExcelSyncTableResponse:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    try:
+        payload = sync_excel_table(
+            db,
+            workbook_item_id=request.workbookItemId,
+            table_name=request.tableName,
+            top=request.top,
+        )
+        return ExcelSyncTableResponse(**payload)
+    except Exception as error:
+        _raise_mapped_excel_error(error)
+
+
+@router.post("/crm/excel/sync-clients", response_model=ExcelClientSyncResponse, tags=["crm-excel"])
+def excel_sync_clients_route(
+    request: ExcelSyncRequest,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> ExcelClientSyncResponse:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    try:
+        payload = sync_excel_clients_to_crm(
+            db,
+            workbook_item_id=request.workbookItemId,
+            table_name=request.tableName,
+            top=request.top,
+            has_header=request.hasHeader,
+            column_map=request.columnMap,
+        )
+        return ExcelClientSyncResponse(**payload)
+    except Exception as error:
+        _raise_mapped_excel_error(error)
+
+
+@router.post("/crm/excel/disconnect", response_model=ExcelStatusRead, tags=["crm-excel"])
+def excel_disconnect_route(
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> ExcelStatusRead:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    try:
+        payload = disconnect_excel(db)
+        return ExcelStatusRead(**payload)
+    except Exception as error:
+        _raise_mapped_excel_error(error)
+
+
+@router.get("/crm/email/google/callback", response_class=HTMLResponse, tags=["crm-email"])
+def gmail_callback(
+    code: str | None = Query(default=None),
+    state: str | None = Query(default=None),
+    error: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+) -> HTMLResponse:
+    if error:
+        message_payload = json.dumps({"type": "gmail-oauth", "ok": False, "error": error}, ensure_ascii=True)
+        html = (
+            "<html><body><script>"
+            "window.opener&&window.opener.postMessage(" + message_payload + ",'*');"
+            "window.close();"
+            "</script><p>Connexion Gmail refusee. Vous pouvez fermer cette fenetre.</p></body></html>"
+        )
+        return HTMLResponse(content=html, status_code=400)
+
+    if not code or not state:
+        message_payload = json.dumps(
+            {"type": "gmail-oauth", "ok": False, "error": "missing_code_or_state"}, ensure_ascii=True
+        )
+        return HTMLResponse(
+            content=(
+                "<html><body><script>"
+                "window.opener&&window.opener.postMessage(" + message_payload + ",'*');"
+                "window.close();"
+                "</script><p>Parametres OAuth manquants. Vous pouvez fermer cette fenetre.</p></body></html>"
+            ),
+            status_code=400,
+        )
+
+    try:
+        payload = handle_oauth_callback(db, code=code, state=state)
+        status_value = str(payload.get("status") or "CONNECTED")
+        message_payload = json.dumps({"type": "gmail-oauth", "ok": True, "status": status_value}, ensure_ascii=True)
+        html = (
+            "<html><body><script>"
+            "window.opener&&window.opener.postMessage(" + message_payload + ",'*');"
+            "window.close();"
+            "</script><p>Connexion Gmail reussie. Vous pouvez fermer cette fenetre.</p></body></html>"
+        )
+        return HTMLResponse(content=html)
+    except Exception as callback_error:
+        detail = str(callback_error)
+        message_payload = json.dumps({"type": "gmail-oauth", "ok": False, "error": detail}, ensure_ascii=True)
+        html = (
+            "<html><body><script>"
+            "window.opener&&window.opener.postMessage(" + message_payload + ",'*');"
+            "window.close();"
+            "</script><p>Echec de la connexion Gmail. Vous pouvez fermer cette fenetre.</p></body></html>"
+        )
+        return HTMLResponse(content=html, status_code=400)
+
+
+@router.get("/crm/email/status", response_model=GmailEmailStatusRead, tags=["crm-email"])
+def gmail_status(db: Session = Depends(get_db)) -> GmailEmailStatusRead:
+    try:
+        payload = connection_status(db)
+        return GmailEmailStatusRead(**payload)
+    except Exception as error:
+        _raise_mapped_email_error(error)
+
+
+@router.post("/crm/email/sync", response_model=GmailSyncResponse, tags=["crm-email"])
+def gmail_sync(db: Session = Depends(get_db)) -> GmailSyncResponse:
+    try:
+        payload = sync_gmail_signed_quotes(db)
+        return GmailSyncResponse(**payload)
+    except Exception as error:
+        _raise_mapped_email_error(error)
+
+
+@router.post("/crm/email/refresh", response_model=GmailEmailStatusRead, tags=["crm-email"])
+def gmail_refresh(db: Session = Depends(get_db)) -> GmailEmailStatusRead:
+    try:
+        payload = refresh_authorization(db)
+        return GmailEmailStatusRead(**payload)
+    except Exception as error:
+        _raise_mapped_email_error(error)
+
+
+@router.post("/crm/email/disconnect", response_model=GmailEmailStatusRead, tags=["crm-email"])
+def gmail_disconnect(db: Session = Depends(get_db)) -> GmailEmailStatusRead:
+    try:
+        payload = disconnect_gmail(db)
+        return GmailEmailStatusRead(**payload)
+    except Exception as error:
+        _raise_mapped_email_error(error)
+
+
+@router.get("/crm/email/insights", response_model=GmailInsightsRead, tags=["crm-email"])
+def gmail_insights(db: Session = Depends(get_db)) -> GmailInsightsRead:
+    try:
+        payload = get_gmail_sync_insights(db)
+        return GmailInsightsRead(**payload)
+    except Exception as error:
+        _raise_mapped_email_error(error)
+
+
+@router.post("/crm/email/assistant/create-clients", response_model=GmailAssistantCreateClientsResponse, tags=["crm-email"])
+def gmail_assistant_create_clients(
+    payload: GmailAssistantCreateClientsRequest,
+    db: Session = Depends(get_db),
+) -> GmailAssistantCreateClientsResponse:
+    try:
+        data = create_clients_from_searched_mail_documents(
+            db,
+            search_query=payload.search_query,
+            max_documents=payload.max_documents,
+        )
+        return GmailAssistantCreateClientsResponse(**data)
+    except Exception as error:
+        _raise_mapped_email_error(error)
+
+
+@router.post("/integrations/wattuneed/connect", response_model=WattuneedStatusRead, tags=["wattuneed"])
+def wattuneed_connect(
+    db: Session = Depends(get_db),
+    user_id: str = Depends(_wattuneed_user_and_permission),
+) -> WattuneedStatusRead:
+    try:
+        payload = connect_wattuneed_account_v1(db, user_id)
+        return WattuneedStatusRead(**payload)
+    except Exception as error:
+        _raise_mapped_email_error(error)
+
+
+@router.get("/integrations/wattuneed/status", response_model=WattuneedStatusRead, tags=["wattuneed"])
+def wattuneed_status(
+    db: Session = Depends(get_db),
+    user_id: str = Depends(_wattuneed_user_and_permission),
+) -> WattuneedStatusRead:
+    try:
+        payload = get_wattuneed_status_v1(db, user_id)
+        return WattuneedStatusRead(**payload)
+    except Exception as error:
+        _raise_mapped_email_error(error)
+
+
+@router.post("/integrations/wattuneed/sync", response_model=WattuneedSyncSummaryRead, tags=["wattuneed"])
+def wattuneed_sync(
+    request: WattuneedSyncRequest,
+    db: Session = Depends(get_db),
+    user_id: str = Depends(_wattuneed_user_and_permission),
+) -> WattuneedSyncSummaryRead:
+    try:
+        payload = sync_wattuneed_orders_v1(db, user_id=user_id, limit=request.limit, dry_run=request.dryRun)
+        return WattuneedSyncSummaryRead(**payload)
+    except Exception as error:
+        _raise_mapped_email_error(error)
+
+
+@router.post("/integrations/wattuneed/import", response_model=WattuneedImportResultRead, tags=["wattuneed"])
+def wattuneed_import(
+    request: WattuneedImportRequest,
+    db: Session = Depends(get_db),
+    user_id: str = Depends(_wattuneed_user_and_permission),
+) -> WattuneedImportResultRead:
+    try:
+        payload = import_wattuneed_preview_v1(
+            db,
+            user_id=user_id,
+            run_id=request.runId,
+            decisions=[decision.model_dump() for decision in request.decisions],
+        )
+        return WattuneedImportResultRead(**payload)
+    except Exception as error:
+        _raise_mapped_email_error(error)
+
+
+@router.get("/integrations/wattuneed/orders", response_model=WattuneedOrdersListRead, tags=["wattuneed"])
+def wattuneed_orders(
+    db: Session = Depends(get_db),
+    user_id: str = Depends(_wattuneed_user_and_permission),
+) -> WattuneedOrdersListRead:
+    try:
+        payload = get_wattuneed_orders_v1(db, user_id=user_id)
+        return WattuneedOrdersListRead(**payload)
+    except Exception as error:
+        _raise_mapped_email_error(error)
+
+
+@router.post("/integrations/wattuneed/disconnect", response_model=WattuneedStatusRead, tags=["wattuneed"])
+def wattuneed_disconnect(
+    db: Session = Depends(get_db),
+    user_id: str = Depends(_wattuneed_user_and_permission),
+) -> WattuneedStatusRead:
+    try:
+        payload = disconnect_wattuneed_v1(db, user_id)
+        return WattuneedStatusRead(**payload)
+    except Exception as error:
+        _raise_mapped_email_error(error)

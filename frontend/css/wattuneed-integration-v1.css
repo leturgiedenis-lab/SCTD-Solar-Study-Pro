@@ -1,0 +1,40 @@
+.wattuneed-integration {
+  gap: 0.9rem;
+}
+
+.wattuneed-sync-summary {
+  border: 1px solid #d7dee6;
+  border-radius: 12px;
+  background: #fafcfe;
+  padding: 0.8rem 1rem;
+}
+
+.wattuneed-sync-summary p {
+  margin: 0.25rem 0;
+}
+
+.wattuneed-preview-block {
+  border: 1px solid #dde3ea;
+  border-radius: 12px;
+  padding: 0.75rem;
+  background: #fff;
+}
+
+.wattuneed-preview-row {
+  border: 1px dashed #d3dbe4;
+  border-radius: 8px;
+  margin-bottom: 0.6rem;
+  padding: 0.3rem 0.5rem;
+}
+
+.wattuneed-preview-row summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.wattuneed-row-actions {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+}

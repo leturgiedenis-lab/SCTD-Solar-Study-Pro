@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{ document.title }}</title>
+  <link rel="stylesheet" href="{{ templateAssets.tokensCss }}">
+  <link rel="stylesheet" href="{{ templateAssets.componentsCss }}">
+  <link rel="stylesheet" href="{{ templateAssets.tablesCss }}">
+  <link rel="stylesheet" href="{{ templateAssets.chartsCss }}">
+  <link rel="stylesheet" href="{{ templateAssets.quoteCss }}">
+  <link rel="stylesheet" href="{{ templateAssets.cgvCss }}">
+  <link rel="stylesheet" href="{{ templateAssets.annexesCss }}">
+  <link rel="stylesheet" href="{{ templateAssets.printCss }}">
+</head>
+<body>
+  <main class="pdf-document" data-document-type="{{ document.type }}">
+    {% if modules.company %}
+      {% include "partials/company.html" %}
+    {% endif %}
+
+    {% if modules.summary %}
+      {% include "partials/project-summary.html" %}
+    {% endif %}
+
+    {% if modules.layout and project.hasRenderableLayout %}
+      {% include "partials/layout.html" %}
+    {% endif %}
+
+    {% if modules.production and production.available %}
+      {% include "partials/production.html" %}
+    {% endif %}
+
+    {% if modules.equipment and equipment.length %}
+      {% include "partials/equipment.html" %}
+    {% endif %}
+
+    {% if modules.finance and finance.available %}
+      {% include "partials/finance.html" %}
+    {% endif %}
+
+    {% if modules.quote and quote.lines.length %}
+      {% include "partials/quote.html" %}
+      {% include "partials/quote-summary.html" %}
+      {% include "partials/signatures.html" %}
+      {% include "partials/cgv.html" %}
+      {% include "partials/withdrawal-form.html" %}
+    {% endif %}
+
+    {% if modules.annexes and annexes.length %}
+      {% include "partials/annexes-index.html" %}
+    {% endif %}
+  </main>
+
+  <script>
+    (function () {
+      function applyPageNumbers() {
+        const pages = Array.from(document.querySelectorAll('.pdf-page'));
+        pages.forEach((page, index) => {
+          const target = page.querySelector('[data-page-number]');
+          if (target) {
+            target.textContent = `Page ${index + 1} / ${pages.length}`;
+          }
+        });
+      }
+
+      window.addEventListener('load', async () => {
+        if (document.fonts && document.fonts.ready) {
+          await document.fonts.ready;
+        }
+        applyPageNumbers();
+        document.documentElement.dataset.pdfReady = 'true';
+      });
+    }());
+  </script>
+</body>
+</html>

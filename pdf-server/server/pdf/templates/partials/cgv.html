@@ -1,0 +1,8 @@
+<section class="pdf-page">
+  <div class="pdf-page__content">
+    {% set moduleTitle = "Conditions générales de vente" %}
+    {% include "partials/header.html" %}
+    <div class="cgv-content">{{ quote.termsHtml | safe }}</div>
+  </div>
+  {% include "partials/footer.html" %}
+</section>
