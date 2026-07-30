@@ -11971,6 +11971,10 @@ function renderFinancialResults() {
   const tableBody = document.getElementById("financial-yearly-body");
   const reportSummary = document.getElementById("financial-report-summary");
   const status = document.getElementById("profitability-status");
+  const toFiniteNumber = (value, fallback = 0) => {
+    const numeric = Number(value);
+    return Number.isFinite(numeric) ? numeric : fallback;
+  };
 
   if (!result || !result.summary || !Array.isArray(result.yearly)) {
     if (kpis) {
@@ -11986,13 +11990,17 @@ function renderFinancialResults() {
   }
 
   const summary = result.summary;
+  const electricityPriceEuroPerKwh = toFiniteNumber(summary.electricityPriceEuroPerKwh, 0);
+  const selfConsumptionRatePercent = toFiniteNumber(summary.selfConsumptionRatePercent, 0);
+  const autonomyRatePercent = toFiniteNumber(summary.autonomyRatePercent, 0);
+
   if (kpis) {
     kpis.innerHTML = [
       `Consommation réelle : <strong>${Math.round(summary.annualConsumptionKwh).toLocaleString("fr-FR")} kWh/an</strong>`,
       `Production : <strong>${Math.round(summary.annualProductionKwh).toLocaleString("fr-FR")} kWh/an</strong>`,
-      `Tarif électricité : <strong>${summary.electricityPriceEuroPerKwh.toFixed(3)} €/kWh</strong>`,
-      `Autoconsommation : <strong>${summary.selfConsumptionRatePercent.toFixed(1)} %</strong>`,
-      `Autonomie : <strong>${summary.autonomyRatePercent.toFixed(1)} %</strong>`,
+      `Tarif électricité : <strong>${electricityPriceEuroPerKwh.toFixed(3)} €/kWh</strong>`,
+      `Autoconsommation : <strong>${selfConsumptionRatePercent.toFixed(1)} %</strong>`,
+      `Autonomie : <strong>${autonomyRatePercent.toFixed(1)} %</strong>`,
       `Économie première année : <strong>${Math.round(summary.firstYearSavingEuro).toLocaleString("fr-FR")} €</strong>`,
       `Retour simple : <strong>${Number.isFinite(summary.simplePaybackYears) ? `${summary.simplePaybackYears.toFixed(1)} ans` : "-"}</strong>`,
       `Retour dynamique : <strong>${Number.isFinite(summary.dynamicPaybackYears) ? `${summary.dynamicPaybackYears} ans` : "-"}</strong>`,
@@ -12009,7 +12017,7 @@ function renderFinancialResults() {
         <td>${Math.round(row.directSelfConsumptionKwh).toLocaleString("fr-FR")}</td>
         <td>${Math.round(row.batteryEnergyDeliveredKwh).toLocaleString("fr-FR")}</td>
         <td>${Math.round(row.gridEnergyPurchasedKwh).toLocaleString("fr-FR")}</td>
-        <td>${row.priceEuroPerKwh.toFixed(4)}</td>
+        <td>${toFiniteNumber(row.priceEuroPerKwh, 0).toFixed(4)}</td>
         <td>${Math.round(row.annualCostBeforePv).toLocaleString("fr-FR")}</td>
         <td>${Math.round(row.annualCostAfterPv).toLocaleString("fr-FR")}</td>
         <td>${Math.round(row.annualSavingEuro).toLocaleString("fr-FR")}</td>
@@ -12025,7 +12033,7 @@ function renderFinancialResults() {
       : "Sans batterie";
     reportSummary.innerHTML = `
       <p>Consommation client : ${Math.round(summary.annualConsumptionKwh).toLocaleString("fr-FR")} kWh/an</p>
-      <p>Tarif électrique : ${summary.electricityPriceEuroPerKwh.toFixed(3)} €/kWh</p>
+      <p>Tarif électrique : ${electricityPriceEuroPerKwh.toFixed(3)} €/kWh</p>
       <p>Coût annuel avant photovoltaïque : ${Math.round(summary.annualElectricityCostEuro || 0).toLocaleString("fr-FR")} € / an</p>
       <p>Production photovoltaïque : ${Math.round(summary.annualProductionKwh).toLocaleString("fr-FR")} kWh/an</p>
       <p>Énergie solaire utilisée : ${Math.round(summary.directSelfConsumptionKwh).toLocaleString("fr-FR")} kWh/an</p>
