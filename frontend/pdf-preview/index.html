@@ -183,9 +183,8 @@
     <div class="toolbar">
       <button id="btn-open-report" class="primary" type="button">Ouvrir etude client</button>
       <button id="btn-preview" type="button">Générer aperçu HTML</button>
-      <button id="btn-download" type="button">Générer PDF Chromium</button>
+      <button id="btn-download" type="button">Générer PDF Chromium V2</button>
       <button id="btn-refresh" type="button">Recharger donnees</button>
-      <button id="btn-engine" type="button">Moteur: Chromium</button>
       <button id="btn-debug" type="button" aria-pressed="false">Mode debug: OFF</button>
       <div class="meta" id="meta">Template: ...</div>
     </div>
@@ -227,9 +226,9 @@
     let debug = false;
     let registry = [];
     let validationById = {};
-    let currentEngine = "chromium";
+    let currentEngine = "chromium-v2";
 
-    meta.textContent = `Template: ${SCTD_PDF_TEMPLATE_VERSION} | Route: /pdf-preview | Moteur: Chromium`;
+    meta.textContent = `Template: ${SCTD_PDF_TEMPLATE_VERSION} | Route: /pdf-preview | Moteur: Chromium V2`;
 
     function setStatus(message) {
       statusBox.textContent = String(message || "");
@@ -312,20 +311,6 @@
       renderPageList();
     }
 
-    async function downloadModule(moduleId) {
-      try {
-        await previewController.downloadPdf({
-          providerFrame,
-          registry: formatRegistryForBridge(),
-          documentTitle: "Étude photovoltaïque personnalisée",
-          moduleId
-        });
-        setStatus(`Export module effectué: ${moduleId}`);
-      } catch (error) {
-        setStatus(`Erreur export module ${moduleId}: ${error.message}`);
-      }
-    }
-
     function renderPageList() {
       pageList.innerHTML = "";
       registry
@@ -369,14 +354,8 @@
           down.textContent = "Descendre";
           down.addEventListener("click", () => reorderRegistry(page.id, "down"));
 
-          const single = document.createElement("button");
-          single.type = "button";
-          single.textContent = "Telecharger module";
-          single.addEventListener("click", () => downloadModule(page.id));
-
           actions.appendChild(up);
           actions.appendChild(down);
-          actions.appendChild(single);
 
           item.appendChild(line);
           item.appendChild(actions);
@@ -387,8 +366,7 @@
     async function loadRegistry() {
       const payload = await sendBridgeRequest("GET_HTML_PDF_REGISTRY");
       registry = Array.isArray(payload.registry) ? payload.registry : [];
-      currentEngine = payload.engine || "chromium";
-      document.getElementById("btn-engine").textContent = `Moteur: ${currentEngine === "jspdf" ? "jsPDF" : "Chromium"}`;
+      currentEngine = payload.engine || "chromium-v2";
       renderPageList();
       setStatus("Registre des modules charge.");
     }
@@ -404,7 +382,7 @@
 
       setStatus([
         `Modules HTML: ${(payload.manifest.modules || []).join(", ") || "-"}`,
-        `Moteur: Chromium`,
+        `Moteur: Chromium V2`,
         `Aperçu HTML chargé.`
       ].join("\n"));
     }
@@ -415,15 +393,8 @@
         registry: formatRegistryForBridge(),
         documentTitle: "Étude photovoltaïque personnalisée"
       });
-      setStatus(`Téléchargement PDF ${currentEngine === "jspdf" ? "jsPDF" : "Chromium"} lancé.`);
+      setStatus("Téléchargement PDF Chromium V2 lancé.");
     }
-
-    document.getElementById("btn-engine").addEventListener("click", async () => {
-      currentEngine = currentEngine === "jspdf" ? "chromium" : "jspdf";
-      await sendBridgeRequest("SET_PREFERRED_PDF_ENGINE", { engine: currentEngine });
-      document.getElementById("btn-engine").textContent = `Moteur: ${currentEngine === "jspdf" ? "jsPDF" : "Chromium"}`;
-      meta.textContent = `Template: ${SCTD_PDF_TEMPLATE_VERSION} | Route: /pdf-preview | Moteur: ${currentEngine === "jspdf" ? "jsPDF" : "Chromium"}`;
-    });
 
     document.getElementById("btn-open-report").addEventListener("click", async () => {
       try {

@@ -513,8 +513,7 @@
                     <button id="report-profile-commercial-v1" type="button" class="secondary-action">Profil commercial</button>
                     <button id="report-profile-technical-v1" type="button" class="secondary-action">Profil technique</button>
                     <button id="report-profile-complete-v1" type="button" class="secondary-action">Dossier complet</button>
-                    <button id="report-preview-generate-v1" type="button" class="primary-action">Générer l’aperçu</button>
-                    <button id="report-download-pdf-v1" type="button" class="primary-action">Télécharger le PDF</button>
+                    <button id="report-download-pdf-v1" type="button" class="primary-action">Générer le rapport PDF</button>
                   </div>
                 </section>
 
@@ -630,20 +629,6 @@
             <span id="app-footer-reference">Référence : -</span>
           </footer>
           <section class="module-placeholder is-hidden" aria-live="polite"><div class="placeholder-symbol" aria-hidden="true">+</div><h2 id="placeholder-title">Module Projets</h2><p id="placeholder-message">Cet espace accueillera prochainement les écrans du module.</p><span class="development-label">Module en cours de développement</span></section>
-          <section id="pdf-report-preview-modal-v1" class="pdf-report-preview-modal-v1 is-hidden" aria-hidden="true" hidden>
-            <div class="pdf-report-preview-panel-v1">
-              <header class="pdf-report-preview-header-v1">
-                <h3>Aperçu dossier client</h3>
-                <button id="pdf-report-preview-close-v1" type="button" class="secondary-action">Fermer</button>
-              </header>
-              <div class="pdf-report-preview-meta-v1" id="pdf-report-preview-meta-v1"></div>
-              <iframe id="pdf-report-preview-frame-v1" title="Aperçu PDF dossier client"></iframe>
-              <div class="single-line-diagram-actions-v1">
-                <button id="pdf-report-preview-regenerate-v1" type="button" class="secondary-action">Régénérer</button>
-                <button id="pdf-report-preview-download-v1" type="button" class="primary-action">Télécharger le PDF</button>
-              </div>
-            </div>
-          </section>
         </main>
       </div>
     </div>
@@ -667,11 +652,6 @@
         window.__APP_CONFIG__.officialLogoUrl ||
         "/assets/logo-officiel.jpg";
     </script>
-    <script
-      defer
-      src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"
-      crossorigin=""
-    ></script>
     <script type="module" defer src="/js/app.js?cb=20260730-pdf-modular-bridge-v3"></script>
   </body>
 </html>

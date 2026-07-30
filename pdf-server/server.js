@@ -4,9 +4,12 @@ import path from "path";
 import { fileURLToPath } from "url";
 
 import { createPdfRouter } from "./server/pdf/routes/pdfRoutes.js";
-import { PuppeteerBrowserManager } from "./server/pdf/chromium/PuppeteerBrowserManager.js";
-import { ChromiumPdfService } from "./server/pdf/chromium/ChromiumPdfService.js";
-import { PdfAssetResolver } from "./server/pdf/chromium/PdfAssetResolver.js";
+import { BrowserPool } from "./server/pdf/chromium-v2/BrowserPool.js";
+import { ChromiumEngineV2 } from "./server/pdf/chromium-v2/ChromiumEngineV2.js";
+import { HtmlRendererV2 } from "./server/pdf/chromium-v2/HtmlRendererV2.js";
+import { AssetResolver } from "./server/pdf/chromium-v2/AssetResolver.js";
+import { PdfDiagnostics } from "./server/pdf/chromium-v2/PdfDiagnostics.js";
+import { PdfPipeline } from "./server/pdf/chromium-v2/PdfPipeline.js";
 import { PdfTemporaryFileService } from "./server/pdf/chromium/PdfTemporaryFileService.js";
 import { PdfMergeService } from "./server/pdf/chromium/PdfMergeService.js";
 
@@ -51,21 +54,31 @@ const nunjucksEnv = nunjucks.configure(templatesDir, {
   express: app
 });
 
-const browserManager = new PuppeteerBrowserManager();
-const assetResolver = new PdfAssetResolver({
+const browserPool = new BrowserPool();
+const assetResolver = new AssetResolver({
   rootDir,
   frontendBaseUrl,
   assetsBaseUrl: `http://127.0.0.1:${port}/api/pdf/assets`
 });
 const temporaryFileService = new PdfTemporaryFileService({ rootDir });
 const mergeService = new PdfMergeService();
-const pdfService = new ChromiumPdfService({
+const htmlRenderer = new HtmlRendererV2({
   nunjucksEnv,
-  browserManager,
+  assetResolver
+});
+const chromiumEngine = new ChromiumEngineV2({
+  browserPool
+});
+const pdfDiagnostics = new PdfDiagnostics({
+  debugDir: path.join(__dirname, "debug"),
   assetResolver,
-  temporaryFileService,
-  mergeService,
-  templatesDir
+  temporaryFileService
+});
+const pdfService = new PdfPipeline({
+  htmlRenderer,
+  chromiumEngine,
+  diagnostics: pdfDiagnostics,
+  mergeService
 });
 
 app.use("/api/pdf/assets", express.static(templatesDir));

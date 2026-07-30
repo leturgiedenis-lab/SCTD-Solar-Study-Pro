@@ -17,10 +17,13 @@ def test_html_pdf_server_files_exist():
     required = [
         PDF_SERVER / "server.js",
         PDF_SERVER / "package.json",
-        PDF_SERVER / "server" / "pdf" / "chromium" / "ChromiumPdfService.js",
-        PDF_SERVER / "server" / "pdf" / "chromium" / "PuppeteerBrowserManager.js",
+        PDF_SERVER / "server" / "pdf" / "chromium-v2" / "ChromiumEngineV2.js",
+        PDF_SERVER / "server" / "pdf" / "chromium-v2" / "HtmlRendererV2.js",
+        PDF_SERVER / "server" / "pdf" / "chromium-v2" / "BrowserPool.js",
+        PDF_SERVER / "server" / "pdf" / "chromium-v2" / "PdfPipeline.js",
+        PDF_SERVER / "server" / "pdf" / "chromium-v2" / "PdfDiagnostics.js",
+        PDF_SERVER / "server" / "pdf" / "chromium-v2" / "AssetResolver.js",
         PDF_SERVER / "server" / "pdf" / "chromium" / "PuppeteerPdfOptions.js",
-        PDF_SERVER / "server" / "pdf" / "chromium" / "PdfAssetResolver.js",
         PDF_SERVER / "server" / "pdf" / "chromium" / "PdfTemporaryFileService.js",
         PDF_SERVER / "server" / "pdf" / "chromium" / "PdfMergeService.js",
         PDF_SERVER / "server" / "pdf" / "chromium" / "GotenbergPdfService.js",
@@ -36,6 +39,13 @@ def test_html_pdf_server_files_exist():
         FRONTEND_HTML / "SctdPdfApiClient.js",
         FRONTEND_HTML / "SctdPdfFormatters.js",
         FRONTEND_HTML / "SctdPdfSanitizer.js",
+        ROOT / "frontend" / "js" / "pdf-v2" / "PdfEngine.js",
+        ROOT / "frontend" / "js" / "pdf-v2" / "PdfContext.js",
+        ROOT / "frontend" / "js" / "pdf-v2" / "PdfRenderer.js",
+        ROOT / "frontend" / "js" / "pdf-v2" / "PdfPreview.js",
+        ROOT / "frontend" / "js" / "pdf-v2" / "PdfDownload.js",
+        ROOT / "frontend" / "js" / "pdf-v2" / "PdfDiagnostics.js",
+        ROOT / "frontend" / "js" / "pdf-v2" / "PdfAssets.js",
         DOCKER_COMPOSE,
     ]
 
@@ -61,12 +71,12 @@ def test_document_template_uses_single_continuous_quote_flow():
 def test_preview_and_app_reference_chromium_pipeline():
     preview = _read(PREVIEW)
     app = _read(APP)
-    assert "Générer PDF Chromium" in preview
-    assert "Moteur: Chromium" in preview
+    assert "Générer PDF Chromium V2" in preview
+    assert "Moteur: Chromium V2" in preview
     assert "createSctdPdfPreviewController" in preview
-    assert "buildSctdPdfViewModel" in app
-    assert "PDF_RENDERER = \"chromium\"" in app
-    assert "createSctdPdfApiClient" in app
+    assert "createPdfEngineV2" in app
+    assert "PDF_RENDERER = \"chromium-v2\"" in app
+    assert "report-download-pdf-v1" in app
 
 
 def test_api_routes_cover_html_and_pdf_generation():

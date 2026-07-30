@@ -156,7 +156,7 @@ export function createStudyQuoteWorkspace(options = {}) {
     const pdfButton = document.createElement("button");
     pdfButton.type = "button";
     pdfButton.className = "primary-action";
-    pdfButton.textContent = "Telecharger l'etude et le devis en PDF";
+    pdfButton.textContent = "Generer le rapport PDF";
     pdfButton.addEventListener("click", () => onDownloadPdf());
 
     headerActions.appendChild(openCurrent);

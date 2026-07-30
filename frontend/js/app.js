@@ -66,36 +66,35 @@ import {
   downloadSingleLineDiagramSvgV1,
   downloadSingleLineDiagramPngV1
 } from "./diagrams/SingleLineDiagramExportV1.js";
-import {
-  buildPdfReportDataV1,
-  validatePdfReportDataV1
-} from "./pdf/PdfReportDataV1.js?cb=20260730-pdf-template-v121-hotfix1";
-import { PdfReportThemeV1 } from "./pdf/PdfReportThemeV1.js?cb=20260730-pdf-template-v121-hotfix1";
-import {
-  generatePdfPreviewV1,
-  downloadPdfReportV1,
-  cleanupPdfPreviewUrlV1,
-  listPdfPageModulesV1,
-  normalizePdfModulesV1,
-  getDefaultPdfManifestConfigV1,
-  buildPdfManifestFromRegistryV1,
-  validatePdfModulesFromManifestV1,
-  generatePdfPreviewFromManifestV1,
-  downloadPdfReportFromManifestV1,
-  downloadPdfModuleReportV1
-} from "./pdf/PdfReportExportV1.js?cb=20260730-pdf-template-v121-hotfix1";
 import { buildSctdPdfViewModel } from "./pdf-html/SctdPdfViewModel.js";
-import { createSctdPdfPreviewController } from "./pdf-html/SctdPdfPreviewController.js";
 import { getSctdPdfModuleRegistry, normalizeSctdPdfModuleRegistry } from "./pdf-html/SctdPdfModuleRegistry.js";
 import { buildSctdPdfManifestFromRegistry } from "./pdf-html/SctdPdfManifest.js";
-import { createSctdPdfApiClient, getPreferredPdfEngine, setPreferredPdfEngine, buildPdfBlobUrl, revokePdfBlobUrl } from "./pdf-html/SctdPdfApiClient.js";
+import { createSctdPdfApiClient, getPreferredPdfEngine, setPreferredPdfEngine } from "./pdf-html/SctdPdfApiClient.js";
+import { buildPdfFileName, triggerPdfDownload } from "./pdf-v2/PdfAssets.js";
+import { createPdfEngineV2 } from "./pdf-v2/PdfEngine.js";
 import { createStudyQuoteWorkspace } from "./study-quote/StudyQuoteWorkspace.js?cb=20260729-study-quote-v1";
 import { createCrmWorkspace } from "./crm/CrmWorkspace.js?cb=20260729-crm-v2-gmail-insights";
 
-const PDF_ENGINE = "jspdf";
-const PDF_RENDERER = "chromium";
-const htmlPdfPreviewControllerV1 = createSctdPdfPreviewController();
-const htmlPdfApiClientV1 = createSctdPdfApiClient();
+const PDF_RENDERER = "chromium-v2";
+const PDF_DIAGNOSTICS_PATH_V2 = "pdf-server/debug/";
+const htmlPdfApiClientV2 = createSctdPdfApiClient();
+const pdfEngineV2 = createPdfEngineV2();
+
+function buildPdfUserErrorMessageV2(error, prefix = "Erreur PDF") {
+  const message = error?.message || String(error) || "Erreur inconnue";
+  const diagnosticsPath = error?.diagnosticsPath || PDF_DIAGNOSTICS_PATH_V2;
+  return `${prefix}: ${message}\nDiagnostics: ${diagnosticsPath}`;
+}
+
+async function ensurePdfServerHealthV2() {
+  const health = await htmlPdfApiClientV2.getHealth();
+  if (!health || health.status !== "ok" || health.engine !== "chromium-v2") {
+    const error = new Error("Le serveur PDF V2 n'est pas disponible sur /api/pdf/health.");
+    error.diagnosticsPath = PDF_DIAGNOSTICS_PATH_V2;
+    throw error;
+  }
+  return health;
+}
 function startPerfMeasure(name) {
   if (!window?.performance?.mark) {
     return null;
@@ -2639,12 +2638,6 @@ function createPdfBridgeResponseV1(requestId, ok, payload = null, error = "") {
   };
 }
 
-async function buildPdfReportDataForBridgeV1() {
-  await ensureSingleLineDiagramForReportV1();
-  const context = buildPdfReportSourceContextV1();
-  return buildPdfReportDataV1(context);
-}
-
 async function buildSctdPdfViewModelForBridgeV1(fixture = "") {
   if (fixture) {
     return buildSctdPdfViewModel(buildPdfFixtureReportDataV1(fixture), {
@@ -2665,7 +2658,7 @@ function buildPdfFixtureReportDataV1(fixture = "incomplete") {
 
   if (fixture === "complete") {
     return {
-      template: { version: "1.2.0 Professional", engine: "jsPDF" },
+      template: { version: "2.0.0", engine: "Chromium V2" },
       branding: {
         companyName: "SCTD INDUSTRIES",
         website: "www.installationpanneausolaire.fr",
@@ -2759,7 +2752,7 @@ function buildPdfFixtureReportDataV1(fixture = "incomplete") {
   }
 
   return {
-    template: { version: "1.2.0 Professional", engine: "jsPDF" },
+    template: { version: "2.0.0", engine: "Chromium V2" },
     branding: {
       companyName: "SCTD INDUSTRIES",
       website: "www.installationpanneausolaire.fr",
@@ -2784,9 +2777,9 @@ function buildPdfFixtureReportDataV1(fixture = "incomplete") {
 
 function normalizeBridgeRegistryV1(registry = null) {
   if (!Array.isArray(registry) || registry.length === 0) {
-    return normalizePdfModulesV1(listPdfPageModulesV1());
+    return normalizeSctdPdfModuleRegistry(getSctdPdfModuleRegistry());
   }
-  return normalizePdfModulesV1(registry);
+  return normalizeSctdPdfModuleRegistry(registry);
 }
 
 function normalizeHtmlBridgeRegistryV1(registry = null) {
@@ -2831,7 +2824,7 @@ function bindPdfPreviewBridgeV1() {
         const registry = normalizeBridgeRegistryV1(message.registry);
         postBridgeResponseV1(event.source, event.origin, createPdfBridgeResponseV1(requestId, true, {
           registry: toSerializableBridgeRegistryV1(registry),
-          defaultManifest: getDefaultPdfManifestConfigV1()
+          defaultManifest: buildSctdPdfManifestFromRegistry(registry, "Etude photovoltaique SCTD")
         }));
         return;
       }
@@ -2864,40 +2857,54 @@ function bindPdfPreviewBridgeV1() {
         return;
       }
 
-      const reportData = action === "GENERATE_FIXTURE_PREVIEW" || action === "DOWNLOAD_FIXTURE"
-        ? buildPdfFixtureReportDataV1(String(message.fixture || "incomplete"))
-        : await buildPdfReportDataForBridgeV1();
+      const fixture = action === "GENERATE_FIXTURE_PREVIEW" || action === "DOWNLOAD_FIXTURE"
+        ? String(message.fixture || "incomplete")
+        : "";
+      const viewModel = await buildSctdPdfViewModelForBridgeV1(fixture);
 
       if (action === "GENERATE_MANIFEST_PREVIEW" || action === "GENERATE_FIXTURE_PREVIEW") {
         const registry = normalizeBridgeRegistryV1(message.registry);
-        const manifest = buildPdfManifestFromRegistryV1(registry, message.documentTitle || "Etude photovoltaique SCTD");
-        const validation = validatePdfModulesFromManifestV1(reportData, manifest, { registry });
-        const serializableValidation = JSON.parse(JSON.stringify(validation));
-        const preview = await generatePdfPreviewFromManifestV1(reportData, manifest, {
-          theme: PdfReportThemeV1,
-          registry
+        const manifest = buildSctdPdfManifestFromRegistry(registry, message.documentTitle || "Etude photovoltaique SCTD");
+        const html = await htmlPdfApiClientV2.renderHtml({
+          output: "html",
+          documentType: fixture ? `fixture-${fixture}` : "full-report",
+          modules: manifest.modules,
+          data: viewModel,
+          manifest
         });
         postBridgeResponseV1(event.source, event.origin, createPdfBridgeResponseV1(requestId, true, {
-          previewUrl: preview.previewUrl,
-          pageCount: preview.pageCount,
-          templateVersion: preview.templateVersion,
-          generatedAt: preview.generatedAt,
-          estimatedBytes: preview.estimatedBytes,
-          modulesIncluded: preview.modulesIncluded,
-          modulesSkipped: preview.modulesSkipped,
-          sectionsIncluded: preview.sectionsIncluded,
-          validation: serializableValidation
+          html,
+          previewUrl: "",
+          pageCount: manifest.modules.length,
+          templateVersion: "2.0.0",
+          generatedAt: new Date().toISOString(),
+          estimatedBytes: html.length,
+          modulesIncluded: manifest.modules,
+          modulesSkipped: [],
+          sectionsIncluded: manifest.modules,
+          validation: {
+            modules: manifest.modules.map((moduleId) => ({
+              id: moduleId,
+              validation: {
+                dataState: viewModel?.modules?.[moduleId] === false ? "absent" : "complete"
+              }
+            }))
+          }
         }));
         return;
       }
 
       if (action === "DOWNLOAD_MANIFEST" || action === "DOWNLOAD_FIXTURE") {
         const registry = normalizeBridgeRegistryV1(message.registry);
-        const manifest = buildPdfManifestFromRegistryV1(registry, message.documentTitle || "Etude photovoltaique SCTD");
-        await downloadPdfReportFromManifestV1(reportData, manifest, {
-          theme: PdfReportThemeV1,
-          registry
+        const manifest = buildSctdPdfManifestFromRegistry(registry, message.documentTitle || "Etude photovoltaique SCTD");
+        const blob = await htmlPdfApiClientV2.generatePdf({
+          output: "pdf",
+          documentType: fixture ? `fixture-${fixture}` : "full-report",
+          modules: manifest.modules,
+          data: viewModel,
+          manifest
         });
+        triggerPdfDownload(blob, buildPdfFileName(viewModel));
         postBridgeResponseV1(event.source, event.origin, createPdfBridgeResponseV1(requestId, true, {
           downloaded: true,
           manifest
@@ -2907,7 +2914,20 @@ function bindPdfPreviewBridgeV1() {
 
       if (action === "DOWNLOAD_MODULE") {
         const moduleId = String(message.moduleId || "");
-        await downloadPdfModuleReportV1(reportData, moduleId, { theme: PdfReportThemeV1 });
+        const registry = normalizeBridgeRegistryV1(message.registry).map((item) => ({
+          ...item,
+          enabled: item.id === moduleId
+        }));
+        const manifest = buildSctdPdfManifestFromRegistry(registry, message.documentTitle || moduleId || "Etude photovoltaique SCTD");
+        const blob = await htmlPdfApiClientV2.generatePdf({
+          output: "pdf",
+          documentType: "module",
+          moduleId,
+          modules: manifest.modules,
+          data: viewModel,
+          manifest
+        });
+        triggerPdfDownload(blob, `${moduleId || "module"}.pdf`);
         postBridgeResponseV1(event.source, event.origin, createPdfBridgeResponseV1(requestId, true, {
           downloaded: true,
           moduleId
@@ -2957,7 +2977,7 @@ function updatePdfPreviewMetaV1(payload = {}) {
 
 function cleanupPdfPreviewStateV1() {
   if (pdfPreviewStateV1.url) {
-    cleanupPdfPreviewUrlV1(pdfPreviewStateV1.url);
+    URL.revokeObjectURL(pdfPreviewStateV1.url);
   }
   pdfPreviewStateV1 = {
     url: "",
@@ -2974,91 +2994,32 @@ async function generateProfessionalPdfPreviewV1() {
   syncReportOptionsStateFromInputsV1();
   await ensureSingleLineDiagramForReportV1();
 
-  const context = buildPdfReportSourceContextV1();
-  const viewModel = buildSctdPdfViewModel(context, {
+  return pdfEngineV2.generate({
+    sourceContext: buildPdfReportSourceContextV1(),
+    requestedModules: ensureRendererLayoutStateV1().reportOptions || {},
     documentType: "full-report",
-    documentTitle: "Étude photovoltaïque personnalisée"
+    documentTitle: "Étude photovoltaïque personnalisée",
+    mode: "html"
   });
-  const reportData = buildPdfReportDataV1(context);
-  const validation = validatePdfReportDataV1(reportData);
-
-  if (getPreferredPdfEngine() === "chromium") {
-    const manifest = buildSctdPdfManifestFromRegistry(getSctdPdfModuleRegistry(), "Étude photovoltaïque personnalisée");
-    const html = await htmlPdfApiClientV1.renderHtml({
-      documentType: "full-report",
-      modules: manifest.modules,
-      data: viewModel,
-      manifest
-    });
-    cleanupPdfPreviewStateV1();
-    pdfPreviewStateV1 = {
-      url: "",
-      pageCount: 0,
-      templateVersion: viewModel?.document?.title || "Chromium",
-      sectionsIncluded: manifest.modules,
-      estimatedBytes: 0,
-      generatedAt: new Date().toISOString(),
-      warnings: [...validation.warnings, ...validation.errors]
-    };
-
-    const iframe = document.getElementById("pdf-report-preview-frame-v1");
-    if (iframe) {
-      iframe.srcdoc = html;
-    }
-    updatePdfPreviewMetaV1(pdfPreviewStateV1);
-    setPdfPreviewModalVisibilityV1(true);
-    return;
-  }
-
-  const preview = await generatePdfPreviewV1(reportData, { theme: PdfReportThemeV1 });
-  cleanupPdfPreviewStateV1();
-  pdfPreviewStateV1 = {
-    url: preview.previewUrl,
-    pageCount: preview.pageCount,
-    templateVersion: preview.templateVersion || reportData?.template?.version || "-",
-    sectionsIncluded: preview.sectionsIncluded,
-    estimatedBytes: preview.estimatedBytes,
-    generatedAt: preview.generatedAt,
-    warnings: [...validation.warnings, ...validation.errors]
-  };
-
-  const iframe = document.getElementById("pdf-report-preview-frame-v1");
-  if (iframe) {
-    iframe.src = preview.previewUrl;
-  }
-  updatePdfPreviewMetaV1(pdfPreviewStateV1);
-  setPdfPreviewModalVisibilityV1(true);
 }
 
 async function downloadProfessionalPdfReportV1() {
+  await ensurePdfServerHealthV2();
   syncReportOptionsStateFromInputsV1();
   await ensureSingleLineDiagramForReportV1();
 
-  const context = buildPdfReportSourceContextV1();
-  const viewModel = buildSctdPdfViewModel(context, {
+  const result = await pdfEngineV2.generate({
+    sourceContext: buildPdfReportSourceContextV1(),
+    requestedModules: ensureRendererLayoutStateV1().reportOptions || {},
     documentType: "full-report",
-    documentTitle: "Étude photovoltaïque personnalisée"
+    documentTitle: "Étude photovoltaïque personnalisée",
+    mode: "download",
+    debug: true
   });
-  const reportData = buildPdfReportDataV1(context);
-  if (getPreferredPdfEngine() === "chromium") {
-    const manifest = buildSctdPdfManifestFromRegistry(getSctdPdfModuleRegistry(), "Étude photovoltaïque personnalisée");
-    const blob = await htmlPdfApiClientV1.generatePdf({
-      documentType: "full-report",
-      modules: manifest.modules,
-      data: viewModel,
-      manifest
-    });
-    const url = buildPdfBlobUrl(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `SCTD_Etude_${viewModel.document.reference}.pdf`;
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    window.setTimeout(() => revokePdfBlobUrl(url), 1500);
-    return viewModel;
-  }
-  await downloadPdfReportV1(reportData, { theme: PdfReportThemeV1 });
+
+  setLayoutStatus(`Rapport PDF généré avec succès : ${result.filename}`, "success");
+  window.alert(`Rapport PDF généré avec succès\n${result.filename}`);
+  return result;
 }
 
 function closePdfReportPreviewV1() {
@@ -3103,40 +3064,13 @@ function bindProfessionalPdfControlsV1() {
     applyReportProfileV1("complete");
   });
 
-  document.getElementById("report-preview-generate-v1")?.addEventListener("click", async () => {
-    try {
-      await generateProfessionalPdfPreviewV1();
-    } catch (error) {
-      window.alert(`Erreur aperçu PDF: ${error?.message || error}`);
-    }
-  });
-
   document.getElementById("report-download-pdf-v1")?.addEventListener("click", async () => {
     try {
       await downloadProfessionalPdfReportV1();
     } catch (error) {
-      window.alert(`Erreur téléchargement PDF: ${error?.message || error}`);
+      setLayoutStatus("Echec de génération PDF. Consultez les diagnostics serveur.", "error");
+      window.alert(buildPdfUserErrorMessageV2(error, "Erreur téléchargement PDF"));
     }
-  });
-
-  document.getElementById("pdf-report-preview-regenerate-v1")?.addEventListener("click", async () => {
-    try {
-      await generateProfessionalPdfPreviewV1();
-    } catch (error) {
-      window.alert(`Erreur régénération aperçu: ${error?.message || error}`);
-    }
-  });
-
-  document.getElementById("pdf-report-preview-download-v1")?.addEventListener("click", async () => {
-    try {
-      await downloadProfessionalPdfReportV1();
-    } catch (error) {
-      window.alert(`Erreur téléchargement PDF: ${error?.message || error}`);
-    }
-  });
-
-  document.getElementById("pdf-report-preview-close-v1")?.addEventListener("click", () => {
-    closePdfReportPreviewV1();
   });
 }
 
@@ -17772,7 +17706,7 @@ function renderQuotePage() {
           <li>Assistance : 04 84 80 01 28 du lundi au samedi de 7h a 20h</li>
         </ul>
       </section>
-      <div class="study-actions"><button id="quote-save" class="secondary-action" type="button">Enregistrer</button><button id="quote-print" class="secondary-action" type="button">PDF du devis</button><button id="quote-global-print" class="primary-action" type="button">Télécharger le PDF global étude + devis</button><button id="quote-validate" class="primary-action" type="button">Valider le devis et envoyer le TTC vers la page financière</button></div>
+      <div class="study-actions"><button id="quote-save" class="secondary-action" type="button">Enregistrer</button><button id="quote-validate" class="primary-action" type="button">Valider le devis et envoyer le TTC vers la page financière</button></div>
     </section>`;
 
   const refresh = () => { calculateQuoteTotals(quote); renderQuotePage(); };
@@ -17809,22 +17743,6 @@ function renderQuotePage() {
     renderQuotePage();
   });
   root.querySelector('#quote-save')?.addEventListener('click',()=>{ quote.status='draft'; calculateQuoteTotals(quote); persistProjectState(); window.dispatchEvent(new CustomEvent('quote:updated')); });
-  root.querySelector('#quote-print')?.addEventListener('click', async () => {
-    try {
-      applyReportProfileV1("commercial");
-      await downloadProfessionalPdfReportV1();
-    } catch (error) {
-      window.alert(`Erreur PDF devis: ${error?.message || error}`);
-    }
-  });
-  root.querySelector('#quote-global-print')?.addEventListener('click', async () => {
-    try {
-      applyReportProfileV1("complete");
-      await downloadProfessionalPdfReportV1();
-    } catch (error) {
-      window.alert(`Erreur PDF global dossier: ${error?.message || error}`);
-    }
-  });
   root.querySelector('#quote-validate')?.addEventListener('click',()=>{ quote.status='validated'; calculateQuoteTotals(quote); window.__VALIDATED_QUOTE__=quote; syncInstallationCostFromQuote(); persistProjectState(); window.dispatchEvent(new CustomEvent('quote:validated')); showApplicationPage('financial-data-page'); });
 }
 
@@ -17966,24 +17884,7 @@ function renderStudyReportPage() {
     <section class="study-page"><h3>8. Contribution environnementale</h3><div class="study-kpi-grid compact"><div class="study-kpi">CO₂ évité estimé<strong>${co2Tonnes.toFixed(2).replace(".", ",")} t/an</strong></div><div class="study-kpi">Équivalent arbres<strong>${trees} arbres/an</strong></div></div></section>
     <section class="study-page"><h3>9. Synthèse de l’offre</h3><p>Total HT : <strong>${formatEuro(quote.totals.totalHt)}</strong></p><p>TVA : <strong>${formatEuro(quote.totals.totalVat)}</strong></p><p class="study-net-payable">NET À PAYER TTC : ${formatEuro(quote.totals.totalTtc)}</p><p>Les Conditions Générales de Vente ne sont pas intégrées à ce PDF ; elles sont remises séparément en pièce jointe.</p></section>
     ${electricalDiagramSectionHtml}
-    <div class="study-actions"><button id="study-print" type="button" class="secondary-action">Télécharger le PDF de l’étude</button><button id="study-global-print" type="button" class="primary-action">Télécharger le PDF global étude + devis</button></div>
   </section>`;
-  root.querySelector("#study-print")?.addEventListener("click", async () => {
-    try {
-      applyReportProfileV1("commercial");
-      await downloadProfessionalPdfReportV1();
-    } catch (error) {
-      window.alert(`Erreur PDF étude: ${error?.message || error}`);
-    }
-  });
-  root.querySelector("#study-global-print")?.addEventListener("click", async () => {
-    try {
-      applyReportProfileV1("complete");
-      await downloadProfessionalPdfReportV1();
-    } catch (error) {
-      window.alert(`Erreur PDF global dossier: ${error?.message || error}`);
-    }
-  });
   bindSingleLineDiagramActionsV1();
 }
 

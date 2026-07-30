@@ -63,29 +63,24 @@ export function createSctdPdfPreviewController(options = {}) {
     async renderPreview({ providerFrame, registry, fixture = "", documentTitle = "Étude photovoltaïque personnalisée" }) {
       const viewModel = await this.loadViewModel(providerFrame, fixture);
       const manifest = buildSctdPdfManifestFromRegistry(registry, documentTitle);
-      const html = await apiClient.renderHtml({
+      const response = await apiClient.generate({
+        output: "html",
         documentType: fixture ? `fixture-${fixture}` : "full-report",
         modules: manifest.modules,
         data: viewModel.data,
         manifest
       });
-      return { html, viewModel: viewModel.data, manifest };
+      return { html: response.html, viewModel: viewModel.data, manifest };
     },
     async downloadPdf({ providerFrame, registry, fixture = "", documentTitle = "Étude photovoltaïque personnalisée", moduleId = "" }) {
-      const engine = getPreferredPdfEngine();
       const viewModel = await this.loadViewModel(providerFrame, fixture);
       const manifest = buildSctdPdfManifestFromRegistry(registry, documentTitle);
-      if (engine === "jspdf") {
-        await requestProvider(providerFrame, moduleId ? "DOWNLOAD_MODULE" : "DOWNLOAD_MANIFEST", moduleId ? { moduleId } : { registry, documentTitle });
-        return { engine: "jspdf", filename: `${manifest.documentTitle}.pdf` };
-      }
-
       const blob = moduleId
-        ? await apiClient.generateModulePdf({ documentType: "module", moduleId, modules: [moduleId], data: viewModel.data, manifest })
-        : await apiClient.generatePdf({ documentType: fixture ? `fixture-${fixture}` : "full-report", modules: manifest.modules, data: viewModel.data, manifest });
+        ? await apiClient.generateModulePdf({ output: "pdf", documentType: "module", moduleId, modules: [moduleId], data: viewModel.data, manifest })
+        : await apiClient.generatePdf({ output: "pdf", documentType: fixture ? `fixture-${fixture}` : "full-report", modules: manifest.modules, data: viewModel.data, manifest });
       const fileLabel = moduleId ? `${moduleId}.pdf` : `${manifest.documentTitle}.pdf`;
       downloadBlob(blob, fileLabel);
-      return { engine: "chromium", filename: fileLabel };
+      return { engine: getPreferredPdfEngine(), filename: fileLabel };
     }
   };
 }

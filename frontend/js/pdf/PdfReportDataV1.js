@@ -279,7 +279,7 @@ export function buildPdfReportDataV1(context = {}) {
   return {
     template: {
       version: SCTD_PDF_TEMPLATE_VERSION,
-      engine: "jsPDF"
+      engine: "Chromium V2"
     },
     branding: buildPdfBrandingDataV1(context),
     client: buildPdfClientDataV1(context),
