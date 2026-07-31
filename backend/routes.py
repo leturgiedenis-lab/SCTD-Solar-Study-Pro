@@ -13,6 +13,7 @@ from fastapi.responses import HTMLResponse
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from backend.config import settings
 from backend.database import get_db
 from backend.crm.clients_service_v1 import (
     add_crm_client_document_v1,
@@ -49,6 +50,20 @@ from backend.crm.imported_data_repair import (
     billing_overview,
     maintenance_runs_history,
     repair_crm_imported_document_classification,
+)
+from backend.crm.data_governance_service_v1 import (
+    build_data_inventory_v1,
+    build_purge_dry_run_v1,
+    build_quote_persistence_diagnostic_v1,
+    create_backup_snapshot_v1,
+    delete_dp_business_v1,
+    delete_quote_business_v1,
+    execute_controlled_purge_v1,
+    restore_client_v1,
+    restore_project_v1,
+    restore_quote_business_v1,
+    soft_delete_client_v1,
+    soft_delete_project_v1,
 )
 from backend.extensions.crm_v2.client_sheet_service_v2 import get_client_sheet_v2, patch_client_sheet_tab_v2
 from backend.extensions.crm_v2.schemas_v2 import (
@@ -173,6 +188,23 @@ from backend.schemas import (
     CrmMaintenanceRepairRequest,
     CrmMaintenanceRepairResponse,
     CrmMaintenanceRunsHistoryResponse,
+    QuotePersistenceDiagnosticRequest,
+    QuotePersistenceDiagnosticResponse,
+    DataPurgeInventoryResponse,
+    DataPurgeBackupRequest,
+    DataPurgeBackupResponse,
+    DataPurgeDryRunRequest,
+    DataPurgeDryRunResponse,
+    DataPurgeExecuteRequest,
+    DataPurgeExecuteResponse,
+    BusinessDeleteQuoteRequest,
+    BusinessRestoreQuoteRequest,
+    BusinessDeleteDpRequest,
+    BusinessDeleteProjectRequest,
+    BusinessRestoreProjectRequest,
+    BusinessDeleteClientRequest,
+    BusinessRestoreClientRequest,
+    BusinessDeleteResponse,
     ValidationCenterBatchDecisionRequest,
     ValidationCenterBatchDecisionResponse,
     ValidationCenterDecisionRequest,
@@ -1219,6 +1251,187 @@ def crm_maintenance_history_route(
     return CrmMaintenanceRunsHistoryResponse(**payload)
 
 
+@router.post("/crm/maintenance/quote-persistence/diagnostic", response_model=QuotePersistenceDiagnosticResponse, tags=["crm-maintenance"])
+def crm_quote_persistence_diagnostic_route(
+    request: QuotePersistenceDiagnosticRequest,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> QuotePersistenceDiagnosticResponse:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    try:
+        payload = build_quote_persistence_diagnostic_v1(db, project_id=request.projectId)
+        return QuotePersistenceDiagnosticResponse(**payload)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+
+
+@router.get("/crm/maintenance/data-purge/inventory", response_model=DataPurgeInventoryResponse, tags=["crm-maintenance"])
+def crm_data_purge_inventory_route(
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> DataPurgeInventoryResponse:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    payload = build_data_inventory_v1(db)
+    return DataPurgeInventoryResponse(**payload)
+
+
+@router.post("/crm/maintenance/data-purge/backup", response_model=DataPurgeBackupResponse, tags=["crm-maintenance"])
+def crm_data_purge_backup_route(
+    request: DataPurgeBackupRequest,
+    x_sctd_permissions: str | None = Header(default=None),
+) -> DataPurgeBackupResponse:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    payload = create_backup_snapshot_v1(actor=request.actor)
+    return DataPurgeBackupResponse(**payload)
+
+
+@router.post("/crm/maintenance/data-purge/dry-run", response_model=DataPurgeDryRunResponse, tags=["crm-maintenance"])
+def crm_data_purge_dry_run_route(
+    request: DataPurgeDryRunRequest,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> DataPurgeDryRunResponse:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    payload = build_purge_dry_run_v1(db, actor=request.actor, request_payload=request.model_dump())
+    return DataPurgeDryRunResponse(**payload)
+
+
+@router.post("/crm/maintenance/data-purge/execute", response_model=DataPurgeExecuteResponse, tags=["crm-maintenance"])
+def crm_data_purge_execute_route(
+    request: DataPurgeExecuteRequest,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> DataPurgeExecuteResponse:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    try:
+        payload = execute_controlled_purge_v1(db, actor=request.actor, request_payload=request.model_dump())
+        return DataPurgeExecuteResponse(**payload)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
+
+
+@router.post("/crm/maintenance/business-delete/quote", response_model=BusinessDeleteResponse, tags=["crm-maintenance"])
+def crm_business_delete_quote_route(
+    request: BusinessDeleteQuoteRequest,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> BusinessDeleteResponse:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    try:
+        payload = delete_quote_business_v1(
+            db,
+            project_id=request.projectId,
+            quote_id=request.quoteId,
+            quote_version=request.quoteVersion,
+            actor=request.actor,
+            dry_run=bool(request.dryRun),
+        )
+        return BusinessDeleteResponse(**payload)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+
+
+@router.post("/crm/maintenance/business-delete/quote/restore", response_model=BusinessDeleteResponse, tags=["crm-maintenance"])
+def crm_business_restore_quote_route(
+    request: BusinessRestoreQuoteRequest,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> BusinessDeleteResponse:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    try:
+        payload = restore_quote_business_v1(
+            db,
+            project_id=request.projectId,
+            quote_id=request.quoteId,
+            quote_version=request.quoteVersion,
+            actor=request.actor,
+        )
+        return BusinessDeleteResponse(**payload)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
+
+
+@router.post("/crm/maintenance/business-delete/dp", response_model=BusinessDeleteResponse, tags=["crm-maintenance"])
+def crm_business_delete_dp_route(
+    request: BusinessDeleteDpRequest,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> BusinessDeleteResponse:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    try:
+        payload = delete_dp_business_v1(
+            db,
+            project_id=request.projectId,
+            actor=request.actor,
+            dry_run=bool(request.dryRun),
+        )
+        return BusinessDeleteResponse(**payload)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+
+
+@router.post("/crm/maintenance/business-delete/project", response_model=BusinessDeleteResponse, tags=["crm-maintenance"])
+def crm_business_delete_project_route(
+    request: BusinessDeleteProjectRequest,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> BusinessDeleteResponse:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    payload = soft_delete_project_v1(
+        db,
+        project_id=request.projectId,
+        actor=request.actor,
+        dry_run=bool(request.dryRun),
+    )
+    return BusinessDeleteResponse(**payload)
+
+
+@router.post("/crm/maintenance/business-delete/project/restore", response_model=BusinessDeleteResponse, tags=["crm-maintenance"])
+def crm_business_restore_project_route(
+    request: BusinessRestoreProjectRequest,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> BusinessDeleteResponse:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    payload = restore_project_v1(db, project_id=request.projectId, actor=request.actor)
+    return BusinessDeleteResponse(**payload)
+
+
+@router.post("/crm/maintenance/business-delete/client", response_model=BusinessDeleteResponse, tags=["crm-maintenance"])
+def crm_business_delete_client_route(
+    request: BusinessDeleteClientRequest,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> BusinessDeleteResponse:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    try:
+        payload = soft_delete_client_v1(
+            db,
+            client_id=request.clientId,
+            actor=request.actor,
+            dry_run=bool(request.dryRun),
+        )
+        return BusinessDeleteResponse(**payload)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+
+
+@router.post("/crm/maintenance/business-delete/client/restore", response_model=BusinessDeleteResponse, tags=["crm-maintenance"])
+def crm_business_restore_client_route(
+    request: BusinessRestoreClientRequest,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> BusinessDeleteResponse:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    try:
+        payload = restore_client_v1(db, client_id=request.clientId, actor=request.actor)
+        return BusinessDeleteResponse(**payload)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+
+
 @router.get("/crm/digital-twin/validation-center/v1/rows", response_model=ValidationCenterRowsResponse, tags=["crm-digital-twin-validation"])
 def crm_digital_twin_validation_rows_route(
     severity: str | None = Query(default=None),
@@ -1655,6 +1868,18 @@ def dp_mairie_v1_generate_route(
         raise HTTPException(status_code=400, detail=str(error)) from None
     except LookupError as error:
         raise HTTPException(status_code=404, detail=str(error)) from None
+
+
+@router.get("/dp-mairie{full_path:path}", response_class=HTMLResponse, include_in_schema=False)
+def dp_mairie_frontend_route(full_path: str = "") -> HTMLResponse:
+    index_path = Path(settings.frontend_dir) / "index.html"
+    return HTMLResponse(content=index_path.read_text(encoding="utf-8"))
+
+
+@router.get("/devis/enregistres{full_path:path}", response_class=HTMLResponse, include_in_schema=False)
+def saved_quotes_frontend_route(full_path: str = "") -> HTMLResponse:
+    index_path = Path(settings.frontend_dir) / "index.html"
+    return HTMLResponse(content=index_path.read_text(encoding="utf-8"))
 
 
 @router.get("/health", tags=["system"])

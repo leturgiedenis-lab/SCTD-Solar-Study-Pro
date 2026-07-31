@@ -822,6 +822,143 @@ class CrmMaintenanceRunsHistoryResponse(BaseModel):
     runs: list[dict] = Field(default_factory=list)
 
 
+class QuotePersistenceDiagnosticRequest(BaseModel):
+    projectId: Optional[str] = None
+
+
+class QuotePersistenceDiagnosticResponse(BaseModel):
+    projectId: str
+    clientId: Optional[str] = None
+    quoteId: Optional[str] = None
+    statusNormalized: Optional[str] = None
+    presentInPersistentSource: bool = False
+    presentInSavedQuotesQuery: bool = False
+    presentInDpQuery: bool = False
+    artifactsCreated: bool = False
+    quoteRows: int = 0
+    registeredQuotes: int = 0
+    artifactsDir: str
+
+
+class DataPurgeInventoryResponse(BaseModel):
+    generatedAt: str
+    databasePath: str
+    tables: dict = Field(default_factory=dict)
+    supplierProtection: dict = Field(default_factory=dict)
+
+
+class DataPurgeBackupRequest(BaseModel):
+    actor: str = "maintenance-ui"
+
+
+class DataPurgeBackupResponse(BaseModel):
+    createdAt: str
+    createdBy: str
+    databasePath: str
+    backupPath: str
+    sizeBytes: int
+    sha256: str
+
+
+class DataPurgeDryRunRequest(BaseModel):
+    actor: str = "maintenance-ui"
+    operations: list[str] = Field(default_factory=list)
+    projectIds: list[str] = Field(default_factory=list)
+    clientIds: list[str] = Field(default_factory=list)
+
+
+class DataPurgeDryRunResponse(BaseModel):
+    generatedAt: str
+    actor: str
+    dryRun: bool = True
+    operations: list[str] = Field(default_factory=list)
+    targets: dict = Field(default_factory=dict)
+    candidates: dict = Field(default_factory=dict)
+    blockers: list[dict] = Field(default_factory=list)
+    canExecute: bool = False
+    policy: dict = Field(default_factory=dict)
+
+
+class DataPurgeExecuteRequest(BaseModel):
+    actor: str = "maintenance-ui"
+    operations: list[str] = Field(default_factory=list)
+    projectIds: list[str] = Field(default_factory=list)
+    clientIds: list[str] = Field(default_factory=list)
+    confirmationPhrase: str
+
+
+class DataPurgeExecuteResponse(BaseModel):
+    executed: bool
+    reason: Optional[str] = None
+    executedAt: Optional[str] = None
+    actor: Optional[str] = None
+    operations: list[str] = Field(default_factory=list)
+    targets: dict = Field(default_factory=dict)
+    backup: Optional[dict] = None
+    actions: list[dict] = Field(default_factory=list)
+    supplierPolicy: Optional[str] = None
+    dryRun: Optional[dict] = None
+
+
+class BusinessDeleteQuoteRequest(BaseModel):
+    projectId: str
+    quoteId: str
+    quoteVersion: int = 1
+    actor: str = "maintenance-ui"
+    dryRun: bool = True
+
+
+class BusinessRestoreQuoteRequest(BaseModel):
+    projectId: str
+    quoteId: str
+    quoteVersion: int = 1
+    actor: str = "maintenance-ui"
+
+
+class BusinessDeleteDpRequest(BaseModel):
+    projectId: str
+    actor: str = "maintenance-ui"
+    dryRun: bool = True
+
+
+class BusinessDeleteProjectRequest(BaseModel):
+    projectId: str
+    actor: str = "maintenance-ui"
+    dryRun: bool = True
+
+
+class BusinessRestoreProjectRequest(BaseModel):
+    projectId: str
+    actor: str = "maintenance-ui"
+
+
+class BusinessDeleteClientRequest(BaseModel):
+    clientId: str
+    actor: str = "maintenance-ui"
+    dryRun: bool = True
+
+
+class BusinessRestoreClientRequest(BaseModel):
+    clientId: str
+    actor: str = "maintenance-ui"
+
+
+class BusinessDeleteResponse(BaseModel):
+    dryRun: Optional[bool] = None
+    blocked: Optional[bool] = None
+    blockers: list[dict] = Field(default_factory=list)
+    deleted: Optional[bool] = None
+    restored: Optional[bool] = None
+    projectId: Optional[str] = None
+    clientId: Optional[str] = None
+    quoteId: Optional[str] = None
+    quoteVersion: Optional[int] = None
+    removedCount: Optional[int] = None
+    dpStateFound: Optional[bool] = None
+    alreadyDeleted: Optional[bool] = None
+    actor: Optional[str] = None
+
+
 class ValidationCenterSummaryRead(BaseModel):
     dossiersTestes: int = 0
     ecartsConformes: int = 0

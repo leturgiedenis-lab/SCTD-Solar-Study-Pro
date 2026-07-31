@@ -1499,6 +1499,131 @@ function renderEmailSettingsModule(container, emailState, excelState, actions) {
     wrapper.appendChild(historyBox);
   }
 
+  const governanceTitle = document.createElement("h4");
+  governanceTitle.textContent = "Gouvernance donnees (devis / purge / suppressions metier)";
+  wrapper.appendChild(governanceTitle);
+
+  const governanceHelp = document.createElement("p");
+  governanceHelp.textContent = "Sequence recommandee: 1) diagnostic devis, 2) inventaire, 3) backup, 4) dry-run, 5) execution apres confirmation explicite. Les donnees fournisseur sont protegees.";
+  wrapper.appendChild(governanceHelp);
+
+  if (excelState.dataGovernanceMessage) {
+    const msg = document.createElement("p");
+    msg.className = excelState.dataGovernanceError ? "crm-warning-line" : "crm-success-line";
+    msg.textContent = excelState.dataGovernanceMessage;
+    wrapper.appendChild(msg);
+  }
+
+  const governanceTargetBox = document.createElement("div");
+  governanceTargetBox.className = "crm-billing-summary";
+  governanceTargetBox.innerHTML = `
+    <p><strong>Cibles maintenance</strong></p>
+    <label>projectId <input id="governance-project-id" type="text" value="${safeText(excelState.governanceTargets?.projectId, "")}"></label>
+    <label>clientId <input id="governance-client-id" type="text" value="${safeText(excelState.governanceTargets?.clientId, "")}"></label>
+    <label>quoteId <input id="governance-quote-id" type="text" value="${safeText(excelState.governanceTargets?.quoteId, "")}"></label>
+    <label>quoteVersion <input id="governance-quote-version" type="number" min="1" step="1" value="${Number(excelState.governanceTargets?.quoteVersion || 1)}"></label>
+  `;
+  wrapper.appendChild(governanceTargetBox);
+
+  const governanceFlags = document.createElement("div");
+  governanceFlags.className = "crm-bottom-actions";
+  governanceFlags.innerHTML = `
+    <label><input id="governance-op-quotes" type="checkbox" ${excelState.governanceTargets?.includeQuotes ? "checked" : ""}> Purge devis</label>
+    <label><input id="governance-op-dp" type="checkbox" ${excelState.governanceTargets?.includeDp ? "checked" : ""}> Purge DP</label>
+    <label><input id="governance-op-project" type="checkbox" ${excelState.governanceTargets?.includeProject ? "checked" : ""}> Suppression projet</label>
+    <label><input id="governance-op-client" type="checkbox" ${excelState.governanceTargets?.includeClient ? "checked" : ""}> Suppression client</label>
+    <label><input id="governance-op-invoices" type="checkbox" ${excelState.governanceTargets?.includeInvoices ? "checked" : ""}> Purge factures client</label>
+    <label><input id="governance-include-drafts" type="checkbox" ${excelState.governanceTargets?.includeDraftsForDp ? "checked" : ""}> DP: afficher brouillons</label>
+  `;
+  wrapper.appendChild(governanceFlags);
+
+  const governanceActions = document.createElement("div");
+  governanceActions.className = "crm-bottom-actions";
+  const disableGov = Boolean(excelState.loading) || Boolean(excelState.dataGovernanceLoading);
+
+  const governanceButtons = [
+    { label: "Diagnostic persistence devis", cls: "secondary-action", onClick: () => actions.runQuoteDiagnostic() },
+    { label: "Inventaire avant purge", cls: "secondary-action", onClick: () => actions.runDataInventory() },
+    { label: "Creer backup", cls: "secondary-action", onClick: () => actions.runDataBackup() },
+    { label: "Dry-run purge controlee", cls: "primary-action", onClick: () => actions.runPurgeDryRun() },
+    { label: "Executer purge controlee", cls: "primary-action", onClick: () => actions.runPurgeExecute() },
+    { label: "Supprimer devis (dry-run)", cls: "secondary-action", onClick: () => actions.runDeleteQuote(true) },
+    { label: "Supprimer devis", cls: "secondary-action", onClick: () => actions.runDeleteQuote(false) },
+    { label: "Restaurer devis", cls: "secondary-action", onClick: () => actions.runRestoreQuote() },
+    { label: "Supprimer DP (dry-run)", cls: "secondary-action", onClick: () => actions.runDeleteDp(true) },
+    { label: "Supprimer DP", cls: "secondary-action", onClick: () => actions.runDeleteDp(false) },
+    { label: "Supprimer projet (dry-run)", cls: "secondary-action", onClick: () => actions.runDeleteProject(true) },
+    { label: "Supprimer projet", cls: "secondary-action", onClick: () => actions.runDeleteProject(false) },
+    { label: "Restaurer projet", cls: "secondary-action", onClick: () => actions.runRestoreProject() },
+    { label: "Supprimer client (dry-run)", cls: "secondary-action", onClick: () => actions.runDeleteClient(true) },
+    { label: "Supprimer client", cls: "secondary-action", onClick: () => actions.runDeleteClient(false) },
+    { label: "Restaurer client", cls: "secondary-action", onClick: () => actions.runRestoreClient() },
+  ];
+
+  governanceButtons.forEach((cfg) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = cfg.cls;
+    button.disabled = disableGov;
+    button.textContent = cfg.label;
+    button.addEventListener("click", cfg.onClick);
+    governanceActions.appendChild(button);
+  });
+  wrapper.appendChild(governanceActions);
+
+  governanceTargetBox.querySelector("#governance-project-id")?.addEventListener("input", (event) => {
+    actions.setGovernanceTarget("projectId", event.target.value);
+  });
+  governanceTargetBox.querySelector("#governance-client-id")?.addEventListener("input", (event) => {
+    actions.setGovernanceTarget("clientId", event.target.value);
+  });
+  governanceTargetBox.querySelector("#governance-quote-id")?.addEventListener("input", (event) => {
+    actions.setGovernanceTarget("quoteId", event.target.value);
+  });
+  governanceTargetBox.querySelector("#governance-quote-version")?.addEventListener("change", (event) => {
+    actions.setGovernanceTarget("quoteVersion", Number(event.target.value || 1));
+  });
+
+  governanceFlags.querySelector("#governance-op-quotes")?.addEventListener("change", (event) => {
+    actions.setGovernanceTarget("includeQuotes", event.target.checked === true);
+  });
+  governanceFlags.querySelector("#governance-op-dp")?.addEventListener("change", (event) => {
+    actions.setGovernanceTarget("includeDp", event.target.checked === true);
+  });
+  governanceFlags.querySelector("#governance-op-project")?.addEventListener("change", (event) => {
+    actions.setGovernanceTarget("includeProject", event.target.checked === true);
+  });
+  governanceFlags.querySelector("#governance-op-client")?.addEventListener("change", (event) => {
+    actions.setGovernanceTarget("includeClient", event.target.checked === true);
+  });
+  governanceFlags.querySelector("#governance-op-invoices")?.addEventListener("change", (event) => {
+    actions.setGovernanceTarget("includeInvoices", event.target.checked === true);
+  });
+  governanceFlags.querySelector("#governance-include-drafts")?.addEventListener("change", (event) => {
+    actions.setGovernanceTarget("includeDraftsForDp", event.target.checked === true);
+  });
+
+  const governanceDataBlocks = [
+    ["Diagnostic devis", excelState.quoteDiagnostic],
+    ["Inventaire", excelState.dataGovernanceInventory],
+    ["Backup", excelState.dataGovernanceBackup],
+    ["Dry-run", excelState.dataGovernanceDryRun],
+    ["Execution", excelState.dataGovernanceExecute],
+  ];
+
+  governanceDataBlocks.forEach(([titleText, payload]) => {
+    if (!payload) {
+      return;
+    }
+    const titleNode = document.createElement("h5");
+    titleNode.textContent = String(titleText);
+    wrapper.appendChild(titleNode);
+    const pre = document.createElement("pre");
+    pre.className = "crm-json-preview";
+    pre.textContent = JSON.stringify(payload, null, 2);
+    wrapper.appendChild(pre);
+  });
+
   container.appendChild(wrapper);
 }
 
@@ -1559,6 +1684,26 @@ export function createCrmWorkspace(options = {}) {
   let maintenanceError = false;
   let maintenanceReport = null;
   let maintenanceHistory = [];
+  let dataGovernanceLoading = false;
+  let dataGovernanceMessage = "";
+  let dataGovernanceError = false;
+  let dataGovernanceInventory = null;
+  let dataGovernanceBackup = null;
+  let dataGovernanceDryRun = null;
+  let dataGovernanceExecute = null;
+  let quoteDiagnostic = null;
+  let governanceTargets = {
+    projectId: "",
+    clientId: "",
+    quoteId: "",
+    quoteVersion: 1,
+    includeQuotes: true,
+    includeDp: true,
+    includeProject: false,
+    includeClient: false,
+    includeInvoices: false,
+    includeDraftsForDp: false,
+  };
   let wattuneedLoading = false;
   let wattuneedStatus = {
     connected: false,
@@ -1655,6 +1800,21 @@ export function createCrmWorkspace(options = {}) {
   function setMaintenanceFeedback(message, isError = false) {
     maintenanceMessage = safeText(message, "");
     maintenanceError = Boolean(isError);
+  }
+
+  function setGovernanceFeedback(message, isError = false) {
+    dataGovernanceMessage = safeText(message, "");
+    dataGovernanceError = Boolean(isError);
+  }
+
+  function buildGovernanceOperations() {
+    const operations = [];
+    if (governanceTargets.includeQuotes) operations.push("quotes");
+    if (governanceTargets.includeDp) operations.push("dp");
+    if (governanceTargets.includeProject) operations.push("project");
+    if (governanceTargets.includeClient) operations.push("client");
+    if (governanceTargets.includeInvoices) operations.push("invoices");
+    return operations;
   }
 
   function buildValidationCenterQueryString() {
@@ -2377,6 +2537,220 @@ export function createCrmWorkspace(options = {}) {
     }
   }
 
+  async function runGovernanceAction(action) {
+    dataGovernanceLoading = true;
+    setGovernanceFeedback("");
+    render();
+    try {
+      await action();
+    } catch (error) {
+      setGovernanceFeedback(error instanceof Error ? error.message : "Erreur gouvernance des donnees.", true);
+    } finally {
+      dataGovernanceLoading = false;
+      render();
+    }
+  }
+
+  async function executeQuotePersistenceDiagnostic() {
+    await runGovernanceAction(async () => {
+      const payload = await crmApi("/api/crm/maintenance/quote-persistence/diagnostic", {
+        method: "POST",
+        body: {
+          projectId: safeText(governanceTargets.projectId, "") || null
+        }
+      });
+      quoteDiagnostic = payload;
+      setGovernanceFeedback(`Diagnostic devis termine: ${Number(payload.quoteRows || 0)} devis projet, ${Number(payload.registeredQuotes || 0)} references globales.`);
+    });
+  }
+
+  async function executeDataInventory() {
+    await runGovernanceAction(async () => {
+      const payload = await crmApi("/api/crm/maintenance/data-purge/inventory");
+      dataGovernanceInventory = payload;
+      setGovernanceFeedback(`Inventaire genere: clients ${Number(payload.tables?.clients || 0)}, projets ${Number(payload.tables?.projectStates || 0)}, commandes fournisseurs ${Number(payload.tables?.supplierOrders || 0)}.`);
+    });
+  }
+
+  async function executeDataBackup() {
+    await runGovernanceAction(async () => {
+      const payload = await crmApi("/api/crm/maintenance/data-purge/backup", {
+        method: "POST",
+        body: { actor: "crm-ui" }
+      });
+      dataGovernanceBackup = payload;
+      setGovernanceFeedback(`Backup cree: ${safeText(payload.backupPath, "-")}`);
+    });
+  }
+
+  async function executePurgeDryRun() {
+    await runGovernanceAction(async () => {
+      const operations = buildGovernanceOperations();
+      const payload = await crmApi("/api/crm/maintenance/data-purge/dry-run", {
+        method: "POST",
+        body: {
+          actor: "crm-ui",
+          operations,
+          projectIds: safeText(governanceTargets.projectId, "") ? [safeText(governanceTargets.projectId, "")] : [],
+          clientIds: safeText(governanceTargets.clientId, "") ? [safeText(governanceTargets.clientId, "")] : [],
+        }
+      });
+      dataGovernanceDryRun = payload;
+      const blockerCount = Array.isArray(payload.blockers) ? payload.blockers.length : 0;
+      setGovernanceFeedback(blockerCount > 0
+        ? `Dry-run termine avec ${blockerCount} blocage(s) fournisseur.`
+        : "Dry-run termine sans blocage.");
+    });
+  }
+
+  async function executePurgeExecute() {
+    await runGovernanceAction(async () => {
+      const operations = buildGovernanceOperations();
+      const payload = await crmApi("/api/crm/maintenance/data-purge/execute", {
+        method: "POST",
+        body: {
+          actor: "crm-ui",
+          operations,
+          projectIds: safeText(governanceTargets.projectId, "") ? [safeText(governanceTargets.projectId, "")] : [],
+          clientIds: safeText(governanceTargets.clientId, "") ? [safeText(governanceTargets.clientId, "")] : [],
+          confirmationPhrase: "CONFIRMER_PURGE"
+        }
+      });
+      dataGovernanceExecute = payload;
+      setGovernanceFeedback(payload.executed === true
+        ? `Purge executee: ${Number((payload.actions || []).length)} action(s).`
+        : `Purge refusee: ${safeText(payload.reason, "raison inconnue")}`,
+      payload.executed !== true);
+      await loadDashboardStats();
+    });
+  }
+
+  async function executeBusinessDeleteQuote(dryRun) {
+    await runGovernanceAction(async () => {
+      const payload = await crmApi("/api/crm/maintenance/business-delete/quote", {
+        method: "POST",
+        body: {
+          projectId: safeText(governanceTargets.projectId, ""),
+          quoteId: safeText(governanceTargets.quoteId, ""),
+          quoteVersion: Number(governanceTargets.quoteVersion || 1),
+          actor: "crm-ui",
+          dryRun: Boolean(dryRun),
+        }
+      });
+      setGovernanceFeedback(Boolean(dryRun)
+        ? `Suppression devis simulée: ${Number(payload.removedCount || 0)} element(s).`
+        : `Suppression devis appliquée: ${Number(payload.removedCount || 0)} element(s).`);
+      if (!dryRun) {
+        window.dispatchEvent(new CustomEvent("quotes:data-changed", {
+          detail: { source: "crm-governance", action: "quote-deleted" }
+        }));
+      }
+      await executeQuotePersistenceDiagnostic();
+    });
+  }
+
+  async function executeBusinessRestoreQuote() {
+    await runGovernanceAction(async () => {
+      await crmApi("/api/crm/maintenance/business-delete/quote/restore", {
+        method: "POST",
+        body: {
+          projectId: safeText(governanceTargets.projectId, ""),
+          quoteId: safeText(governanceTargets.quoteId, ""),
+          quoteVersion: Number(governanceTargets.quoteVersion || 1),
+          actor: "crm-ui",
+        }
+      });
+      setGovernanceFeedback("Restauration devis effectuee.");
+      window.dispatchEvent(new CustomEvent("quotes:data-changed", {
+        detail: { source: "crm-governance", action: "quote-restored" }
+      }));
+      await executeQuotePersistenceDiagnostic();
+    });
+  }
+
+  async function executeBusinessDeleteDp(dryRun) {
+    await runGovernanceAction(async () => {
+      const payload = await crmApi("/api/crm/maintenance/business-delete/dp", {
+        method: "POST",
+        body: {
+          projectId: safeText(governanceTargets.projectId, ""),
+          actor: "crm-ui",
+          dryRun: Boolean(dryRun),
+        }
+      });
+      setGovernanceFeedback(Boolean(dryRun)
+        ? `Suppression DP simulée: ${payload.dpStateFound ? "etat present" : "etat absent"}.`
+        : "Suppression DP appliquee.");
+      if (!dryRun) {
+        window.dispatchEvent(new CustomEvent("quotes:data-changed", {
+          detail: { source: "crm-governance", action: "dp-deleted" }
+        }));
+      }
+    });
+  }
+
+  async function executeBusinessDeleteProject(dryRun) {
+    await runGovernanceAction(async () => {
+      const payload = await crmApi("/api/crm/maintenance/business-delete/project", {
+        method: "POST",
+        body: {
+          projectId: safeText(governanceTargets.projectId, ""),
+          actor: "crm-ui",
+          dryRun: Boolean(dryRun),
+        }
+      });
+      if (payload.blocked) {
+        setGovernanceFeedback("Suppression projet bloquee par la protection fournisseur.", true);
+      } else {
+        setGovernanceFeedback(Boolean(dryRun) ? "Suppression projet simulée." : "Suppression projet appliquée.");
+      }
+    });
+  }
+
+  async function executeBusinessRestoreProject() {
+    await runGovernanceAction(async () => {
+      await crmApi("/api/crm/maintenance/business-delete/project/restore", {
+        method: "POST",
+        body: {
+          projectId: safeText(governanceTargets.projectId, ""),
+          actor: "crm-ui",
+        }
+      });
+      setGovernanceFeedback("Restauration projet effectuée.");
+    });
+  }
+
+  async function executeBusinessDeleteClient(dryRun) {
+    await runGovernanceAction(async () => {
+      const payload = await crmApi("/api/crm/maintenance/business-delete/client", {
+        method: "POST",
+        body: {
+          clientId: safeText(governanceTargets.clientId, ""),
+          actor: "crm-ui",
+          dryRun: Boolean(dryRun),
+        }
+      });
+      if (payload.blocked) {
+        setGovernanceFeedback("Suppression client bloquee par la protection fournisseur.", true);
+      } else {
+        setGovernanceFeedback(Boolean(dryRun) ? "Suppression client simulée." : "Suppression client appliquée.");
+      }
+    });
+  }
+
+  async function executeBusinessRestoreClient() {
+    await runGovernanceAction(async () => {
+      await crmApi("/api/crm/maintenance/business-delete/client/restore", {
+        method: "POST",
+        body: {
+          clientId: safeText(governanceTargets.clientId, ""),
+          actor: "crm-ui",
+        }
+      });
+      setGovernanceFeedback("Restauration client effectuée.");
+    });
+  }
+
   function render() {
     clearElement(pageRoot);
 
@@ -2922,7 +3296,16 @@ export function createCrmWorkspace(options = {}) {
         maintenanceMessage,
         maintenanceError,
         maintenanceReport,
-        maintenanceHistory
+        maintenanceHistory,
+        dataGovernanceLoading,
+        dataGovernanceMessage,
+        dataGovernanceError,
+        dataGovernanceInventory,
+        dataGovernanceBackup,
+        dataGovernanceDryRun,
+        dataGovernanceExecute,
+        quoteDiagnostic,
+        governanceTargets,
       }, {
         connect() {
           connectEmail();
@@ -3045,6 +3428,49 @@ export function createCrmWorkspace(options = {}) {
         },
         runClassificationRepair(dryRun) {
           runClassificationRepair(dryRun);
+        },
+        setGovernanceTarget(key, value) {
+          governanceTargets = {
+            ...governanceTargets,
+            [key]: value,
+          };
+          render();
+        },
+        runQuoteDiagnostic() {
+          executeQuotePersistenceDiagnostic();
+        },
+        runDataInventory() {
+          executeDataInventory();
+        },
+        runDataBackup() {
+          executeDataBackup();
+        },
+        runPurgeDryRun() {
+          executePurgeDryRun();
+        },
+        runPurgeExecute() {
+          executePurgeExecute();
+        },
+        runDeleteQuote(dryRun) {
+          executeBusinessDeleteQuote(dryRun);
+        },
+        runRestoreQuote() {
+          executeBusinessRestoreQuote();
+        },
+        runDeleteDp(dryRun) {
+          executeBusinessDeleteDp(dryRun);
+        },
+        runDeleteProject(dryRun) {
+          executeBusinessDeleteProject(dryRun);
+        },
+        runRestoreProject() {
+          executeBusinessRestoreProject();
+        },
+        runDeleteClient(dryRun) {
+          executeBusinessDeleteClient(dryRun);
+        },
+        runRestoreClient() {
+          executeBusinessRestoreClient();
         }
       });
     }

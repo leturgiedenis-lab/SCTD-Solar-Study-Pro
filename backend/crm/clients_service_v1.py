@@ -26,6 +26,7 @@ from backend.models import (
     CrmSavStatus,
     Etude,
     GmailImportedDocument,
+    ProjectStateV1,
     Projet,
     SupplierOrder,
     SupplierOrderDocument,
@@ -162,6 +163,55 @@ def _safe_number(value: Any) -> float:
         return float(value or 0)
     except (TypeError, ValueError):
         return 0.0
+
+
+def _normalize_quote_status_v1(value: Any) -> str:
+    probe = _normalize_search_text(value)
+    if probe in {"valide", "validated", "valid", "accepte", "accepted", "signe", "signed"}:
+        return "validated"
+    if probe in {"refuse", "rejected", "refused", "annule", "cancelled", "canceled", "remplace", "replaced"}:
+        return "cancelled"
+    return "draft"
+
+
+def _extract_project_quotation_rows_v1(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
+    quotation = snapshot.get("quotation") if isinstance(snapshot, dict) else {}
+    if not isinstance(quotation, dict):
+        return []
+
+    saved_quotes = quotation.get("savedQuotes") if isinstance(quotation.get("savedQuotes"), list) else []
+    candidates = list(saved_quotes)
+    if not candidates and quotation.get("quoteId"):
+        candidates = [quotation]
+
+    rows: list[dict[str, Any]] = []
+    for quote in candidates:
+        if not isinstance(quote, dict):
+            continue
+        totals = quote.get("totals") if isinstance(quote.get("totals"), dict) else {}
+        status = _normalize_quote_status_v1(quote.get("status"))
+        rows.append(
+            {
+                "quoteId": quote.get("quoteId") or quote.get("id"),
+                "quoteNumber": quote.get("quoteNumber") or quote.get("reference"),
+                "quoteVersion": int(_safe_number(quote.get("quoteVersion") or quote.get("version") or 1)),
+                "status": status,
+                "totalHt": _safe_number(totals.get("totalHt") if totals else quote.get("totalHt")),
+                "totalVat": _safe_number(totals.get("totalVat") if totals else quote.get("totalVat")),
+                "totalTtc": _safe_number(totals.get("totalTtc") if totals else quote.get("totalTtc")),
+                "updatedAt": quote.get("updatedAt") or quote.get("validatedAt") or quote.get("createdAt"),
+                "createdAt": quote.get("createdAt"),
+                "validatedAt": quote.get("validatedAt"),
+                "summary": quote.get("summary") if isinstance(quote.get("summary"), dict) else {},
+                "items": quote.get("items") if isinstance(quote.get("items"), list) else [],
+            }
+        )
+
+    dedup: dict[tuple[str, int], dict[str, Any]] = {}
+    for row in rows:
+        key = (str(row.get("quoteId") or row.get("quoteNumber") or ""), int(row.get("quoteVersion") or 1))
+        dedup[key] = row
+    return list(dedup.values())
 
 
 def _status_label(order_statuses: list[str], has_quote: bool, project_completed: bool = False) -> str:
@@ -703,6 +753,17 @@ def get_crm_clients_table_v1(
     for row in sav_rows:
         sav_by_client.setdefault(row.client_id, []).append(row)
 
+    project_states = db.execute(select(ProjectStateV1)).scalars().all()
+    quotations_by_project_id: dict[str, list[dict[str, Any]]] = {}
+    for state_row in project_states:
+        project_id = str(state_row.project_id or "").strip()
+        if not project_id:
+            continue
+        snapshot = _safe_json_loads(state_row.snapshot_json, {})
+        quotations = _extract_project_quotation_rows_v1(snapshot)
+        if quotations:
+            quotations_by_project_id[project_id] = quotations
+
     orders_by_client: dict[str, list[dict[str, Any]]] = {}
     latest_sync_at: datetime | None = None
     for order in orders:
@@ -815,6 +876,8 @@ def get_crm_clients_table_v1(
             "updatedAt": _iso(client.date_modification),
         }
 
+        project_quotes = quotations_by_project_id.get(str(project.id), []) if project else []
+
         row_documents = [
             {
                 "documentId": doc.id,
@@ -837,7 +900,7 @@ def get_crm_clients_table_v1(
         rows.append(
             _aggregate_row_v1(
                 client_payload,
-                [],
+                project_quotes,
                 supplier_rows,
                 row_documents,
                 profile=profile_payload,
