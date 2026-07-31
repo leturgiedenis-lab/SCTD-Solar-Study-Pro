@@ -1,0 +1,112 @@
+.sld2-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(8, 18, 28, 0.6);
+  z-index: 12000;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  padding: 24px;
+}
+
+.sld2-panel {
+  width: min(96vw, 1540px);
+  background: linear-gradient(180deg, #f6fbff 0%, #ffffff 100%);
+  border-radius: 16px;
+  border: 1px solid #d7e3ed;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.sld2-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 14px 18px;
+  background: #10314a;
+  color: #f4f9fc;
+}
+
+.sld2-header h2 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.sld2-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.sld2-body {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1.6fr 1fr;
+  min-height: 0;
+}
+
+.sld2-canvas {
+  padding: 14px;
+  overflow: auto;
+  background: #f4f7f9;
+}
+
+.sld2-sidebar {
+  border-left: 1px solid #e2e8ee;
+  padding: 14px;
+  overflow: auto;
+  display: grid;
+  align-content: start;
+  gap: 10px;
+}
+
+.sld2-equipment-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+
+.sld2-details {
+  background: #fff;
+  border: 1px solid #dce4eb;
+  border-radius: 10px;
+  padding: 10px;
+  font-size: 13px;
+}
+
+.sld2-ai {
+  display: grid;
+  gap: 6px;
+}
+
+.sld2-ai input {
+  border: 1px solid #c2d0de;
+  border-radius: 8px;
+  padding: 8px;
+}
+
+.sld2-ai-answer {
+  font-size: 12px;
+  white-space: pre-wrap;
+  background: #eef7ff;
+  border: 1px solid #d6e8f7;
+  border-radius: 8px;
+  padding: 8px;
+}
+
+@media (max-width: 1024px) {
+  .sld2-overlay {
+    padding: 8px;
+  }
+
+  .sld2-body {
+    grid-template-columns: 1fr;
+  }
+
+  .sld2-sidebar {
+    border-left: 0;
+    border-top: 1px solid #e2e8ee;
+  }
+}
