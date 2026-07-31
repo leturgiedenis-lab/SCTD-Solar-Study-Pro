@@ -114,6 +114,11 @@ def test_validation_center_decision_batch_history_and_report(tmp_path):
             json=decision_payload,
         )
         assert decision.status_code == 200
+        decision_body = decision.json()
+        assert decision_body["decision"]["sourceRetained"] == "ElectricalGraph"
+        assert decision_body["decision"]["protectedSources"]["devisSigneUnchanged"] is True
+        assert decision_body["decision"]["protectedSources"]["wattuneedOrderUnchanged"] is True
+        assert decision_body["decision"]["propagation"]["confirmed"] is True
 
         sync_rows = [row for row in rows if row["gapType"] == "synchronisation" and row["categorie"] == "schema"]
         batch_payload = {
@@ -135,6 +140,10 @@ def test_validation_center_decision_batch_history_and_report(tmp_path):
         )
         assert batch.status_code == 200
         assert batch.json()["count"] == len(sync_rows)
+        first_updated = batch.json()["updated"][0]["decision"]
+        assert first_updated["propagation"]["confirmed"] is False
+        assert first_updated["protectedSources"]["devisSigneUnchanged"] is True
+        assert first_updated["protectedSources"]["wattuneedOrderUnchanged"] is True
 
         history = client.get("/api/crm/digital-twin/validation-center/v1/history?limit=20", headers=HEADERS)
         assert history.status_code == 200
@@ -147,3 +156,83 @@ def test_validation_center_decision_batch_history_and_report(tmp_path):
         report_html = client.get("/api/crm/digital-twin/validation-center/v1/report?format=html", headers=HEADERS)
         assert report_html.status_code == 200
         assert "<html>" in report_html.json()["content"]
+
+        report_pdf = client.get("/api/crm/digital-twin/validation-center/v1/report?format=pdf", headers=HEADERS)
+        assert report_pdf.status_code == 200
+        assert report_pdf.json()["format"] == "pdf"
+        assert report_pdf.json()["mimeType"] == "application/pdf"
+        assert isinstance(report_pdf.json()["contentBase64"], str)
+
+
+def test_validation_center_refuses_decision_without_justification(tmp_path):
+    _prepare_report(tmp_path)
+
+    with TestClient(app) as client:
+        row = client.get("/api/crm/digital-twin/validation-center/v1/rows", headers=HEADERS).json()["rows"][0]
+        payload = {
+            "user": "qa-user",
+            "oldValue": "A",
+            "newValue": "B",
+            "sourceRetained": "ElectricalGraph",
+            "justification": "",
+            "documentReference": "DOC-REF-X",
+            "action": "valider_graph",
+            "validationStatus": "CORRECTION_VALIDEE",
+            "confirmPropagation": False,
+        }
+        response = client.post(
+            f"/api/crm/digital-twin/validation-center/v1/rows/{row['rowId']}/decision",
+            headers=HEADERS,
+            json=payload,
+        )
+        assert response.status_code == 400
+        assert "Justification obligatoire" in response.json()["detail"]
+
+
+def test_validation_center_batch_refuses_mixed_components_and_critical_technical(tmp_path):
+    _prepare_report(tmp_path)
+
+    with TestClient(app) as client:
+        rows = client.get("/api/crm/digital-twin/validation-center/v1/rows", headers=HEADERS).json()["rows"]
+
+        mixed_components = [row["rowId"] for row in rows if row["gapType"] == "synchronisation"]
+        mixed_payload = {
+            "rowIds": mixed_components,
+            "user": "qa-user",
+            "oldValue": "legacy",
+            "newValue": "graph",
+            "sourceRetained": "ElectricalGraph",
+            "justification": "Lot mixte",
+            "documentReference": "BATCH-MIXED",
+            "action": "synchroniser_depuis_graph",
+            "validationStatus": "CONFIRME_CONFORME",
+            "confirmPropagation": False,
+        }
+        mixed_response = client.post(
+            "/api/crm/digital-twin/validation-center/v1/batch-decision",
+            headers=HEADERS,
+            json=mixed_payload,
+        )
+        assert mixed_response.status_code == 400
+        assert "meme composant" in mixed_response.json()["detail"]
+
+        critical_row = next(row for row in rows if row["criticalTechnical"] is True)
+        critical_payload = {
+            "rowIds": [critical_row["rowId"]],
+            "user": "qa-user",
+            "oldValue": "legacy",
+            "newValue": "graph",
+            "sourceRetained": "ElectricalGraph",
+            "justification": "Critical lot",
+            "documentReference": "BATCH-CRITICAL",
+            "action": "valider_graph",
+            "validationStatus": "CONFIRME_CONFORME",
+            "confirmPropagation": False,
+        }
+        critical_response = client.post(
+            "/api/crm/digital-twin/validation-center/v1/batch-decision",
+            headers=HEADERS,
+            json=critical_payload,
+        )
+        assert critical_response.status_code == 400
+        assert "synchronisation" in critical_response.json()["detail"]
