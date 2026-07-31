@@ -271,13 +271,6 @@ function createVatLabel(vatBreakdown, fallbackValue) {
   return vatBreakdown.map((line) => `${line.rate} %: ${formatCurrencyCrmV1(line.vatAmount)}`).join(" | ");
 }
 
-function referenceLabel(refs) {
-  const valid = (refs || []).filter(Boolean);
-  if (!valid.length) return "-";
-  if (valid.length === 1) return valid[0];
-  return `${valid[0]} + ${valid.length - 1} autres`;
-}
-
 function statusBadge(value) {
   const span = document.createElement("span");
   span.className = `crm-client-status-badge-v1 ${statusClass(value)}`.trim();
@@ -328,12 +321,44 @@ export function renderCrmClientsTableV1(container, rows, columnsConfig, actions)
     { key: "updatedAt", label: "Derniere activite", visible: columnsConfig.derniereActivite, sortable: true },
     { key: "actions", label: "Actions", visible: columnsConfig.actions, sortable: false }
   ];
-  const visibleHeaders = headers.filter((item) => item.visible);
+  const headerByKey = Object.fromEntries(headers.map((item) => [item.key, item]));
+  const preferredOrder = Array.isArray(viewState.columnOrder) ? viewState.columnOrder : [];
+  const orderedHeaders = preferredOrder
+    .map((key) => headerByKey[key])
+    .filter(Boolean)
+    .concat(headers.filter((item) => !preferredOrder.includes(item.key)));
+  const visibleHeaders = orderedHeaders.filter((item) => item.visible);
 
   const thead = document.createElement("thead");
   const hRow = document.createElement("tr");
+  let draggedHeaderKey = "";
   visibleHeaders.forEach((header) => {
     const th = document.createElement("th");
+    th.dataset.columnKey = header.key;
+    th.draggable = true;
+    const storedWidth = Number(viewState.columnWidths?.[header.key] || 0);
+    if (storedWidth > 80) {
+      th.style.width = `${storedWidth}px`;
+      th.style.minWidth = `${storedWidth}px`;
+    }
+    th.addEventListener("dragstart", () => {
+      draggedHeaderKey = header.key;
+    });
+    th.addEventListener("dragover", (event) => {
+      event.preventDefault();
+    });
+    th.addEventListener("drop", (event) => {
+      event.preventDefault();
+      const targetKey = header.key;
+      if (!draggedHeaderKey || draggedHeaderKey === targetKey) return;
+      const currentOrder = visibleHeaders.map((item) => item.key);
+      const from = currentOrder.indexOf(draggedHeaderKey);
+      const to = currentOrder.indexOf(targetKey);
+      if (from < 0 || to < 0) return;
+      currentOrder.splice(to, 0, currentOrder.splice(from, 1)[0]);
+      actions.onColumnOrderChange?.(currentOrder);
+    });
+
     if (header.sortable) {
       const button = document.createElement("button");
       button.type = "button";
@@ -349,6 +374,30 @@ export function renderCrmClientsTableV1(container, rows, columnsConfig, actions)
     } else {
       th.textContent = header.label;
     }
+
+    const resizer = document.createElement("span");
+    resizer.className = "crm-column-resizer-v3";
+    let startX = 0;
+    let startWidth = 0;
+    const onMove = (event) => {
+      const nextWidth = Math.max(90, startWidth + (event.clientX - startX));
+      th.style.width = `${nextWidth}px`;
+      th.style.minWidth = `${nextWidth}px`;
+      actions.onColumnWidthChange?.(header.key, nextWidth);
+    };
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    resizer.addEventListener("mousedown", (event) => {
+      event.preventDefault();
+      startX = event.clientX;
+      startWidth = th.getBoundingClientRect().width;
+      window.addEventListener("mousemove", onMove);
+      window.addEventListener("mouseup", onUp);
+    });
+    th.appendChild(resizer);
+
     hRow.appendChild(th);
   });
   thead.appendChild(hRow);
@@ -361,6 +410,45 @@ export function renderCrmClientsTableV1(container, rows, columnsConfig, actions)
 
   const rowHeight = 52;
   const overscan = 10;
+
+  let contextMenu = null;
+
+  function closeContextMenu() {
+    if (contextMenu && contextMenu.parentNode) {
+      contextMenu.parentNode.removeChild(contextMenu);
+    }
+    contextMenu = null;
+  }
+
+  function openContextMenu(event, row) {
+    closeContextMenu();
+    const menu = document.createElement("div");
+    menu.className = "crm-row-context-menu-v3";
+    const items = [
+      ["Ouvrir", () => actions.openFolder(row.clientId)],
+      ["Modifier", () => actions.editClient(row.clientId)],
+      ["PDF", () => actions.exportClientPdf(row.clientId)],
+      ["Creer facture", () => actions.openBilling(row.clientId)],
+      ["Creer dossier poseur", () => actions.createInstallerDossier?.(row.clientId)],
+      ["Creer commande", () => actions.openOrders(row.clientId)],
+      ["Planifier pose", () => actions.openPlanning(row.clientId)],
+      ["Creer ticket SAV", () => actions.createTicketSav?.(row.clientId)]
+    ];
+    items.forEach(([label, handler]) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = label;
+      button.addEventListener("click", () => {
+        closeContextMenu();
+        handler();
+      });
+      menu.appendChild(button);
+    });
+    menu.style.left = `${event.clientX}px`;
+    menu.style.top = `${event.clientY}px`;
+    document.body.appendChild(menu);
+    contextMenu = menu;
+  }
 
   function buildRow(row) {
     const tr = document.createElement("tr");
@@ -479,6 +567,10 @@ export function renderCrmClientsTableV1(container, rows, columnsConfig, actions)
 
     tr.addEventListener("click", () => actions.selectRow?.(row));
     tr.addEventListener("dblclick", () => actions.openFolder(row.clientId));
+    tr.addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+      openContextMenu(event, row);
+    });
     return tr;
   }
 
@@ -525,5 +617,7 @@ export function renderCrmClientsTableV1(container, rows, columnsConfig, actions)
   }
 
   wrapper.addEventListener("scroll", paintRows);
+  wrapper.addEventListener("click", closeContextMenu);
+  window.addEventListener("scroll", closeContextMenu, { once: true });
   paintRows();
 }

@@ -3,6 +3,22 @@ import { renderCrmClientsTableV1, loadColumnConfigV1, saveColumnConfigV1 } from 
 import { renderCrmClientFolderV1 } from "./CrmClientFolderV1.js";
 import { exportClientsCsvV1, exportClientsPdfPlaceholderV1, exportClientsXlsxPlaceholderV1 } from "./CrmClientExportV1.js";
 
+const CRM_VIEW_PREFS_KEY = "crm-clients-v3-prefs";
+const CRM_TABLE_LAYOUT_PREFS_KEY = "crm-clients-v3-table-layout";
+
+const PIPELINE_COLUMNS = [
+  "Prospect",
+  "Étude",
+  "Devis envoyé",
+  "Devis signé",
+  "Commande fournisseur",
+  "Matériel reçu",
+  "Pose",
+  "Facturation",
+  "Paiement",
+  "Terminé"
+];
+
 function clearElement(element) {
   while (element.firstChild) {
     element.removeChild(element.firstChild);
@@ -25,6 +41,25 @@ function normalizePhone(value) {
 function safeNumber(value) {
   const numeric = Number(value || 0);
   return Number.isFinite(numeric) ? numeric : 0;
+}
+
+function loadJsonStorage(key, fallback) {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function saveJsonStorage(key, payload) {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(payload || {}));
+  } catch {
+    // ignore quota issues
+  }
 }
 
 function localStatusForQuickFilter(value) {
@@ -73,9 +108,13 @@ function aiAnswer(question, rows) {
 
   const getTop = (items, labelBuilder) => {
     if (!items.length) {
-      return "Aucun dossier correspondant.";
+      return { text: "Aucun dossier correspondant.", rows: [] };
     }
-    return items.slice(0, 8).map((row) => labelBuilder(row)).join(" | ");
+    const topRows = items.slice(0, 8);
+    return {
+      text: topRows.map((row) => labelBuilder(row)).join(" | "),
+      rows: topRows
+    };
   };
 
   if (query.includes("relancer") || query.includes("devis")) {
@@ -83,17 +122,20 @@ function aiAnswer(question, rows) {
       const status = normalizeText(row.status);
       return status.includes("devis envoye") || status.includes("devis") || status.includes("acompte");
     });
-    return `Clients a relancer: ${getTop(candidates, (row) => `${row.fullName || row.clientReference} (${row.clientReference || "-"})`)}`;
+    const top = getTop(candidates, (row) => `${row.fullName || row.clientReference} (${row.clientReference || "-"})`);
+    return { text: `Clients a relancer: ${top.text}`, rows: top.rows };
   }
 
   if (query.includes("paiement") || query.includes("manque")) {
     const candidates = rows.filter((row) => safeNumber(row.remainingToPay) > 0);
-    return `Paiements en attente: ${getTop(candidates, (row) => `${row.fullName || row.clientReference}: ${safeNumber(row.remainingToPay).toLocaleString("fr-FR")} EUR`)}`;
+    const top = getTop(candidates, (row) => `${row.fullName || row.clientReference}: ${safeNumber(row.remainingToPay).toLocaleString("fr-FR")} EUR`);
+    return { text: `Paiements en attente: ${top.text}`, rows: top.rows };
   }
 
   if (query.includes("materiel") || query.includes("recu")) {
     const candidates = rows.filter((row) => !normalizeText(row.supplierOrderState).includes("livre") && !normalizeText(row.supplierOrderState).includes("recu"));
-    return `Materiel non recu: ${getTop(candidates, (row) => `${row.fullName || row.clientReference} (${row.wattuneedOrderReference || "sans ref"})`)}`;
+    const top = getTop(candidates, (row) => `${row.fullName || row.clientReference} (${row.wattuneedOrderReference || "sans ref"})`);
+    return { text: `Materiel non recu: ${top.text}`, rows: top.rows };
   }
 
   if (query.includes("pose") && query.includes("demain")) {
@@ -101,10 +143,14 @@ function aiAnswer(question, rows) {
     tomorrow.setDate(tomorrow.getDate() + 1);
     const marker = tomorrow.toISOString().slice(0, 10);
     const candidates = rows.filter((row) => String(row.installationDate || "").startsWith(marker));
-    return `Poses demain: ${getTop(candidates, (row) => `${row.fullName || row.clientReference} | ${row.installerName || "Equipe a definir"}`)}`;
+    const top = getTop(candidates, (row) => `${row.fullName || row.clientReference} | ${row.installerName || "Equipe a definir"}`);
+    return { text: `Poses demain: ${top.text}`, rows: top.rows };
   }
 
-  return "Question comprise partiellement. Essayez: clients a relancer, paiements manquants, materiels non recus, poses demain.";
+  return {
+    text: "Question comprise partiellement. Essayez: clients a relancer, paiements manquants, materiels non recus, poses demain.",
+    rows: []
+  };
 }
 
 function matchSearchV1(row, term) {
@@ -131,6 +177,8 @@ function matchSearchV1(row, term) {
 
 export function createCrmClientsPageV1(options) {
   const debouncedFetch = debounce(() => fetchRows({ reset: true }), 180);
+  const persistedPrefs = loadJsonStorage(CRM_VIEW_PREFS_KEY, {});
+  const persistedLayout = loadJsonStorage(CRM_TABLE_LAYOUT_PREFS_KEY, {});
 
   const state = {
     page: 1,
@@ -149,32 +197,71 @@ export function createCrmClientsPageV1(options) {
       folder: null,
       activeSection: "coordonnees"
     },
-    statusQuickFilter: "",
+    statusQuickFilter: String(persistedPrefs.statusQuickFilter || options.initialStatusQuickFilter || ""),
+    viewMode: String(persistedPrefs.viewMode || options.initialViewMode || "table"),
     search: "",
-    searchName: "",
-    searchPhone: "",
-    searchAddress: "",
-    searchReference: "",
-    searchWattuneedRef: "",
-    searchEmail: "",
-    statusFilter: "",
-    city: "",
-    department: "",
-    commercial: "",
-    minPowerKwc: "",
-    maxPowerKwc: "",
-    installationDateFrom: "",
-    installationDateTo: "",
+    searchName: String(persistedPrefs.searchName || ""),
+    searchPhone: String(persistedPrefs.searchPhone || ""),
+    searchAddress: String(persistedPrefs.searchAddress || ""),
+    searchReference: String(persistedPrefs.searchReference || ""),
+    searchWattuneedRef: String(persistedPrefs.searchWattuneedRef || ""),
+    searchEmail: String(persistedPrefs.searchEmail || ""),
+    statusFilter: String(persistedPrefs.statusFilter || ""),
+    city: String(persistedPrefs.city || ""),
+    department: String(persistedPrefs.department || ""),
+    commercial: String(persistedPrefs.commercial || ""),
+    poseur: String(persistedPrefs.poseur || ""),
+    paymentStateFilter: String(persistedPrefs.paymentStateFilter || ""),
+    minPowerKwc: String(persistedPrefs.minPowerKwc || ""),
+    maxPowerKwc: String(persistedPrefs.maxPowerKwc || ""),
+    installationDateFrom: String(persistedPrefs.installationDateFrom || ""),
+    installationDateTo: String(persistedPrefs.installationDateTo || ""),
     battery: "",
-    sortBy: "updatedAt",
-    sortDir: "desc",
+    sortBy: String(persistedPrefs.sortBy || "updatedAt"),
+    sortDir: String(persistedPrefs.sortDir || "desc"),
+    pipelineDragClientId: "",
+    columnOrder: Array.isArray(persistedLayout.columnOrder) ? persistedLayout.columnOrder : [],
+    columnWidths: persistedLayout.columnWidths && typeof persistedLayout.columnWidths === "object" ? persistedLayout.columnWidths : {},
     aiQuestion: "",
     aiAnswer: "",
+    aiRows: [],
     lastSyncAt: "-",
     message: "",
     error: false,
     columnsConfig: loadColumnConfigV1()
   };
+
+  function persistPrefs() {
+    saveJsonStorage(CRM_VIEW_PREFS_KEY, {
+      statusQuickFilter: state.statusQuickFilter,
+      searchName: state.searchName,
+      searchPhone: state.searchPhone,
+      searchAddress: state.searchAddress,
+      searchReference: state.searchReference,
+      searchWattuneedRef: state.searchWattuneedRef,
+      searchEmail: state.searchEmail,
+      statusFilter: state.statusFilter,
+      city: state.city,
+      department: state.department,
+      commercial: state.commercial,
+      poseur: state.poseur,
+      paymentStateFilter: state.paymentStateFilter,
+      minPowerKwc: state.minPowerKwc,
+      maxPowerKwc: state.maxPowerKwc,
+      installationDateFrom: state.installationDateFrom,
+      installationDateTo: state.installationDateTo,
+      sortBy: state.sortBy,
+      sortDir: state.sortDir,
+      viewMode: state.viewMode
+    });
+  }
+
+  function persistTableLayout() {
+    saveJsonStorage(CRM_TABLE_LAYOUT_PREFS_KEY, {
+      columnOrder: state.columnOrder,
+      columnWidths: state.columnWidths
+    });
+  }
 
   function setMessage(message, isError = false) {
     state.message = String(message || "");
@@ -190,6 +277,10 @@ export function createCrmClientsPageV1(options) {
     if (state.commercial) {
       const token = normalizeText(state.commercial);
       output = output.filter((row) => normalizeText(row.responsible || row.profile?.salesOwner || "").includes(token));
+    }
+    if (state.poseur) {
+      const token = normalizeText(state.poseur);
+      output = output.filter((row) => normalizeText(row.installerName || "").includes(token));
     }
     return output;
   }
@@ -233,6 +324,8 @@ export function createCrmClientsPageV1(options) {
     if (state.battery === "without") params.set("with_battery", "false");
     if (state.minPowerKwc !== "") params.set("min_power_kwc", String(state.minPowerKwc));
     if (state.maxPowerKwc !== "") params.set("max_power_kwc", String(state.maxPowerKwc));
+    if (state.poseur) params.set("installer", state.poseur);
+    if (state.paymentStateFilter) params.set("payment_state", state.paymentStateFilter);
     if (state.installationDateFrom) params.set("installation_date_from", state.installationDateFrom);
     if (state.installationDateTo) params.set("installation_date_to", state.installationDateTo);
     if (quickFilter) params.set("quick_filter", quickFilter);
@@ -280,6 +373,7 @@ export function createCrmClientsPageV1(options) {
       if (!preserveMessage) {
         setMessage("");
       }
+      persistPrefs();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Erreur chargement clients CRM.", true);
     } finally {
@@ -360,12 +454,15 @@ export function createCrmClientsPageV1(options) {
     state.city = "";
     state.department = "";
     state.commercial = "";
+    state.poseur = "";
+    state.paymentStateFilter = "";
     state.minPowerKwc = "";
     state.maxPowerKwc = "";
     state.installationDateFrom = "";
     state.installationDateTo = "";
     state.battery = "";
     state.page = 1;
+    persistPrefs();
     fetchRows({ reset: true });
   }
 
@@ -403,7 +500,9 @@ export function createCrmClientsPageV1(options) {
     ask.className = "primary-action";
     ask.textContent = "Repondre";
     ask.addEventListener("click", () => {
-      state.aiAnswer = aiAnswer(state.aiQuestion, rows);
+      const answerPayload = aiAnswer(state.aiQuestion, rows);
+      state.aiAnswer = answerPayload.text;
+      state.aiRows = answerPayload.rows || [];
       render();
     });
     bar.appendChild(input);
@@ -414,7 +513,148 @@ export function createCrmClientsPageV1(options) {
     answer.className = "crm-ai-inline-answer-v2";
     answer.textContent = state.aiAnswer || "Questions supportees: clients a relancer, devis a signer, paiements manquants, materiels non recus, poses demain.";
     panel.appendChild(answer);
+
+    if (Array.isArray(state.aiRows) && state.aiRows.length) {
+      const links = document.createElement("div");
+      links.className = "crm-ai-inline-links-v3";
+      state.aiRows.forEach((row) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "secondary-action";
+        button.textContent = `${row.clientReference || row.clientId} - ${row.fullName || "Client"}`;
+        button.addEventListener("click", () => {
+          openSidePanel(row, "coordonnees");
+        });
+        links.appendChild(button);
+      });
+      panel.appendChild(links);
+    }
+
     container.appendChild(panel);
+  }
+
+  function mapRowToPipelineColumn(row) {
+    const status = normalizeText(row?.status || "");
+    if (status.includes("prospect")) return "Prospect";
+    if (status.includes("etude")) return "Étude";
+    if (status.includes("devis envoye")) return "Devis envoyé";
+    if (status.includes("devis signe") || status.includes("signe")) return "Devis signé";
+    if (status.includes("commande")) return "Commande fournisseur";
+    if (status.includes("materiel recu") || status.includes("livre")) return "Matériel reçu";
+    if (status.includes("pose")) return "Pose";
+    if (status.includes("facture")) return "Facturation";
+    if (status.includes("paiement") || status.includes("solde") || status.includes("paye")) return "Paiement";
+    if (status.includes("termine")) return "Terminé";
+    return "Prospect";
+  }
+
+  function mapPipelineColumnToCrmStatus(columnLabel) {
+    const map = {
+      "Prospect": "Prospect",
+      "Étude": "Étude en cours",
+      "Devis envoyé": "Devis envoyé",
+      "Devis signé": "Devis signé",
+      "Commande fournisseur": "Commande fournisseur passée",
+      "Matériel reçu": "Matériel reçu",
+      "Pose": "Pose planifiée",
+      "Facturation": "Solde à encaisser",
+      "Paiement": "Solde à encaisser",
+      "Terminé": "Dossier terminé"
+    };
+    return map[columnLabel] || "Prospect";
+  }
+
+  async function updateClientStatusFromPipeline(row, nextColumn) {
+    const status = mapPipelineColumnToCrmStatus(nextColumn);
+    try {
+      await options.crmApi(`/api/crm/clients/v1/${row.clientId}/status`, {
+        method: "PATCH",
+        body: { status, userName: "CRM Pipeline" }
+      });
+      setMessage(`Statut mis a jour: ${row.clientReference || row.clientId} -> ${nextColumn}`);
+      await fetchRows({ reset: true, preserveMessage: true });
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Echec deplacement pipeline.", true);
+      render();
+    }
+  }
+
+  function renderViewModeToggle(container) {
+    const bar = document.createElement("div");
+    bar.className = "crm-viewmode-toggle-v3";
+    const tableBtn = document.createElement("button");
+    tableBtn.type = "button";
+    tableBtn.className = state.viewMode === "table" ? "primary-action" : "secondary-action";
+    tableBtn.textContent = "Vue Tableau";
+    tableBtn.addEventListener("click", () => {
+      state.viewMode = "table";
+      persistPrefs();
+      render();
+    });
+
+    const pipelineBtn = document.createElement("button");
+    pipelineBtn.type = "button";
+    pipelineBtn.className = state.viewMode === "pipeline" ? "primary-action" : "secondary-action";
+    pipelineBtn.textContent = "Vue Pipeline";
+    pipelineBtn.addEventListener("click", () => {
+      state.viewMode = "pipeline";
+      persistPrefs();
+      render();
+    });
+
+    bar.appendChild(tableBtn);
+    bar.appendChild(pipelineBtn);
+    container.appendChild(bar);
+  }
+
+  function renderPipelineBoard(container) {
+    const board = document.createElement("section");
+    board.className = "crm-pipeline-board-v3";
+
+    PIPELINE_COLUMNS.forEach((column) => {
+      const columnEl = document.createElement("article");
+      columnEl.className = "crm-pipeline-column-v3";
+      columnEl.dataset.pipelineColumn = column;
+
+      const title = document.createElement("h4");
+      const columnRows = state.displayedRows.filter((row) => mapRowToPipelineColumn(row) === column);
+      title.textContent = `${column} (${columnRows.length})`;
+      columnEl.appendChild(title);
+
+      const lane = document.createElement("div");
+      lane.className = "crm-pipeline-lane-v3";
+      lane.addEventListener("dragover", (event) => {
+        event.preventDefault();
+      });
+      lane.addEventListener("drop", (event) => {
+        event.preventDefault();
+        const clientId = String(event.dataTransfer?.getData("text/client-id") || "");
+        const row = state.displayedRows.find((item) => item.clientId === clientId);
+        if (row) {
+          updateClientStatusFromPipeline(row, column);
+        }
+      });
+
+      columnRows.forEach((row) => {
+        const card = document.createElement("button");
+        card.type = "button";
+        card.className = "crm-pipeline-card-v3";
+        card.draggable = true;
+        card.addEventListener("dragstart", (event) => {
+          state.pipelineDragClientId = row.clientId;
+          event.dataTransfer?.setData("text/client-id", row.clientId);
+        });
+        card.addEventListener("click", () => openSidePanel(row, "etat"));
+        card.addEventListener("dblclick", () => openFolder(row.clientId));
+        card.innerHTML = `<strong>${row.fullName || row.clientReference}</strong><span>${row.clientReference || "-"}</span><small>${row.city || "-"} | ${row.phone || "-"}</small>`;
+        lane.appendChild(card);
+      });
+
+      columnEl.appendChild(lane);
+      board.appendChild(columnEl);
+    });
+
+    container.appendChild(board);
   }
 
   function renderSidePanel(container) {
@@ -531,80 +771,112 @@ export function createCrmClientsPageV1(options) {
     renderCrmClientFiltersV1(container, state, {
       updateSearchName(value) {
         state.searchName = value;
+        persistPrefs();
         debouncedFetch();
       },
       updateSearchPhone(value) {
         state.searchPhone = value;
+        persistPrefs();
         debouncedFetch();
       },
       updateSearchAddress(value) {
         state.searchAddress = value;
+        persistPrefs();
         debouncedFetch();
       },
       updateSearchReference(value) {
         state.searchReference = value;
+        persistPrefs();
         debouncedFetch();
       },
       updateSearchWattuneedRef(value) {
         state.searchWattuneedRef = value;
+        persistPrefs();
         debouncedFetch();
       },
       updateSearchEmail(value) {
         state.searchEmail = value;
+        persistPrefs();
         state.displayedRows = applyLocalPostFilters(state.rows).filter((row) => matchSearchV1(row, state.search));
         render();
       },
       updateStatusQuickFilter(value) {
         state.statusQuickFilter = value;
+        persistPrefs();
         debouncedFetch();
       },
       updateStatus(value) {
         state.statusFilter = value;
+        persistPrefs();
         debouncedFetch();
       },
       updateCity(value) {
         state.city = value;
+        persistPrefs();
         debouncedFetch();
       },
       updateDepartment(value) {
         state.department = value;
+        persistPrefs();
         debouncedFetch();
       },
       updateCommercial(value) {
         state.commercial = value;
+        persistPrefs();
+        state.displayedRows = applyLocalPostFilters(state.rows).filter((row) => matchSearchV1(row, state.search));
+        render();
+      },
+      updatePoseur(value) {
+        state.poseur = value;
+        persistPrefs();
         state.displayedRows = applyLocalPostFilters(state.rows).filter((row) => matchSearchV1(row, state.search));
         render();
       },
       updateMinPower(value) {
         state.minPowerKwc = value;
+        persistPrefs();
         debouncedFetch();
       },
       updateMaxPower(value) {
         state.maxPowerKwc = value;
+        persistPrefs();
+        debouncedFetch();
+      },
+      updatePaymentState(value) {
+        state.paymentStateFilter = value;
+        persistPrefs();
         debouncedFetch();
       },
       updateDateFrom(value) {
         state.installationDateFrom = value;
+        persistPrefs();
         debouncedFetch();
       },
       updateDateTo(value) {
         state.installationDateTo = value;
+        persistPrefs();
         debouncedFetch();
       },
       updateBattery(value) {
         state.battery = value;
+        persistPrefs();
         debouncedFetch();
       },
       updateSort(sortBy, sortDir) {
         state.sortBy = sortBy;
         state.sortDir = sortDir;
+        persistPrefs();
         fetchRows({ reset: true });
       },
       resetFilters,
       newClient() {
         options.openStudyQuote?.();
       },
-      async syncWattuneed() {
+      importQuotes() {
+        setMessage("Import devis: utilisez le module Facturation pour traiter les devis entrants.");
+        render();
+      },
+      async importWattuneedOrders() {
         try {
           await options.crmApi("/api/integrations/wattuneed/sync", {
             method: "POST",
@@ -618,8 +890,16 @@ export function createCrmClientsPageV1(options) {
           render();
         }
       },
-      importData() {
-        setMessage("Import manuel a finaliser dans l'onglet Fournisseurs > Wattuneed.");
+      importExcel() {
+        setMessage("Import Excel: ouvrez Parametres et lancez une synchronisation SOURCE_1 / SOURCE_2.");
+        render();
+      },
+      createInvoice() {
+        setMessage("Creation facture: utilisez action rapide Facture sur une ligne client.");
+        render();
+      },
+      createPlanning() {
+        setMessage("Creation planning: utilisez action rapide Planning sur une ligne client.");
         render();
       },
       exportData() {
@@ -645,17 +925,31 @@ export function createCrmClientsPageV1(options) {
     const tableLayout = document.createElement("section");
     tableLayout.className = "crm-main-table-layout-v2";
 
-    renderCrmClientsTableV1(tableLayout, state.displayedRows, state.columnsConfig, {
+    renderViewModeToggle(container);
+    if (state.viewMode === "table") {
+      renderCrmClientsTableV1(tableLayout, state.displayedRows, state.columnsConfig, {
       viewState: {
         sortBy: state.sortBy,
         sortDir: state.sortDir,
-        selectedClientId: state.sidePanel.row?.clientId || ""
+        selectedClientId: state.sidePanel.row?.clientId || "",
+        columnOrder: state.columnOrder,
+        columnWidths: state.columnWidths
       },
       loadMore: loadMoreRows,
+      onColumnOrderChange(nextOrder) {
+        state.columnOrder = Array.isArray(nextOrder) ? nextOrder : [];
+        persistTableLayout();
+        render();
+      },
+      onColumnWidthChange(columnKey, widthPx) {
+        state.columnWidths = { ...state.columnWidths, [columnKey]: widthPx };
+        persistTableLayout();
+      },
       updateSortFromHeader(sortKey) {
         const nextDir = state.sortBy === sortKey && state.sortDir === "asc" ? "desc" : "asc";
         state.sortBy = sortKey;
         state.sortDir = nextDir;
+        persistPrefs();
         fetchRows({ reset: true });
       },
       selectRow(row) {
@@ -687,6 +981,14 @@ export function createCrmClientsPageV1(options) {
         if (target) openSidePanel(target, "planning");
       },
       openSav(clientId) {
+        const target = state.displayedRows.find((item) => item.clientId === clientId);
+        if (target) openSidePanel(target, "historique");
+      },
+      createInstallerDossier(clientId) {
+        const target = state.displayedRows.find((item) => item.clientId === clientId);
+        if (target) openSidePanel(target, "planning");
+      },
+      createTicketSav(clientId) {
         const target = state.displayedRows.find((item) => item.clientId === clientId);
         if (target) openSidePanel(target, "historique");
       },
@@ -732,6 +1034,9 @@ export function createCrmClientsPageV1(options) {
         render();
       }
     });
+    } else {
+      renderPipelineBoard(tableLayout);
+    }
 
     renderSidePanel(tableLayout);
     container.appendChild(tableLayout);

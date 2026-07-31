@@ -1,5 +1,5 @@
 import { renderWattuneedIntegrationV1 } from "./integrations/WattuneedIntegrationV1.js";
-import { createCrmClientsPageV1 } from "./clients/CrmClientsPageV1.js?cb=20260731-crm-main-table-v2";
+import { createCrmClientsPageV1 } from "./clients/CrmClientsPageV1.js?cb=20260731-crm-pipeline-v3";
 
 const CRM_MODULES = [
   { id: "clients", title: "Clients", subtitle: "Suivi des dossiers clients", icon: "👥" },
@@ -2233,7 +2233,16 @@ export function createCrmWorkspace(options = {}) {
     } else if (activeModule === "billing") {
       renderBillingModule(content, dataset, dashboardState);
     } else if (activeModule === "quotes") {
-      renderQuotesModule(content, dashboardState);
+      const clientsPageV1 = createCrmClientsPageV1({
+        container: content,
+        crmApi,
+        openStudyQuote,
+        openProjectByStorageKey,
+        readLocalDataset: () => dataset,
+        initialViewMode: "table",
+        initialStatusQuickFilter: "signes"
+      });
+      clientsPageV1.mount();
     } else if (activeModule === "invoices") {
       renderInvoicesModule(content, dashboardState);
     } else if (activeModule === "suppliers") {

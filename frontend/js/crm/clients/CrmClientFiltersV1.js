@@ -25,9 +25,11 @@ export function renderCrmClientFiltersV1(container, state, actions) {
 
   [
     { key: "newClient", label: "Nouveau client" },
-    { key: "syncWattuneed", label: "Synchroniser Wattuneed" },
-    { key: "importData", label: "Importer" },
-    { key: "exportData", label: "Exporter" },
+    { key: "importQuotes", label: "Importer devis" },
+    { key: "importWattuneedOrders", label: "Importer commande Wattuneed" },
+    { key: "importExcel", label: "Importer Excel" },
+    { key: "createInvoice", label: "Creer facture" },
+    { key: "createPlanning", label: "Creer planning" },
     { key: "toggleColumns", label: "Colonnes" }
   ].forEach((item) => {
     const btn = document.createElement("button");
@@ -149,6 +151,14 @@ export function renderCrmClientFiltersV1(container, state, actions) {
   commercial.addEventListener("input", () => emitInstant(actions.updateCommercial, commercial.value));
   filters.appendChild(commercial);
 
+  const poseur = document.createElement("input");
+  poseur.type = "text";
+  poseur.className = "crm-search-input";
+  poseur.placeholder = "Poseur";
+  poseur.value = state.poseur || "";
+  poseur.addEventListener("input", () => emitInstant(actions.updatePoseur, poseur.value));
+  filters.appendChild(poseur);
+
   const minPower = document.createElement("input");
   minPower.type = "number";
   minPower.step = "0.1";
@@ -166,6 +176,21 @@ export function renderCrmClientFiltersV1(container, state, actions) {
   maxPower.value = state.maxPowerKwc ?? "";
   maxPower.addEventListener("input", () => emitInstant(actions.updateMaxPower, maxPower.value));
   filters.appendChild(maxPower);
+
+  const paymentState = document.createElement("select");
+  paymentState.className = "crm-search-input";
+  [
+    ["Paiement: tous", ""],
+    ["A demander", "À demander"],
+    ["En attente", "En attente"],
+    ["Partiel", "Partiel"],
+    ["Recu", "Reçu"],
+    ["Refuse", "Refusé"],
+    ["Rembourse", "Remboursé"]
+  ].forEach(([label, value]) => paymentState.appendChild(option(label, value)));
+  paymentState.value = state.paymentStateFilter || "";
+  paymentState.addEventListener("change", () => actions.updatePaymentState(paymentState.value));
+  filters.appendChild(paymentState);
 
   const dateFrom = document.createElement("input");
   dateFrom.type = "date";
