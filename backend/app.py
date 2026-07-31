@@ -2,9 +2,11 @@
 
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend.config import settings
@@ -41,4 +43,18 @@ app.add_middleware(
 )
 
 app.include_router(router, prefix="/api")
+
+
+@app.get("/dp-mairie{full_path:path}", response_class=HTMLResponse, include_in_schema=False)
+def dp_mairie_frontend_route(full_path: str = "") -> HTMLResponse:
+    index_path = Path(settings.frontend_dir) / "index.html"
+    return HTMLResponse(content=index_path.read_text(encoding="utf-8"))
+
+
+@app.get("/devis/enregistres{full_path:path}", response_class=HTMLResponse, include_in_schema=False)
+def saved_quotes_frontend_route(full_path: str = "") -> HTMLResponse:
+    index_path = Path(settings.frontend_dir) / "index.html"
+    return HTMLResponse(content=index_path.read_text(encoding="utf-8"))
+
+
 app.mount("/", StaticFiles(directory=settings.frontend_dir, html=True), name="frontend")

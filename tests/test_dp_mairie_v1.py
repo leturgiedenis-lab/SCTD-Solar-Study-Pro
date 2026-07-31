@@ -280,7 +280,7 @@ def test_dp_mairie_v1_acroform_fill_and_report_created() -> None:
         assert "fillMethod: AcroForm" in report_text
 
 
-def test_dp_mairie_v1_ready_to_deposit_when_signed() -> None:
+def test_dp_mairie_v1_ready_to_deposit_when_signed_requires_geo_validation() -> None:
     with TestClient(app) as client:
         project_id = _create_project(client, "cerfa-ready")
         _seed_minimal_dp_state(client, project_id, signed=True)
@@ -293,8 +293,11 @@ def test_dp_mairie_v1_ready_to_deposit_when_signed() -> None:
         payload = response.json()
         manifest = json.loads(Path(payload["documents"]["manifest"]).read_text(encoding="utf-8"))
 
-        assert manifest["depositReadiness"]["readyToDeposit"] is True
-        assert manifest["depositReadiness"]["blockers"] == []
+        assert manifest["depositReadiness"]["readyToDeposit"] is False
+        blockers = set(manifest["depositReadiness"]["blockers"])
+        assert "DP_CADASTRAL_PARCEL_NOT_VALIDATED" in blockers
+        assert "DP_CADASTRAL_PARCEL_NOT_FOUND" in blockers
+        assert "DP_LAYOUT_MISSING" in blockers
 
 
 def test_dp_mairie_v1_missing_official_template_is_blocking(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -331,3 +334,125 @@ def test_dp_mairie_v1_merged_pdf_includes_official_pages() -> None:
 
         assert len(cerfa_reader.pages) == len(official_reader.pages)
         assert len(merged_reader.pages) > len(cerfa_reader.pages)
+
+
+def test_dp2_piece_blocked_when_cadastre_geometry_missing() -> None:
+    bundle = {
+        "chantier": {"nombrePanneaux": 2, "adresse": "X", "referencesCadastrales": "AB-1"},
+        "gps": {"latitude": 0.0, "longitude": 0.0},
+        "site": {},
+        "cadastre": {"validated": False},
+    }
+    calepinage = {"panels": [{"center": {"x": 0.1, "y": 0.1}}, {"center": {"x": 0.2, "y": 0.2}}]}
+
+    dp2, status = service_v1._build_dp2_piece(bundle, calepinage)
+
+    assert dp2["status"] == service_v1.PIECE_STATUS_BLOCKED
+    assert status["status"] == service_v1.PIECE_STATUS_BLOCKED
+    assert service_v1.DP2_CADASTRAL_GEOMETRY_MISSING in status["blockers"]
+
+
+def test_dp4_piece_blocked_when_capture_positions_mismatch() -> None:
+    bundle = {
+        "chantier": {"nombrePanneaux": 2, "puissanceKwc": 6.0, "surfaceM2": 20.0, "typePose": "sur toiture"},
+        "site": {"northDeg": 0},
+        "dpContext": {
+            "dp4": {
+                "capture": {
+                    "panelCenters": [
+                        {"x": 10.0, "y": 10.0},
+                        {"x": 20.0, "y": 20.0},
+                    ]
+                }
+            }
+        },
+    }
+    calepinage = {
+        "panels": [
+            {"center": {"x": 0.0, "y": 0.0}},
+            {"center": {"x": 1.0, "y": 1.0}},
+        ]
+    }
+
+    dp4, status = service_v1._build_dp4_piece(bundle, calepinage)
+
+    assert dp4["status"] == service_v1.PIECE_STATUS_BLOCKED
+    assert status["status"] == service_v1.PIECE_STATUS_BLOCKED
+    assert service_v1.DP4_PANEL_POSITION_MISMATCH in status["blockers"]
+
+
+def test_dp6_piece_needs_review_without_perspective_validation() -> None:
+    bundle = {
+        "chantier": {"nombrePanneaux": 2},
+        "dpContext": {"dp6": {"perspectivePoints": [], "validated": False}},
+        "digitalTwin": {"dimensions": {}},
+    }
+    calepinage = {
+        "panels": [
+            {"center": {"x": 0.0, "y": 0.0}},
+            {"center": {"x": 1.0, "y": 1.0}},
+        ]
+    }
+
+    dp6, status = service_v1._build_dp6_piece(bundle, calepinage, [], [])
+
+    assert dp6["status"] == service_v1.PIECE_STATUS_NEEDS_REVIEW
+    assert status["status"] == service_v1.PIECE_STATUS_NEEDS_REVIEW
+    assert service_v1.DP6_PERSPECTIVE_NOT_VALIDATED in status["warnings"]
+
+
+def test_dp11_piece_blocked_when_datasheet_missing_and_products_mismatch() -> None:
+    bundle = {
+        "devis": {
+            "items": [
+                {
+                    "designation": "Panneau A",
+                    "category": "panel",
+                    "brand": "BrandA",
+                    "model": "ModelA",
+                    "powerWp": 500,
+                },
+                {
+                    "designation": "Panneau B",
+                    "category": "panel",
+                    "brand": "BrandB",
+                    "model": "ModelB",
+                    "powerWp": 450,
+                },
+            ]
+        },
+        "documents": {},
+    }
+
+    dp11, status = service_v1._build_dp11_piece(bundle)
+
+    assert dp11["status"] == service_v1.PIECE_STATUS_BLOCKED
+    assert status["status"] == service_v1.PIECE_STATUS_BLOCKED
+    assert service_v1.DP11_DATASHEET_MISSING in status["blockers"]
+    assert service_v1.DP11_PRODUCT_MISMATCH in status["blockers"]
+
+
+def test_dp_mairie_v1_writes_geographic_chain_artifacts() -> None:
+    with TestClient(app) as client:
+        project_id = _create_project(client, "geo-chain")
+        _seed_minimal_dp_state(client, project_id, signed=True)
+
+        response = client.post(
+            f"/api/extensions/dp-mairie-v1/projects/{project_id}/generate?actor=pytest-user",
+            headers=HEADERS,
+        )
+        assert response.status_code == 200
+        payload = response.json()
+
+        artifacts = payload["documents"].get("geographicChainArtifacts") or {}
+        assert artifacts
+        assert Path(artifacts["geoContext"]).exists()
+        assert Path(artifacts["cadastralResponse"]).exists()
+        assert Path(artifacts["layoutSnapshot"]).exists()
+        assert Path(artifacts["parityReport"]).exists()
+        assert Path(artifacts["visualReport"]).exists()
+
+        geo_context = json.loads(Path(artifacts["geoContext"]).read_text(encoding="utf-8"))
+        assert geo_context["projectId"] == project_id
+        assert "gpsLatitude" in geo_context
+        assert "gpsLongitude" in geo_context

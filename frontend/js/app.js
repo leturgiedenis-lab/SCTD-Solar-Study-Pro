@@ -66,6 +66,7 @@ import {
   downloadSingleLineDiagramSvgV1,
   downloadSingleLineDiagramPngV1
 } from "./diagrams/SingleLineDiagramExportV1.js";
+import { createSingleLineTwinViewerV1 } from "./diagrams/single-line-v2/index.js";
 import { buildSctdPdfViewModel } from "./pdf-html/SctdPdfViewModel.js";
 import { getSctdPdfModuleRegistry, normalizeSctdPdfModuleRegistry } from "./pdf-html/SctdPdfModuleRegistry.js";
 import { buildSctdPdfManifestFromRegistry } from "./pdf-html/SctdPdfManifest.js";
@@ -73,7 +74,9 @@ import { createSctdPdfApiClient, getPreferredPdfEngine, setPreferredPdfEngine } 
 import { buildPdfFileName, triggerPdfDownload } from "./pdf-v2/PdfAssets.js";
 import { createPdfEngineV2 } from "./pdf-v2/PdfEngine.js";
 import { createStudyQuoteWorkspace } from "./study-quote/StudyQuoteWorkspace.js?cb=20260729-study-quote-v1";
+import { createSavedQuotesWorkspace } from "./study-quote/SavedQuotesWorkspace.js?cb=20260731-saved-quotes-v1";
 import { createCrmWorkspace } from "./crm/CrmWorkspace.js?cb=20260731-crm-pipeline-v3";
+import { createDpMairieWorkspace } from "./dp-mairie/DpMairieWorkspace.js";
 
 const PDF_RENDERER = "chromium-v2";
 const PDF_DIAGNOSTICS_PATH_V2 = "pdf-server/debug/";
@@ -623,6 +626,7 @@ const productionStepButton = document.querySelector("#production-step-button");
 const financialStepButton = document.querySelector("#financial-step-button");
 const studyQuoteMainButton = document.querySelector("#study-quote-main-button");
 const crmMainButton = document.querySelector("#crm-main-button");
+const dpMairieMainButton = document.querySelector("#dp-mairie-main-button");
 const studyQuoteStepProxy = document.querySelector("#study-quote-step-proxy");
 const clientStepView = document.querySelector("#client-page") || document.querySelector("#client-step-view");
 const clientStepSidebar = document.querySelector("#client-step-sidebar");
@@ -640,16 +644,21 @@ const APPLICATION_PAGE_IDS = [
   "production-study-page",
   "financial-data-page",
   "quote-page",
+  "saved-quotes-page",
   "report-page",
   "study-quote-page",
-  "crm-page"
+  "crm-page",
+  "dp-mairie-page"
 ];
+
+const DP_MAIRIE_PAGE_IDS = ["dp-mairie-page"];
 const STUDY_QUOTE_NAV_PAGE_IDS = [
   "client-page",
   "layout-page-v11",
   "production-study-page",
   "financial-data-page",
   "quote-page",
+  "saved-quotes-page",
   "report-page",
   "study-quote-page"
 ];
@@ -687,6 +696,7 @@ let financialListenersBound = false;
 let panelDeletionKeyListenerBound = false;
 let quoteSyncListenersBound = false;
 let workspaceMainNavigationBound = false;
+let dpMairieWorkspace = null;
 let layoutV11Controller = null;
 let layoutStoreV11 = null;
 let geometryEngineV11 = null;
@@ -755,6 +765,7 @@ let studyRendererV1 = null;
 let studyImageButtonBound = false;
 let singleLineDiagramRendererV1 = null;
 let studyQuoteWorkspace = null;
+let savedQuotesWorkspace = null;
 let crmWorkspace = null;
 let pdfPreviewStateV1 = {
   url: "",
@@ -898,6 +909,23 @@ const applicationState = {
     longitude: null,
     annualConsumptionKwh: null,
     consumptionSource: "client-invoice"
+  },
+  crmPersistence: {
+    clientId: null,
+    clientReference: null,
+    projectId: null,
+    projectReference: null,
+    quoteId: null,
+    quoteNumber: null,
+    quoteVersion: 0,
+    quoteStatus: "not_saved",
+    quoteValidatedAt: null,
+    quoteValidatedBy: null,
+    quoteLastSyncedAt: null,
+    clientSavedAt: null,
+    projectSavedAt: null,
+    quoteSavedAt: null,
+    quoteDirty: false
   }
 };
 
@@ -1132,6 +1160,73 @@ function formatArea(squareMeters) {
     return `${squareMeters.toFixed(1)} m2`;
   }
   return `${(squareMeters / 10000).toFixed(3)} ha`;
+}
+
+async function apiRequestJson(path, options = {}) {
+  const response = await fetch(path, {
+    method: options.method || "GET",
+    headers: {
+      "Content-Type": "application/json",
+      "X-SCTD-User-Id": options.userId || "study-quote-ui",
+      "X-SCTD-Permissions": "crm.clients.read,crm.clients.update,crm.clients.documents.read,crm.clients.documents.write,supplier.wattuneed.read",
+      ...(options.headers || {})
+    },
+    body: options.body ? JSON.stringify(options.body) : undefined
+  });
+
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const detail = String(payload?.detail || `HTTP ${response.status}`);
+    throw new Error(detail);
+  }
+  return payload;
+}
+
+function ensureCrmPersistenceState() {
+  if (!applicationState.crmPersistence || typeof applicationState.crmPersistence !== "object") {
+    applicationState.crmPersistence = {};
+  }
+
+  const target = applicationState.crmPersistence;
+  target.clientId = target.clientId || null;
+  target.clientReference = target.clientReference || null;
+  target.projectId = target.projectId || null;
+  target.projectReference = target.projectReference || null;
+  target.quoteId = target.quoteId || null;
+  target.quoteNumber = target.quoteNumber || null;
+  target.quoteVersion = Number.isFinite(Number(target.quoteVersion)) ? Number(target.quoteVersion) : 0;
+  target.quoteStatus = target.quoteStatus || "not_saved";
+  target.quoteValidatedAt = target.quoteValidatedAt || null;
+  target.quoteValidatedBy = target.quoteValidatedBy || null;
+  target.quoteLastSyncedAt = target.quoteLastSyncedAt || null;
+  target.clientSavedAt = target.clientSavedAt || null;
+  target.projectSavedAt = target.projectSavedAt || null;
+  target.quoteSavedAt = target.quoteSavedAt || null;
+  target.quoteDirty = target.quoteDirty === true;
+  return target;
+}
+
+function markQuoteDirty() {
+  const persistence = ensureCrmPersistenceState();
+  persistence.quoteDirty = true;
+}
+
+function mapClientTypeForApi(client) {
+  if (String(client?.company || "").trim()) {
+    return "ENTREPRISE";
+  }
+  return "PARTICULIER";
+}
+
+function formatDateTimeFr(dateIso) {
+  if (!dateIso) {
+    return "-";
+  }
+  const parsed = new Date(dateIso);
+  if (Number.isNaN(parsed.getTime())) {
+    return String(dateIso);
+  }
+  return parsed.toLocaleString("fr-FR");
 }
 
 function normalizeProjectSiteAddress(currentAddress) {
@@ -2376,6 +2471,7 @@ function renderSingleLineDiagramCardHtmlV1() {
       <button id="single-line-diagram-preview-button-v1" type="button" class="secondary-action">Aperçu</button>
       <button id="single-line-diagram-download-svg-v1" type="button" class="secondary-action">Télécharger en SVG</button>
       <button id="single-line-diagram-download-png-v1" type="button" class="secondary-action">Télécharger en PNG</button>
+      <button id="single-line-digital-twin-open-v1" type="button" class="secondary-action">Digital Twin électrique</button>
     </div>
     ${summary.dirtyReason ? `<p class="single-line-diagram-warning-v1">${summary.dirtyReason}</p>` : ""}
     <div id="single-line-diagram-preview-v1" class="single-line-diagram-preview-v1"></div>
@@ -2475,6 +2571,21 @@ function bindSingleLineDiagramActionsV1() {
       downloadSingleLineDiagramPngV1(state.pngDataUrl, state.project?.dossierReference || applicationState.projectReference || "schema");
     } catch (error) {
       window.alert(`Erreur export PNG: ${error?.message || error}`);
+    }
+  });
+
+  const digitalTwinButton = document.getElementById("single-line-digital-twin-open-v1");
+  digitalTwinButton?.addEventListener("click", async () => {
+    try {
+      const projectId = String(applicationState?.project?.id || "").trim();
+      if (!projectId) {
+        window.alert("Digital Twin indisponible: projectId manquant.");
+        return;
+      }
+      const viewer = createSingleLineTwinViewerV1({ projectId });
+      await viewer.open();
+    } catch (error) {
+      window.alert(`Erreur ouverture Digital Twin: ${error?.message || error}`);
     }
   });
 
@@ -4749,7 +4860,8 @@ function normalizeSavedPageId(pageId) {
     "layout-page": "layout-page-v11",
     "client-step": "client-page",
     "production-page": "production-study-page",
-    "production-page-v10": "production-study-page"
+    "production-page-v10": "production-study-page",
+    "devis-enregistres-page": "saved-quotes-page"
   };
 
   const normalized = aliases[pageId] ?? pageId;
@@ -4759,6 +4871,9 @@ function normalizeSavedPageId(pageId) {
 }
 
 function getStepFromPageId(pageId) {
+  if (DP_MAIRIE_PAGE_IDS.includes(pageId)) {
+    return "dp-mairie";
+  }
   if (pageId === "layout-page-v11") {
     return "layout";
   }
@@ -4766,6 +4881,9 @@ function getStepFromPageId(pageId) {
     return "production";
   }
   if (pageId === "study-quote-page" || pageId === "crm-page") {
+    return "client";
+  }
+  if (pageId === "saved-quotes-page") {
     return "client";
   }
   if (pageId === "financial-data-page" || pageId === "quote-page" || pageId === "report-page") {
@@ -4845,7 +4963,7 @@ function showApplicationPage(pageId) {
     });
 
   applicationState.currentPage = normalizedPageId;
-  if (["client-page", "layout-page-v11", "production-study-page", "financial-data-page", "quote-page", "report-page"].includes(normalizedPageId)) {
+  if (["client-page", "layout-page-v11", "production-study-page", "financial-data-page", "quote-page", "saved-quotes-page", "report-page"].includes(normalizedPageId)) {
     applicationState.studyQuoteLastPageId = normalizedPageId;
   }
   persistProjectState?.();
@@ -4854,6 +4972,13 @@ function showApplicationPage(pageId) {
     title.textContent = "ETUDE DEVIS";
     breadcrumb.textContent = "ETUDE DEVIS";
     description.textContent = "Pilotez les 6 pages etude/devis existantes depuis un espace unique.";
+  }
+
+  if (normalizedPageId === "saved-quotes-page") {
+    title.textContent = "Devis enregistres";
+    breadcrumb.textContent = "Devis enregistres";
+    description.textContent = "Tableau backend des devis versionnes: recherche, filtres, edition et liaison vers DP Mairie.";
+    mountSavedQuotesWorkspaceV1();
   }
 
   if (normalizedPageId === "crm-page") {
@@ -14207,6 +14332,344 @@ function ensureClientState() {
   return applicationState.client;
 }
 
+function buildLayoutPersistenceSnapshot() {
+  const validatedRoofs = getValidatedRoofs();
+  const roofIds = validatedRoofs.map((roof) => roof?.id).filter(Boolean);
+  const panelCount = usePanelV41Engine()
+    ? Math.max(0, Number(getOfficialPanelCountV41()) || 0)
+    : Math.max(0, Number(getLayoutCaptureTarget().panelCount) || 0);
+  const totalPowerKwp = Number((panelCount * 0.5).toFixed(3));
+  const roofMeta = getStudyRepresentativeRoofMeta();
+
+  return {
+    layoutId: getCurrentProjectId(),
+    layoutVersion: Number(applicationState.layoutVersion || 11),
+    roofIds,
+    panelCount,
+    totalPowerKwp,
+    panelOrientation: formatStudyOrientationLabel(roofMeta.azimuthDeg),
+    panelTiltDeg: Number.isFinite(Number(roofMeta.tiltDeg)) ? Number(roofMeta.tiltDeg) : null,
+    layoutValidatedAt: validatedRoofs.length > 0 ? new Date().toISOString() : null,
+    isValidated: validatedRoofs.length > 0
+  };
+}
+
+function buildQuotePersistenceRecord({ quote, validate = false, existingVersions = [] }) {
+  const persistence = ensureCrmPersistenceState();
+  const baseNumber = String(quote.reference || persistence.quoteNumber || `DEV-${new Date().getFullYear()}-${String(Date.now()).slice(-4)}`).trim();
+  const versionHistory = Array.isArray(existingVersions) ? existingVersions : [];
+  const activeVersion = Number(persistence.quoteVersion || 0);
+  let nextVersion = activeVersion > 0 ? activeVersion : 1;
+
+  if (validate) {
+    if (String(persistence.quoteStatus || "").toLowerCase() === "validated") {
+      nextVersion = Math.max(nextVersion + 1, 2);
+    }
+  } else if (nextVersion <= 0) {
+    nextVersion = 1;
+  }
+
+  const quoteId = persistence.quoteId || `${baseNumber}`;
+  const nowIso = new Date().toISOString();
+  const status = validate ? "validated" : "draft";
+  const layoutSnapshot = buildLayoutPersistenceSnapshot();
+
+  const record = {
+    quoteId,
+    quoteNumber: baseNumber,
+    quoteVersion: nextVersion,
+    clientId: persistence.clientId || null,
+    projectId: persistence.projectId || getCurrentProjectId(),
+    status,
+    createdAt: quote.createdAt || persistence.quoteSavedAt || nowIso,
+    updatedAt: nowIso,
+    validatedAt: validate ? nowIso : (persistence.quoteValidatedAt || null),
+    validatedBy: validate ? "study-quote-ui" : (persistence.quoteValidatedBy || null),
+    totals: {
+      totalHt: Number(quote?.totals?.totalHt || 0),
+      totalVat: Number(quote?.totals?.totalVat || 0),
+      totalTtc: Number(quote?.totals?.totalTtc || 0)
+    },
+    payment: {
+      deposit30: Number((Number(quote?.totals?.totalTtc || 0) * 0.30).toFixed(2)),
+      deposit50: Number((Number(quote?.totals?.totalTtc || 0) * 0.50).toFixed(2)),
+      deposit20: Number((Number(quote?.totals?.totalTtc || 0) * 0.20).toFixed(2)),
+      remainingToPay: Number(quote?.totals?.totalTtc || 0)
+    },
+    summary: {
+      panelCount: Number(quote?.panelCount || 0),
+      powerKwc: Number(quote?.powerKwc || 0),
+      panelLabel: String(quote?.items?.[0]?.designation || "Panneaux photovoltaïques"),
+      withBattery: quote.items?.some?.((item) => String(item?.designation || "").toLowerCase().includes("batter")) === true,
+      layoutId: layoutSnapshot.layoutId,
+      layoutVersion: layoutSnapshot.layoutVersion
+    },
+    items: Array.isArray(quote.items)
+      ? quote.items.map((item) => ({
+          code: item.code,
+          designation: String(item.designation || ""),
+          description: String(item.description || ""),
+          quantity: Number(item.quantity || 0),
+          unit: String(item.unit || "u"),
+          unitPriceHt: Number(item.unitPriceHt || 0),
+          vatRate: Number(item.vatRate || 0),
+          lineTotalHt: Number((Number(item.quantity || 0) * Number(item.unitPriceHt || 0)).toFixed(2)),
+          notice: item.notice === true,
+          autoQuantity: item.autoQuantity === true
+        }))
+      : [],
+    technicalDocuments: []
+  };
+
+  const previousIndex = versionHistory.findIndex((row) => String(row?.quoteVersion) === String(record.quoteVersion));
+  const nextHistory = previousIndex >= 0
+    ? versionHistory.map((row, index) => (index === previousIndex ? record : row))
+    : [...versionHistory, record];
+
+  return { record, history: nextHistory };
+}
+
+async function saveClientDossierToBackend({ silent = false } = {}) {
+  const client = ensureClientState();
+  const project = ensureProjectState();
+  const persistence = ensureCrmPersistenceState();
+  const clientIdentity = [client.firstName, client.lastName].filter(Boolean).join(" ").trim();
+  if (!clientIdentity) {
+    throw new Error("Le nom et le prénom du client sont requis avant enregistrement.");
+  }
+
+  const payload = {
+    type_client: mapClientTypeForApi(client),
+    nom: String(client.lastName || client.company || "Client").trim(),
+    prenom: String(client.firstName || "").trim() || null,
+    raison_sociale: String(client.company || "").trim() || null,
+    email_principal: String(client.email || "").trim() || null,
+    telephone_principal: String(client.phone || "").trim() || null
+  };
+
+  const searchName = encodeURIComponent(`${client.firstName || ""} ${client.lastName || ""}`.trim());
+  const crmRowsPayload = await apiRequestJson(`/api/crm/clients/v1?page=1&page_size=50&search_name=${searchName}`);
+  const crmRows = Array.isArray(crmRowsPayload?.rows) ? crmRowsPayload.rows : [];
+  const normalizedEmail = String(client.email || "").trim().toLowerCase();
+  const normalizedPhone = String(client.phone || "").replace(/\D+/g, "");
+
+  const matchingCrmRow = crmRows.find((row) => {
+    const rowName = String(row?.fullName || "").trim().toLowerCase();
+    const targetName = `${String(client.firstName || "").trim()} ${String(client.lastName || "").trim()}`.trim().toLowerCase();
+    const rowEmail = String(row?.email || "").trim().toLowerCase();
+    const rowPhone = String(row?.phone || "").replace(/\D+/g, "");
+    const emailMatch = normalizedEmail && rowEmail && normalizedEmail === rowEmail;
+    const phoneMatch = normalizedPhone && rowPhone && normalizedPhone === rowPhone;
+    const nameMatch = targetName && rowName && targetName === rowName;
+    return (nameMatch && (emailMatch || phoneMatch)) || (emailMatch && phoneMatch);
+  });
+
+  let clientRecord = null;
+  if (matchingCrmRow?.clientId) {
+    const folder = await apiRequestJson(`/api/crm/clients/v1/${encodeURIComponent(matchingCrmRow.clientId)}`);
+    const fallbackRecord = {
+      id: matchingCrmRow.clientId,
+      reference: matchingCrmRow.clientReference || folder?.clientReference || null,
+      etudes: [{ projet: { id: folder?.projectId || matchingCrmRow?.projectId || null, reference: folder?.projectReference || matchingCrmRow?.projectReference || null } }]
+    };
+    if (fallbackRecord?.etudes?.[0]?.projet?.id) {
+      clientRecord = fallbackRecord;
+    }
+  } else {
+    clientRecord = await apiRequestJson("/api/clients", {
+      method: "POST",
+      body: payload
+    });
+  }
+
+  if (!clientRecord) {
+    clientRecord = await apiRequestJson("/api/clients", {
+      method: "POST",
+      body: payload
+    });
+  }
+
+  const savedProject = Array.isArray(clientRecord?.etudes) ? clientRecord.etudes?.[0]?.projet : null;
+  persistence.clientId = clientRecord?.id || persistence.clientId;
+  persistence.clientReference = clientRecord?.reference || persistence.clientReference;
+  persistence.projectId = savedProject?.id || persistence.projectId || getCurrentProjectId();
+  persistence.projectReference = savedProject?.reference || persistence.projectReference || applicationState.projectReference;
+  persistence.clientSavedAt = new Date().toISOString();
+
+  applicationState.projectReference = persistence.projectReference || applicationState.projectReference;
+  project.id = persistence.projectId;
+
+  if (project.siteAddress) {
+    await apiRequestJson(`/api/projets/${encodeURIComponent(project.id)}/adresse`, {
+      method: "PATCH",
+      body: {
+        ligne_principale: project.siteAddress.street || null,
+        code_postal: project.siteAddress.postalCode || null,
+        commune: project.siteAddress.city || null,
+        pays: project.siteAddress.country || "France"
+      }
+    });
+  }
+
+  if (Number.isFinite(Number(client.latitude)) && Number.isFinite(Number(client.longitude))) {
+    await apiRequestJson(`/api/projets/${encodeURIComponent(project.id)}/gps/correction`, {
+      method: "PUT",
+      body: {
+        latitude: Number(client.latitude),
+        longitude: Number(client.longitude)
+      }
+    });
+  }
+
+  if (!silent) {
+    setClientFormStatus(
+      `Dossier client enregistré · ${persistence.clientReference || "-"} · ${persistence.projectReference || "-"} · ${formatDateTimeFr(persistence.clientSavedAt)}`,
+      "success"
+    );
+  }
+  persistProjectState();
+  return { clientRecord, projectId: project.id };
+}
+
+async function saveProjectToBackend({ silent = false } = {}) {
+  const persistence = ensureCrmPersistenceState();
+  if (!persistence.projectId) {
+    await saveClientDossierToBackend({ silent: true });
+  }
+
+  const projectId = persistence.projectId || getCurrentProjectId();
+  const project = ensureProjectState();
+  const quote = ensureQuoteState();
+  calculateQuoteTotals(quote);
+  const layoutSnapshot = buildLayoutPersistenceSnapshot();
+
+  const payload = {
+    sourceModule: "study-quote",
+    eventType: "project.manual.saved",
+    actor: "study-quote-ui",
+    changes: {
+      crm: {
+        clientId: persistence.clientId,
+        clientReference: persistence.clientReference,
+        projectId,
+        projectReference: persistence.projectReference || applicationState.projectReference
+      },
+      layout: {
+        ...layoutSnapshot,
+        address: {
+          line: project.siteAddress?.street || "",
+          postalCode: project.siteAddress?.postalCode || "",
+          city: project.siteAddress?.city || "",
+          country: project.siteAddress?.country || "France"
+        }
+      },
+      study: {
+        annualConsumptionKwh: Number(applicationState.client?.annualConsumptionKwh || 0)
+      },
+      quotation: {
+        summary: {
+          panelCount: Number(quote.panelCount || 0),
+          powerKwc: Number(quote.powerKwc || 0),
+          totalTtc: Number(quote?.totals?.totalTtc || 0)
+        }
+      }
+    },
+    payload: {
+      savedAt: new Date().toISOString(),
+      layout: layoutSnapshot,
+      linkedDp: Array.isArray(applicationState?.dpMairie?.links) ? applicationState.dpMairie.links : []
+    }
+  };
+
+  await apiRequestJson(`/api/internal/projects/${encodeURIComponent(projectId)}/state`, {
+    method: "PATCH",
+    body: payload
+  });
+
+  persistence.projectSavedAt = new Date().toISOString();
+  if (!silent) {
+    setClientFormStatus(
+      `Projet enregistré · ${persistence.projectReference || applicationState.projectReference || "-"} · ${formatDateTimeFr(persistence.projectSavedAt)}`,
+      "success"
+    );
+  }
+  persistProjectState();
+  return { projectId };
+}
+
+async function saveQuoteToBackend({ validate = false } = {}) {
+  const persistence = ensureCrmPersistenceState();
+  if (!persistence.projectId || !persistence.clientId) {
+    await saveClientDossierToBackend({ silent: true });
+  }
+  if (!persistence.projectId) {
+    throw new Error("Projet non enregistré. Enregistrez d'abord le dossier client et le projet.");
+  }
+
+  const statePayload = await apiRequestJson(`/api/internal/projects/${encodeURIComponent(persistence.projectId)}/state`);
+  const existingQuotation = statePayload?.state?.quotation && typeof statePayload.state.quotation === "object"
+    ? statePayload.state.quotation
+    : {};
+  const existingVersions = Array.isArray(existingQuotation.savedQuotes) ? existingQuotation.savedQuotes : [];
+
+  const quote = ensureQuoteState();
+  calculateQuoteTotals(quote);
+  const { record, history } = buildQuotePersistenceRecord({ quote, validate, existingVersions });
+
+  await apiRequestJson(`/api/internal/projects/${encodeURIComponent(persistence.projectId)}/state`, {
+    method: "PATCH",
+    body: {
+      sourceModule: "quotation",
+      eventType: validate ? "quotation.validated" : "quotation.saved",
+      actor: "study-quote-ui",
+      changes: {
+        quotation: {
+          ...record,
+          savedQuotes: history,
+          activeQuoteId: record.quoteId,
+          activeQuoteVersion: record.quoteVersion,
+          activeQuoteStatus: record.status,
+          lastSyncAt: new Date().toISOString()
+        }
+      },
+      payload: {
+        quoteId: record.quoteId,
+        quoteVersion: record.quoteVersion,
+        validated: validate
+      }
+    }
+  });
+
+  if (validate) {
+    await apiRequestJson(`/api/internal/projects/${encodeURIComponent(persistence.projectId)}/workflow/sign-quote?actor=study-quote-ui`, {
+      method: "POST"
+    });
+  }
+
+  persistence.quoteId = record.quoteId;
+  persistence.quoteNumber = record.quoteNumber;
+  persistence.quoteVersion = record.quoteVersion;
+  persistence.quoteStatus = record.status;
+  persistence.quoteSavedAt = record.updatedAt;
+  persistence.quoteValidatedAt = record.validatedAt;
+  persistence.quoteValidatedBy = record.validatedBy;
+  persistence.quoteLastSyncedAt = record.updatedAt;
+  persistence.quoteDirty = false;
+
+  quote.id = record.quoteId;
+  quote.reference = record.quoteNumber;
+  quote.version = record.quoteVersion;
+  quote.status = record.status;
+  quote.validatedAt = record.validatedAt;
+
+  applicationState.financialData.investment.quoteId = record.quoteId;
+  applicationState.financialData.investment.quoteReference = record.quoteNumber;
+  applicationState.financialData.investment.installationCostTtc = Number(record.totals.totalTtc || 0);
+
+  persistProjectState();
+  return { quote: record, versions: history };
+}
+
 function restoreClientAnnualConsumption() {
   const client = ensureClientState();
   const input = document.getElementById("client-annual-consumption-kwh");
@@ -17232,7 +17695,7 @@ function setApplicationStep(step) {
   const productionStepButtonEl = document.querySelector("#production-step-button");
   const financialStepButtonEl = document.querySelector("#financial-step-button");
 
-  const normalizedStep = step === "layout" || step === "production" || step === "financial"
+  const normalizedStep = step === "layout" || step === "production" || step === "financial" || step === "dp-mairie"
     ? step
     : "client";
   if ((normalizedStep === "layout" || normalizedStep === "production" || normalizedStep === "financial") && !canOpenLocationAndLayoutStep()) {
@@ -17250,6 +17713,7 @@ function setApplicationStep(step) {
   document.body.classList.toggle("workspace-mode-layout", workspaceMode === "layout");
   document.body.classList.toggle("workspace-mode-production", workspaceMode === "production");
   document.body.classList.toggle("workspace-mode-financial", workspaceMode === "financial");
+  document.body.classList.toggle("workspace-mode-dp-mairie", workspaceMode === "dp-mairie");
   clientStepButtonEl?.classList.toggle("is-active", workspaceMode === "client");
   layoutStepButtonEl?.classList.toggle("is-active", workspaceMode === "layout");
   productionStepButtonEl?.classList.toggle("is-active", workspaceMode === "production");
@@ -17263,6 +17727,13 @@ function setApplicationStep(step) {
   productionStepView?.classList.toggle("is-hidden", workspaceMode !== "production");
   financialStepView?.classList.toggle("is-hidden", workspaceMode !== "financial");
   layoutTools?.classList.toggle("is-hidden", workspaceMode !== "layout");
+  const dpMairiePage = document.getElementById("dp-mairie-page");
+  if (dpMairiePage) {
+    dpMairiePage.hidden = workspaceMode !== "dp-mairie";
+    dpMairiePage.classList.toggle("is-hidden", workspaceMode !== "dp-mairie");
+    dpMairiePage.classList.toggle("is-active", workspaceMode === "dp-mairie");
+    dpMairiePage.setAttribute("aria-hidden", workspaceMode === "dp-mairie" ? "false" : "true");
+  }
 
   if (normalizedStep === "client") {
     title.textContent = "Coordonnées client";
@@ -17276,6 +17747,10 @@ function setApplicationStep(step) {
     title.textContent = "Étude de production";
     breadcrumb.textContent = "Étude de production";
     description.textContent = "Consultez la synthèse énergétique par toiture, les courbes mensuelles et la préparation de rapport PDF.";
+  } else if (normalizedStep === "dp-mairie") {
+    title.textContent = "DP Mairie";
+    breadcrumb.textContent = "DP Mairie";
+    description.textContent = "Préparez, synchronisez, générez et visualisez le dossier DP mairie complet à partir du client et du devis sélectionnés.";
   } else {
     title.textContent = "Données financières";
     breadcrumb.textContent = "Données financières";
@@ -17368,6 +17843,7 @@ function bindClientFormListeners() {
     saveClientAnnualConsumption();
     updateProjectSummary();
     updateProjectSiteAddressDisplay();
+    ensureCrmPersistenceState().quoteDirty = true;
     persistProjectState();
   };
 
@@ -17392,7 +17868,13 @@ function bindClientFormListeners() {
     field?.addEventListener("change", scheduleAddressVerification);
   });
 
-  installClientNavigation();
+  try {
+    installClientNavigation();
+  } catch (error) {
+    console.warn("[CLIENT NAVIGATION WARNING]", error);
+  }
+
+  ensureClientPersistenceButtons();
 
   const recenterButton = document.getElementById("recenter-layout-map-button");
   recenterButton?.addEventListener("click", async () => {
@@ -17420,6 +17902,68 @@ function bindClientFormListeners() {
   restoreClientAnnualConsumption();
 
   clientFormListenersBound = true;
+}
+
+function ensureClientPersistenceButtons() {
+  const gpsActions = document.querySelector("#client-page .gps-actions");
+  if (!gpsActions) {
+    return;
+  }
+
+  let saveClientButton = document.getElementById("client-save-dossier-button");
+  let saveProjectButton = document.getElementById("project-save-button");
+
+  if (!saveClientButton) {
+    saveClientButton = document.createElement("button");
+    saveClientButton.id = "client-save-dossier-button";
+    saveClientButton.type = "button";
+    saveClientButton.className = "primary-action";
+    saveClientButton.textContent = "Enregistrer le dossier client";
+    gpsActions.appendChild(saveClientButton);
+  }
+
+  if (!saveProjectButton) {
+    saveProjectButton = document.createElement("button");
+    saveProjectButton.id = "project-save-button";
+    saveProjectButton.type = "button";
+    saveProjectButton.className = "secondary-action";
+    saveProjectButton.textContent = "Enregistrer le projet";
+    gpsActions.appendChild(saveProjectButton);
+  }
+
+  if (saveClientButton.dataset.bound !== "1") {
+    saveClientButton.addEventListener("click", async () => {
+      const persistence = ensureCrmPersistenceState();
+      const previousClientId = persistence.clientId;
+      saveClientButton.disabled = true;
+      saveClientButton.textContent = "Enregistrement...";
+      try {
+        await saveClientDossierToBackend();
+        saveClientButton.textContent = previousClientId ? "Enregistrer les modifications" : "Enregistrer les modifications";
+      } catch (error) {
+        setClientFormStatus(`Erreur enregistrement client: ${error instanceof Error ? error.message : "inconnue"}`, "error");
+      } finally {
+        saveClientButton.disabled = false;
+      }
+    });
+    saveClientButton.dataset.bound = "1";
+  }
+
+  if (saveProjectButton.dataset.bound !== "1") {
+    saveProjectButton.addEventListener("click", async () => {
+      saveProjectButton.disabled = true;
+      saveProjectButton.textContent = "Enregistrement...";
+      try {
+        await saveProjectToBackend();
+        saveProjectButton.textContent = "Enregistrer le projet";
+      } catch (error) {
+        setClientFormStatus(`Erreur enregistrement projet: ${error instanceof Error ? error.message : "inconnue"}`, "error");
+      } finally {
+        saveProjectButton.disabled = false;
+      }
+    });
+    saveProjectButton.dataset.bound = "1";
+  }
 }
 
 async function handleApplicationStepButtonClick(event) {
@@ -17530,13 +18074,23 @@ function bindQuoteSynchronizationListeners() {
     return;
   }
 
+  const refreshQuoteDependentViews = () => {
+    savedQuotesWorkspace?.refresh?.();
+    dpMairieWorkspace?.refresh?.();
+    crmWorkspace?.refresh?.();
+    restoreClientFormFieldsFromState?.();
+    restoreClientAnnualConsumption?.();
+  };
+
   [
     "quote:created",
     "quote:updated",
-    "quote:validated"
+    "quote:validated",
+    "quotes:data-changed"
   ].forEach((eventName) => {
     window.addEventListener(eventName, () => {
       syncInstallationCostFromQuote();
+      refreshQuoteDependentViews();
     });
   });
 
@@ -17669,6 +18223,7 @@ function renderQuotePage() {
   if (!root) return;
   const quote = ensureQuoteState();
   const client = ensureClientState();
+  const persistence = ensureCrmPersistenceState();
   calculateQuoteTotals(quote);
   const clientName = [client.firstName,client.lastName].filter(Boolean).join(' ') || 'Client non renseigné';
   const clientAddress = buildClientDisplayAddress(client)
@@ -17678,6 +18233,9 @@ function renderQuotePage() {
   const deposit50 = quote.totals.totalTtc * 0.50;
   const deposit20 = quote.totals.totalTtc * 0.20;
   const officialLogoUrl = getOfficialLogoUrl();
+  const quoteStateLabel = persistence.quoteStatus === "validated"
+    ? "Validé"
+    : (persistence.quoteId ? (persistence.quoteDirty ? "Modifié depuis la dernière sauvegarde" : "Brouillon enregistré") : "Non enregistré");
   root.innerHTML = `
     <section class="quote-builder quote-document">
       <header class="quote-document-header">
@@ -17714,7 +18272,18 @@ function renderQuotePage() {
           <li>Assistance : 04 84 80 01 28 du lundi au samedi de 7h a 20h</li>
         </ul>
       </section>
-      <div class="study-actions"><button id="quote-save" class="secondary-action" type="button">Enregistrer</button><button id="quote-validate" class="primary-action" type="button">Valider le devis et envoyer le TTC vers la page financière</button></div>
+      <section class="quote-save-status" aria-live="polite">
+        <strong>État du devis :</strong> <span id="quote-save-state-label">${quoteStateLabel}</span>
+        <small id="quote-save-state-meta">${persistence.quoteSavedAt ? `Dernière sauvegarde: ${formatDateTimeFr(persistence.quoteSavedAt)}` : "Aucune sauvegarde backend"}</small>
+      </section>
+      <div class="study-actions">
+        <button id="quote-save" class="secondary-action" type="button">Enregistrer le devis</button>
+        <button id="quote-validate" class="primary-action" type="button">Enregistrer et valider le devis</button>
+        <button id="quote-duplicate" class="secondary-action" type="button">Dupliquer</button>
+        <button id="quote-history" class="secondary-action" type="button">Historique</button>
+        <button id="quote-print" class="secondary-action" type="button">Télécharger PDF</button>
+      </div>
+      <p id="quote-save-error" class="client-address-status" aria-live="polite"></p>
     </section>`;
 
   const refresh = () => { calculateQuoteTotals(quote); renderQuotePage(); };
@@ -17723,13 +18292,14 @@ function renderQuotePage() {
     row.querySelectorAll('[data-field]').forEach(input=>input.addEventListener('change',()=>{
       const field=input.dataset.field;
       quote.items[i][field] = field==='description' ? input.value : Number(input.value);
+      markQuoteDirty();
       calculateQuoteTotals(quote); renderQuotePage();
     }));
   });
-  root.querySelector('#quote-reference')?.addEventListener('change',e=>quote.reference=e.target.value);
-  root.querySelector('#quote-date')?.addEventListener('change',e=>{quote.date=e.target.value; renderQuotePage();});
-  root.querySelector('#quote-default-vat')?.addEventListener('change',e=>{quote.defaultVatRate=Number(e.target.value)||5.5; persistProjectState();});
-  root.querySelector('#quote-apply-vat')?.addEventListener('click',()=>{ const rate=Number(root.querySelector('#quote-default-vat')?.value)||5.5; quote.defaultVatRate=rate; quote.items.forEach(item=>item.vatRate=rate); calculateQuoteTotals(quote); persistProjectState(); renderQuotePage(); });
+  root.querySelector('#quote-reference')?.addEventListener('change',e=>{ quote.reference=e.target.value; markQuoteDirty(); persistProjectState(); });
+  root.querySelector('#quote-date')?.addEventListener('change',e=>{quote.date=e.target.value; markQuoteDirty(); renderQuotePage();});
+  root.querySelector('#quote-default-vat')?.addEventListener('change',e=>{quote.defaultVatRate=Number(e.target.value)||5.5; markQuoteDirty(); persistProjectState();});
+  root.querySelector('#quote-apply-vat')?.addEventListener('click',()=>{ const rate=Number(root.querySelector('#quote-default-vat')?.value)||5.5; quote.defaultVatRate=rate; quote.items.forEach(item=>item.vatRate=rate); markQuoteDirty(); calculateQuoteTotals(quote); persistProjectState(); renderQuotePage(); });
   root.querySelector('#quote-add-line')?.addEventListener('click',()=>{
     const nextCode = quote.items.reduce((maxCode, item) => {
       const code = Number(item?.code);
@@ -17746,12 +18316,192 @@ function renderQuotePage() {
       notice: false,
       autoQuantity: false
     });
+    markQuoteDirty();
     calculateQuoteTotals(quote);
     persistProjectState();
     renderQuotePage();
   });
-  root.querySelector('#quote-save')?.addEventListener('click',()=>{ quote.status='draft'; calculateQuoteTotals(quote); persistProjectState(); window.dispatchEvent(new CustomEvent('quote:updated')); });
-  root.querySelector('#quote-validate')?.addEventListener('click',()=>{ quote.status='validated'; calculateQuoteTotals(quote); window.__VALIDATED_QUOTE__=quote; syncInstallationCostFromQuote(); persistProjectState(); window.dispatchEvent(new CustomEvent('quote:validated')); showApplicationPage('financial-data-page'); });
+
+  const setQuoteError = (message = "") => {
+    const errorNode = root.querySelector("#quote-save-error");
+    if (errorNode) {
+      errorNode.textContent = message;
+      errorNode.dataset.statusType = message ? "error" : "info";
+    }
+  };
+
+  const runQuoteAction = async (buttonId, action) => {
+    const target = root.querySelector(buttonId);
+    if (!target) {
+      return;
+    }
+    const buttons = root.querySelectorAll("#quote-save, #quote-validate, #quote-duplicate, #quote-history, #quote-print");
+    buttons.forEach((button) => { button.disabled = true; });
+    setQuoteError("");
+    try {
+      await action();
+    } catch (error) {
+      setQuoteError(error instanceof Error ? error.message : "Erreur de sauvegarde du devis.");
+    } finally {
+      buttons.forEach((button) => { button.disabled = false; });
+    }
+  };
+
+  root.querySelector('#quote-save')?.addEventListener('click',()=>runQuoteAction('#quote-save', async () => {
+    quote.status='draft';
+    calculateQuoteTotals(quote);
+    await saveQuoteToBackend({ validate: false });
+    persistProjectState();
+    window.dispatchEvent(new CustomEvent('quotes:data-changed', {
+      detail: { source: 'quote-page', action: 'saved' }
+    }));
+    window.dispatchEvent(new CustomEvent('quote:updated'));
+    renderQuotePage();
+  }));
+
+  root.querySelector('#quote-validate')?.addEventListener('click',()=>runQuoteAction('#quote-validate', async () => {
+    quote.status='validated';
+    calculateQuoteTotals(quote);
+    const result = await saveQuoteToBackend({ validate: true });
+    window.__VALIDATED_QUOTE__=quote;
+    syncInstallationCostFromQuote();
+    persistProjectState();
+    window.dispatchEvent(new CustomEvent('quotes:data-changed', {
+      detail: { source: 'quote-page', action: 'validated' }
+    }));
+    window.dispatchEvent(new CustomEvent('quote:validated'));
+    setQuoteError(`Devis ${result.quote.quoteNumber} V${result.quote.quoteVersion} validé.`);
+    renderQuotePage();
+    showApplicationPage('financial-data-page');
+  }));
+
+  root.querySelector('#quote-duplicate')?.addEventListener('click',()=>runQuoteAction('#quote-duplicate', async () => {
+    const next = JSON.parse(JSON.stringify(quote));
+    next.reference = `${quote.reference || "DEV"}-COPIE`;
+    next.status = "draft";
+    next.id = null;
+    next.version = Number(ensureCrmPersistenceState().quoteVersion || 0) + 1;
+    applicationState.quote = next;
+    markQuoteDirty();
+    persistProjectState();
+    renderQuotePage();
+  }));
+
+  root.querySelector('#quote-history')?.addEventListener('click',()=>runQuoteAction('#quote-history', async () => {
+    const persistence = ensureCrmPersistenceState();
+    if (!persistence.projectId) {
+      throw new Error("Projet non enregistré.");
+    }
+    const statePayload = await apiRequestJson(`/api/internal/projects/${encodeURIComponent(persistence.projectId)}/state`);
+    const history = Array.isArray(statePayload?.state?.quotation?.savedQuotes) ? statePayload.state.quotation.savedQuotes : [];
+    const lines = history
+      .sort((a, b) => Number(b.quoteVersion || 0) - Number(a.quoteVersion || 0))
+      .map((row) => `${row.quoteNumber || "DEV"} - V${row.quoteVersion || 1} - ${row.status || "draft"} - ${formatEuro(row?.totals?.totalTtc || 0)} - ${formatDateTimeFr(row.updatedAt)}`);
+    window.alert(lines.length ? lines.join("\n") : "Aucun historique devis enregistré.");
+  }));
+
+  root.querySelector('#quote-print')?.addEventListener('click',()=>runQuoteAction('#quote-print', async () => {
+    renderQuotePage();
+    window.print();
+  }));
+}
+
+function buildQuoteFromSavedRecord(savedQuote) {
+  const items = Array.isArray(savedQuote?.rawQuote?.items)
+    ? savedQuote.rawQuote.items
+    : (Array.isArray(savedQuote?.items) ? savedQuote.items : []);
+
+  return {
+    id: savedQuote.quoteId,
+    reference: savedQuote.quoteNumber,
+    status: String(savedQuote.statusRaw || "draft").toLowerCase(),
+    date: savedQuote.rawQuote?.date || new Date().toISOString().slice(0, 10),
+    validityDays: Number(savedQuote.rawQuote?.validityDays || 30),
+    items: items.map((item, index) => ({
+      code: Number(item.code || index + 1),
+      designation: String(item.designation || "Ligne devis"),
+      description: String(item.description || ""),
+      quantity: Number(item.quantity || 0),
+      unit: String(item.unit || "u"),
+      unitPriceHt: Number(item.unitPriceHt || 0),
+      vatRate: Number(item.vatRate || 0),
+      notice: item.notice === true,
+      autoQuantity: item.autoQuantity === true
+    })),
+    totals: {
+      totalHt: Number(savedQuote.totalHt || 0),
+      totalVat: Number(savedQuote.totalVat || 0),
+      totalTtc: Number(savedQuote.totalTtc || 0)
+    },
+    panelCount: Number(savedQuote.panelCount || 0),
+    powerKwc: Number(savedQuote.powerKwc || 0),
+    version: Number(savedQuote.quoteVersion || 1),
+    validatedAt: savedQuote.rawQuote?.validatedAt || null,
+    createdAt: savedQuote.rawQuote?.createdAt || null,
+    updatedAt: savedQuote.rawQuote?.updatedAt || null,
+    defaultVatRate: Number(savedQuote.rawQuote?.defaultVatRate || 5.5)
+  };
+}
+
+function applySavedQuoteToState(savedQuote, { duplicate = false } = {}) {
+  const persistence = ensureCrmPersistenceState();
+  const quote = buildQuoteFromSavedRecord(savedQuote);
+
+  persistence.clientId = savedQuote.clientId || persistence.clientId;
+  persistence.projectId = savedQuote.projectId || persistence.projectId;
+  persistence.quoteId = duplicate ? null : savedQuote.quoteId;
+  persistence.quoteNumber = duplicate ? `${savedQuote.quoteNumber}-COPIE` : savedQuote.quoteNumber;
+  persistence.quoteVersion = duplicate ? Number(savedQuote.quoteVersion || 1) + 1 : Number(savedQuote.quoteVersion || 1);
+  persistence.quoteStatus = duplicate ? "draft" : String(savedQuote.statusRaw || "draft").toLowerCase();
+  persistence.quoteDirty = duplicate;
+
+  if (duplicate) {
+    quote.id = null;
+    quote.reference = `${savedQuote.quoteNumber}-COPIE`;
+    quote.version = Number(savedQuote.quoteVersion || 1) + 1;
+    quote.status = "draft";
+    quote.validatedAt = null;
+  }
+
+  applicationState.quote = quote;
+  if (!applicationState.project || typeof applicationState.project !== "object") {
+    applicationState.project = {};
+  }
+  applicationState.project.id = persistence.projectId || applicationState.project.id || getCurrentProjectId();
+  calculateQuoteTotals(applicationState.quote);
+  persistProjectState();
+}
+
+async function openSavedQuoteInEditor(savedQuote, { duplicate = false } = {}) {
+  applySavedQuoteToState(savedQuote, { duplicate });
+  renderQuotePage();
+  showApplicationPage("quote-page");
+}
+
+async function useSavedQuoteForDp(savedQuote) {
+  if (!savedQuote?.quoteId) {
+    throw new Error("Devis non enregistre: quoteId manquant.");
+  }
+  if (!savedQuote?.clientId || !savedQuote?.projectId) {
+    throw new Error("Liaison client/projet manquante pour ce devis.");
+  }
+  if (!Number(savedQuote?.quoteVersion)) {
+    throw new Error("Version devis absente.");
+  }
+
+  mountDpMairieWorkspaceV1();
+  showApplicationPage("dp-mairie-page");
+
+  const result = await dpMairieWorkspace?.preselectQuoteSelection?.({
+    clientId: savedQuote.clientId,
+    projectId: savedQuote.projectId,
+    quoteId: savedQuote.quoteId,
+    quoteVersion: savedQuote.quoteVersion
+  });
+
+  if (!result?.ok) {
+    throw new Error(result?.message || "Impossible de preselectionner le devis dans DP Mairie.");
+  }
 }
 
 function buildStudyMonthlyChart(monthlyValues = []) {
@@ -17909,17 +18659,22 @@ function updateMainWorkspaceNavigationState() {
   const currentPage = normalizeSavedPageId(applicationState.currentPage || "client-page");
   const studyActive = STUDY_QUOTE_NAV_PAGE_IDS.includes(currentPage);
   const crmActive = currentPage === "crm-page";
+  const dpMairieActive = currentPage === "dp-mairie-page";
 
   if (studyActive) {
     applicationState.currentMainWorkspace = "studyQuote";
   } else if (crmActive) {
     applicationState.currentMainWorkspace = "crm";
+  } else if (dpMairieActive) {
+    applicationState.currentMainWorkspace = "dpMairie";
   }
 
   studyQuoteMainButton?.classList.toggle("is-active", studyActive);
   crmMainButton?.classList.toggle("is-active", crmActive);
+  dpMairieMainButton?.classList.toggle("is-active", dpMairieActive);
   studyQuoteMainButton?.setAttribute("aria-selected", studyActive ? "true" : "false");
   crmMainButton?.setAttribute("aria-selected", crmActive ? "true" : "false");
+  dpMairieMainButton?.setAttribute("aria-selected", dpMairieActive ? "true" : "false");
 
   const showStudyProxy = studyActive && applicationState.currentMainWorkspace === "studyQuote";
   if (studyQuoteStepProxy) {
@@ -18019,6 +18774,38 @@ function mountStudyQuoteWorkspaceV1() {
   studyQuoteWorkspace.mount();
 }
 
+function mountSavedQuotesWorkspaceV1() {
+  const root = document.getElementById("saved-quotes-page");
+  if (!root) {
+    return;
+  }
+
+  if (!savedQuotesWorkspace) {
+    savedQuotesWorkspace = createSavedQuotesWorkspace({
+      pageRoot: root,
+      apiRequestJson,
+      onOpenQuote: async (row) => {
+        await openSavedQuoteInEditor(row, { duplicate: false });
+      },
+      onEditQuote: async (row) => {
+        await openSavedQuoteInEditor(row, { duplicate: false });
+      },
+      onDuplicateQuote: async (row) => {
+        await openSavedQuoteInEditor(row, { duplicate: true });
+      },
+      onUseQuoteForDp: async (row) => {
+        await useSavedQuoteForDp(row);
+      },
+      onDownloadQuote: async (row) => {
+        await openSavedQuoteInEditor(row, { duplicate: false });
+        window.print();
+      }
+    });
+  }
+
+  savedQuotesWorkspace.mount();
+}
+
 function mountCrmWorkspaceV1() {
   const root = document.getElementById("crm-page");
   if (!root) {
@@ -18045,6 +18832,38 @@ function mountCrmWorkspaceV1() {
   crmWorkspace.mount();
 }
 
+function mountDpMairieWorkspaceV1() {
+  const root = document.getElementById("dp-mairie-page");
+  if (!root) {
+    return;
+  }
+
+  if (!dpMairieWorkspace) {
+    dpMairieWorkspace = createDpMairieWorkspace({
+      pageRoot: root,
+      getState: () => applicationState,
+      openStudyQuote: () => {
+        showApplicationPage("study-quote-page");
+        mountStudyQuoteWorkspaceV1();
+        studyQuoteWorkspace?.refresh?.();
+        updateMainWorkspaceNavigationState();
+      },
+      openLayout: () => {
+        showApplicationPage("layout-page-v11");
+        openLayoutPageV11?.();
+      },
+      openClient: () => {
+        showApplicationPage("client-page");
+      },
+      onOpenPage: (pageId) => {
+        showApplicationPage(pageId);
+      }
+    });
+  }
+
+  dpMairieWorkspace.mount();
+}
+
 function installMainWorkspaceNavigationV1() {
   if (workspaceMainNavigationBound) {
     return;
@@ -18067,6 +18886,14 @@ function installMainWorkspaceNavigationV1() {
     mountCrmWorkspaceV1();
     showApplicationPage("crm-page");
     crmWorkspace?.refresh?.();
+    updateMainWorkspaceNavigationState();
+  });
+
+  dpMairieMainButton?.addEventListener("click", () => {
+    applicationState.currentMainWorkspace = "dpMairie";
+    mountDpMairieWorkspaceV1();
+    showApplicationPage("dp-mairie-page");
+    dpMairieWorkspace?.refresh?.();
     updateMainWorkspaceNavigationState();
   });
 
@@ -18124,20 +18951,33 @@ function initializeApplicationNavigation() {
     console.warn("[LISTENERS INIT WARNING]", error);
   }
 
-  const initialPage = applicationState.currentPage && document.getElementById(normalizeSavedPageId(applicationState.currentPage))
-    ? normalizeSavedPageId(applicationState.currentPage)
-    : getPageIdFromCurrentStep();
+  try {
+    ensureClientPersistenceButtons();
+  } catch (error) {
+    console.warn("[CLIENT PERSISTENCE BUTTONS WARNING]", error);
+  }
+
+  const pathname = window.location?.pathname || "";
+  const initialPageFromPath = pathname.startsWith("/dp-mairie")
+    ? "dp-mairie-page"
+    : (pathname.startsWith("/devis/enregistres") ? "saved-quotes-page" : null);
+  const initialPage = initialPageFromPath
+    || (applicationState.currentPage && document.getElementById(normalizeSavedPageId(applicationState.currentPage))
+      ? normalizeSavedPageId(applicationState.currentPage)
+      : getPageIdFromCurrentStep());
 
   console.log("[NAVIGATION INIT]", {
     clientButton: Boolean(document.getElementById("client-next-button")),
     clientPage: Boolean(document.getElementById("client-page")),
     layoutPage: Boolean(document.getElementById("layout-page-v11")),
+    dpMairiePage: Boolean(document.getElementById("dp-mairie-page")),
     currentPage: applicationState.currentPage
   });
 
   showApplicationPage(initialPage || "client-page");
   mountStudyQuoteWorkspaceV1();
   mountCrmWorkspaceV1();
+  mountDpMairieWorkspaceV1();
   updateMainWorkspaceNavigationState();
   updateContinueToLayoutButton();
   updateProjectSummary();
