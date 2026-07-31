@@ -2,7 +2,11 @@
 
 import json
 import logging
+import subprocess
+import sys
 from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from fastapi.responses import HTMLResponse
@@ -69,6 +73,7 @@ from backend.extensions.single_line_diagram_v2.validation_center_v1 import (
     get_validation_history_v1,
     list_validation_rows_v1,
 )
+from backend.extensions.dp_mairie_v1 import generate_dp_mairie_v1
 from backend.extensions.single_line_diagram_v2.schemas_v2 import (
     SingleLineTwinBuildResponseV1,
     SingleLineTwinDeliverablesIntegrationResponseV1,
@@ -235,6 +240,402 @@ from backend.services import (
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
+
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent
+_HUMAN_INPUTS_PATH = _PROJECT_ROOT / "debug" / "digital_twin_real_validation_v1" / "human_validation_inputs_v1.json"
+_CLOSURE_REPORT_PATH = _PROJECT_ROOT / "debug" / "digital_twin_real_validation_v1" / "validation_closure_report_v1.json"
+_HUMAN_REPORT_JSON_PATH = _PROJECT_ROOT / "debug" / "digital_twin_real_validation_v1" / "human_validation_report_v1.json"
+_HUMAN_REPORT_MD_PATH = _PROJECT_ROOT / "debug" / "digital_twin_real_validation_v1" / "human_validation_report_v1.md"
+
+_ALLOWED_HUMAN_STATUSES = {
+    "Valide conforme",
+    "Validé conforme",
+    "Correction technique approuvee",
+    "Correction technique approuvée",
+    "En attente fiche technique",
+    "En attente fournisseur",
+    "En attente visite chantier",
+    "Bloquant maintenu",
+}
+
+_ALLOWED_RETAINED_SOURCES = {
+    "ElectricalGraph",
+    "devis",
+    "Wattuneed",
+    "CRM",
+    "PDF",
+    "dossier_poseur",
+    "Consuel",
+}
+
+_ACCEPTED_STATUSES = {
+    "Valide conforme",
+    "Validé conforme",
+    "Correction technique approuvee",
+    "Correction technique approuvée",
+}
+
+_WAITING_STATUSES = {
+    "En attente fiche technique",
+    "En attente fournisseur",
+    "En attente visite chantier",
+}
+
+_CRITICAL_FIELD_HINTS = (
+    "strings",
+    "mppt",
+    "tension_dc",
+    "courant_dc",
+    "protection",
+    "section",
+    "cable",
+    "batterie",
+    "backup",
+    "terre",
+)
+
+
+def _load_json_file(path: Path) -> dict[str, Any]:
+    if not path.exists():
+        raise HTTPException(status_code=404, detail=f"Fichier introuvable: {path}")
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as error:
+        raise HTTPException(status_code=500, detail=f"JSON invalide dans {path.name}: {error}") from None
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=500, detail=f"Format JSON inattendu pour {path.name}")
+    return payload
+
+
+def _save_json_file(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, ensure_ascii=True, indent=2), encoding="utf-8")
+
+
+def _status_display(status_value: str) -> str:
+    lowered = str(status_value or "").strip().lower()
+    if lowered == "valide conforme":
+        return "Validé conforme"
+    if lowered == "correction technique approuvee":
+        return "Correction technique approuvée"
+    return str(status_value or "").strip()
+
+
+def _is_critical_case(field: str, component: str) -> bool:
+    merged = f"{field} {component}".lower().replace("é", "e").replace("è", "e").replace("à", "a")
+    return any(hint in merged for hint in _CRITICAL_FIELD_HINTS)
+
+
+def _compute_progress(rows: list[dict[str, Any]]) -> dict[str, int]:
+    accepted = 0
+    waiting = 0
+    maintained = 0
+    for row in rows:
+        status_value = _status_display(str(row.get("finalStatus") or ""))
+        if status_value in {"Validé conforme", "Correction technique approuvée"}:
+            accepted += 1
+        elif status_value in _WAITING_STATUSES:
+            waiting += 1
+        elif status_value == "Bloquant maintenu":
+            maintained += 1
+    return {
+        "accepted": accepted,
+        "waiting": waiting,
+        "maintained": maintained,
+        "total": len(rows),
+    }
+
+
+def _validate_case_form(row: dict[str, Any], *, strict: bool) -> list[str]:
+    errors: list[str] = []
+    source = str(row.get("retainedSource") or "").strip()
+    status_value = str(row.get("finalStatus") or "").strip()
+    justification = str(row.get("justification") or "").strip()
+    reference_document = str(row.get("referenceDocument") or "").strip()
+    validator_name = str(row.get("validatorName") or "").strip()
+    validation_date = str(row.get("validationDate") or "").strip()
+    validated_value = row.get("validatedValue")
+    field = str(row.get("field") or "")
+    component = str(row.get("component") or "")
+
+    if strict and not source:
+        errors.append("source retenue obligatoire")
+    if source and source not in _ALLOWED_RETAINED_SOURCES:
+        errors.append("source retenue invalide")
+
+    if strict and not status_value:
+        errors.append("statut final obligatoire")
+    if status_value and status_value not in _ALLOWED_HUMAN_STATUSES:
+        errors.append("statut final invalide")
+
+    if strict and not justification:
+        errors.append("justification obligatoire")
+    if strict and not reference_document:
+        errors.append("document de reference obligatoire")
+    if strict and not validator_name:
+        errors.append("nom du validateur obligatoire")
+    if strict and not validation_date:
+        errors.append("date de validation obligatoire")
+
+    if _status_display(status_value) in {"Validé conforme", "Correction technique approuvée"}:
+        if validated_value in (None, ""):
+            errors.append("valeur validee obligatoire pour un statut approuve")
+
+    if strict and _is_critical_case(field, component) and not reference_document:
+        errors.append("document de reference obligatoire pour un champ critique")
+
+    return errors
+
+
+def _closure_index_by_row_id() -> dict[str, dict[str, Any]]:
+    closure = _load_json_file(_CLOSURE_REPORT_PATH)
+    rows = [
+        row
+        for row in list(closure.get("treatedRows") or [])
+        if str(row.get("priority") or "") == "A"
+        and str(row.get("niveau") or "").lower() == "bloquant"
+        and str(row.get("gapType") or "") == "technique"
+    ]
+    return {str(row.get("rowId") or ""): row for row in rows}
+
+
+def _default_rule_for_field(field: str) -> str:
+    rules = {
+        "nombre_panneaux": "Verifier la coherence du comptage panneaux entre ElectricalGraph, devis et livrables.",
+        "puissance_totale_kwc": "Verifier la coherence de puissance DC/AC avec le dimensionnement valide.",
+        "affectation_mppt": "Verifier la conformite de l affectation MPPT avec le schema de cablage onduleur.",
+    }
+    return rules.get(field, "Validation technique manuelle obligatoire.")
+
+
+def _default_required_doc_for_field(field: str) -> str:
+    docs = {
+        "nombre_panneaux": "Plan de calepinage + extrait devis signe (ligne panneaux) + preuve de comptage.",
+        "puissance_totale_kwc": "Note de calcul puissance + fiche technique modules + extrait devis signe.",
+        "affectation_mppt": "Schema unifilaire valide + fiche technique onduleur (table MPPT).",
+    }
+    return docs.get(field, "Document technique justificatif obligatoire.")
+
+
+def _enrich_row(row: dict[str, Any], source_row: dict[str, Any] | None) -> dict[str, Any]:
+    source_row = source_row or {}
+    sources = source_row.get("sources") if isinstance(source_row.get("sources"), dict) else {}
+    source_snapshot = row.get("sourceSnapshot") if isinstance(row.get("sourceSnapshot"), dict) else {}
+
+    enriched = dict(row)
+    enriched["projectId"] = row.get("projectId")
+    enriched["dossierReference"] = row.get("dossierReference") or source_row.get("dossier")
+    enriched["client"] = row.get("client") or source_row.get("client") or "Client non renseigne"
+    enriched["component"] = row.get("component") or source_row.get("categorie") or ""
+    enriched["field"] = row.get("field") or source_row.get("champ") or ""
+    enriched["retainedSource"] = str(row.get("retainedSource") or "")
+    enriched["validatedValue"] = row.get("validatedValue")
+    enriched["justification"] = str(row.get("justification") or "")
+    enriched["referenceDocument"] = str(row.get("referenceDocument") or "")
+    enriched["validatorName"] = str(row.get("validatorName") or "")
+    enriched["validationDate"] = str(row.get("validationDate") or "")
+    enriched["finalStatus"] = str(row.get("finalStatus") or "")
+    enriched["propagationConfirmed"] = bool(row.get("propagationConfirmed") is True)
+    enriched["ruleConcerned"] = str(row.get("ruleConcerned") or _default_rule_for_field(str(enriched.get("field") or "")))
+    enriched["expectedDocument"] = str(
+        row.get("expectedDocument") or _default_required_doc_for_field(str(enriched.get("field") or ""))
+    )
+    enriched["sourceSnapshot"] = {
+        "graphValue": source_snapshot.get("graphValue", sources.get("electricalGraph")),
+        "quoteValue": source_snapshot.get("quoteValue", sources.get("devis")),
+        "wattuneedValue": source_snapshot.get("wattuneedValue", sources.get("wattuneed")),
+    }
+    return enriched
+
+
+def _load_human_rows() -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    payload = _load_json_file(_HUMAN_INPUTS_PATH)
+    rows = list(payload.get("rows") or [])
+    source_index = _closure_index_by_row_id()
+    enriched_rows = [_enrich_row(row, source_index.get(str(row.get("rowId") or ""))) for row in rows]
+    payload["rows"] = enriched_rows
+    return payload, enriched_rows
+
+
+def _persist_rows(base_payload: dict[str, Any], rows: list[dict[str, Any]]) -> None:
+    base_payload["rows"] = rows
+    base_payload["generatedAt"] = datetime.now(timezone.utc).isoformat()
+    _save_json_file(_HUMAN_INPUTS_PATH, base_payload)
+
+
+@router.get("/tools/human-validation/v1/payload", tags=["human-validation-v1"])
+def human_validation_payload_v1() -> dict[str, Any]:
+    payload, rows = _load_human_rows()
+    dossier_order = sorted({str(row.get("dossierReference") or "-") for row in rows})
+    return {
+        "title": "Validation humaine des bloquants techniques",
+        "rows": rows,
+        "dossierOrder": dossier_order,
+        "allowedStatuses": [
+            "Validé conforme",
+            "Correction technique approuvée",
+            "En attente fiche technique",
+            "En attente fournisseur",
+            "En attente visite chantier",
+            "Bloquant maintenu",
+        ],
+        "allowedSources": sorted(_ALLOWED_RETAINED_SOURCES),
+        "progress": _compute_progress(rows),
+        "updatedAt": str(payload.get("generatedAt") or ""),
+    }
+
+
+@router.post("/tools/human-validation/v1/cases/{row_id}/draft", tags=["human-validation-v1"])
+def human_validation_save_draft_v1(row_id: str, request: dict[str, Any]) -> dict[str, Any]:
+    payload, rows = _load_human_rows()
+    updated = False
+    editable_fields = {
+        "retainedSource",
+        "validatedValue",
+        "justification",
+        "referenceDocument",
+        "validatorName",
+        "validationDate",
+        "finalStatus",
+        "propagationConfirmed",
+    }
+    for row in rows:
+        if str(row.get("rowId") or "") != row_id:
+            continue
+        for key in editable_fields:
+            if key in request:
+                row[key] = request.get(key)
+        updated = True
+        break
+
+    if not updated:
+        raise HTTPException(status_code=404, detail=f"Cas introuvable: {row_id}")
+
+    _persist_rows(payload, rows)
+    return {
+        "ok": True,
+        "message": "Brouillon enregistre.",
+        "progress": _compute_progress(rows),
+    }
+
+
+@router.post("/tools/human-validation/v1/cases/{row_id}/validate", tags=["human-validation-v1"])
+def human_validation_validate_case_v1(row_id: str, request: dict[str, Any]) -> dict[str, Any]:
+    payload, rows = _load_human_rows()
+    target: dict[str, Any] | None = None
+    editable_fields = {
+        "retainedSource",
+        "validatedValue",
+        "justification",
+        "referenceDocument",
+        "validatorName",
+        "validationDate",
+        "finalStatus",
+        "propagationConfirmed",
+    }
+    for row in rows:
+        if str(row.get("rowId") or "") != row_id:
+            continue
+        for key in editable_fields:
+            if key in request:
+                row[key] = request.get(key)
+        target = row
+        break
+
+    if target is None:
+        raise HTTPException(status_code=404, detail=f"Cas introuvable: {row_id}")
+
+    errors = _validate_case_form(target, strict=True)
+    if errors:
+        raise HTTPException(status_code=400, detail={"rowId": row_id, "errors": errors})
+
+    _persist_rows(payload, rows)
+    return {
+        "ok": True,
+        "message": "Cas valide.",
+        "progress": _compute_progress(rows),
+    }
+
+
+@router.post("/tools/human-validation/v1/finalize", tags=["human-validation-v1"])
+def human_validation_finalize_v1() -> dict[str, Any]:
+    payload, rows = _load_human_rows()
+    if len(rows) != 12:
+        raise HTTPException(status_code=400, detail=f"Le fichier doit contenir exactement 12 cas. Trouves: {len(rows)}")
+
+    issues: list[dict[str, Any]] = []
+    for row in rows:
+        row_id = str(row.get("rowId") or "")
+        errors = _validate_case_form(row, strict=True)
+        if errors:
+            issues.append({"rowId": row_id, "errors": errors})
+
+    if issues:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "message": "Les 12 cas doivent etre renseignes et valides avant l execution finale.",
+                "issues": issues,
+            },
+        )
+
+    _persist_rows(payload, rows)
+
+    result = subprocess.run(
+        [sys.executable, str(_PROJECT_ROOT / "scripts" / "human_validate_blockers_v1.py")],
+        cwd=str(_PROJECT_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "message": "Execution du script de validation humaine echouee.",
+                "stdout": result.stdout,
+                "stderr": result.stderr,
+            },
+        )
+
+    report = _load_json_file(_HUMAN_REPORT_JSON_PATH)
+    history = list(report.get("history") or [])
+    accepted = 0
+    refused = 0
+    documents_missing = 0
+    propagations_executed = 0
+
+    for item in history:
+        status_value = _status_display(str(item.get("statutFinal") or ""))
+        if status_value in {"Validé conforme", "Correction technique approuvée"}:
+            accepted += 1
+        if status_value == "Bloquant maintenu":
+            refused += 1
+        if not str(item.get("documentReference") or "").strip() or str(item.get("documentReference") or "") == "-":
+            documents_missing += 1
+        propagation = item.get("propagation") if isinstance(item.get("propagation"), dict) else {}
+        if bool(propagation.get("enabled") is True):
+            propagations_executed += 1
+
+    return {
+        "ok": True,
+        "summary": {
+            "validationsAcceptees": accepted,
+            "validationsRefusees": refused,
+            "documentsManquants": documents_missing,
+            "propagationsExecutees": propagations_executed,
+            "remainingTechnicalBlockers": int(report.get("remainingTechnicalBlockers") or 0),
+        },
+        "reportFiles": {
+            "json": str(_HUMAN_REPORT_JSON_PATH),
+            "md": str(_HUMAN_REPORT_MD_PATH),
+        },
+        "script": {
+            "stdout": result.stdout,
+            "stderr": result.stderr,
+            "returnCode": result.returncode,
+        },
+    }
 
 
 def _human_excel_error(detail: str) -> str:
@@ -1235,6 +1636,23 @@ def single_line_v2_single_source_validation_route(
     _require_permission("crm.clients.read", x_sctd_permissions)
     payload = validate_digital_twin_single_source_v1(db, project_id=project_id, actor=actor, rebuild=bool(rebuild))
     return SingleLineTwinSingleSourceValidationResponseV1(**payload)
+
+
+@router.post(
+    "/extensions/dp-mairie-v1/projects/{project_id}/generate",
+    tags=["erp-v2-extensions"],
+)
+def dp_mairie_v1_generate_route(
+    project_id: str,
+    actor: str = Query(default="system"),
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    try:
+        return generate_dp_mairie_v1(db, project_id=project_id, actor=actor)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
 
 
 @router.get("/health", tags=["system"])

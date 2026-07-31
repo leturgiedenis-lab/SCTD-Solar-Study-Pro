@@ -1,0 +1,32 @@
+{
+  "meta": {
+    "template": "CERFA_DP_OFFICIEL_EN_VIGUEUR",
+    "structureLocked": true,
+    "doNotAlterGraphics": true
+  },
+  "demandeur": {
+    "identite": "",
+    "adresse": "",
+    "telephone": "",
+    "email": ""
+  },
+  "chantier": {
+    "adresse": "",
+    "referencesCadastrales": "",
+    "surfaceM2": null,
+    "puissanceKwc": null,
+    "nombrePanneaux": null,
+    "typePose": "",
+    "descriptionTravaux": "",
+    "entrepriseRealisatrice": ""
+  },
+  "sources": {
+    "ficheClient": "ProjectState",
+    "devis": "ProjectState",
+    "calepinage": "ProjectState",
+    "digitalTwin": "ProjectState",
+    "crm": "ProjectState",
+    "photos": "ProjectState",
+    "gps": "ProjectState"
+  }
+}
