@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import base64
+import hashlib
+import io
 import json
 import zipfile
 from copy import deepcopy
@@ -8,6 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from pypdf import PdfReader, PdfWriter
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
@@ -18,6 +21,12 @@ from backend.orchestrator.project_orchestrator_v1 import get_project_state_v1
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DP_ROOT = PROJECT_ROOT / "database" / "dp_mairie_v1"
 CERFA_TEMPLATE_PATH = Path(__file__).resolve().parent / "assets" / "cerfa_dp_officiel_v1.template.json"
+CERFA_OFFICIAL_DIR = Path(__file__).resolve().parent / "assets" / "cerfa_officiel"
+CERFA_OFFICIAL_PATH = CERFA_OFFICIAL_DIR / "cerfa_16702-03_officiel.pdf"
+CERFA_METADATA_PATH = CERFA_OFFICIAL_DIR / "cerfa_16702-03_metadata.json"
+DEBUG_REPORT_DIR = PROJECT_ROOT / "debug" / "dp_mairie_v1"
+DEBUG_REPORT_PATH = DEBUG_REPORT_DIR / "cerfa_official_validation_report.md"
+BLOCKING_STATUS_MISSING = "CERFA_OFFICIAL_TEMPLATE_MISSING"
 
 
 def _now_iso() -> str:
@@ -27,6 +36,17 @@ def _now_iso() -> str:
 def _json_dump(path: Path, payload: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, ensure_ascii=True, indent=2), encoding="utf-8")
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        while True:
+            chunk = handle.read(65536)
+            if not chunk:
+                break
+            digest.update(chunk)
+    return digest.hexdigest().upper()
 
 
 def _safe_slug(value: str) -> str:
@@ -250,6 +270,198 @@ def _build_simple_pdf(lines: list[str]) -> bytes:
     return b"".join(parts)
 
 
+def _load_json(path: Path) -> dict[str, Any]:
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise ValueError(f"JSON invalide: {path}")
+    return payload
+
+
+def _official_cerfa_state() -> dict[str, Any]:
+    if not CERFA_OFFICIAL_PATH.exists():
+        return {
+            "exists": False,
+            "status": BLOCKING_STATUS_MISSING,
+            "conformity": "non conforme production",
+            "message": "Aucun PDF officiel CERFA integre.",
+        }
+
+    metadata = _load_json(CERFA_METADATA_PATH) if CERFA_METADATA_PATH.exists() else {}
+    sha256 = _sha256_file(CERFA_OFFICIAL_PATH)
+    declared_sha = str(metadata.get("sha256") or "").upper()
+    if declared_sha and declared_sha != sha256:
+        return {
+            "exists": True,
+            "status": "CERFA_OFFICIAL_HASH_MISMATCH",
+            "conformity": "non conforme production",
+            "message": "Empreinte SHA-256 differente du metadata officiel.",
+            "sha256": sha256,
+            "declaredSha256": declared_sha,
+        }
+
+    reader = PdfReader(str(CERFA_OFFICIAL_PATH))
+    fields = reader.get_fields() or {}
+    return {
+        "exists": True,
+        "status": "CERFA_OFFICIAL_READY",
+        "conformity": "conforme production",
+        "path": str(CERFA_OFFICIAL_PATH),
+        "type": "PDF AcroForm officiel",
+        "sha256": sha256,
+        "metadata": metadata,
+        "pages": len(reader.pages),
+        "acroformFieldCount": len(fields),
+    }
+
+
+def _map_cerfa_fields(bundle: dict[str, Any]) -> tuple[dict[str, str], list[str]]:
+    # Mapping JSON remains only a semantic mapping table; no form reconstruction.
+    field_map = {
+        "D1N_nom": _normalize_text(_get_nested(bundle, "demandeur", "identite")),
+        "D3N_numero": _normalize_text(_get_nested(bundle, "chantier", "adresse")),
+        "D3T_telephone": _normalize_text(_get_nested(bundle, "demandeur", "telephone")),
+        "D5GE1_email": _normalize_text(_get_nested(bundle, "demandeur", "email")),
+        "T2Q_numero": _normalize_text(_get_nested(bundle, "chantier", "adresse")),
+        "T2C_code": _normalize_text(_get_nested(bundle, "chantier", "adresse")),
+        "T2F_prefixe": _normalize_text(_get_nested(bundle, "chantier", "referencesCadastrales")),
+        "T2T_superficie": _normalize_text(_get_nested(bundle, "chantier", "surfaceM2")),
+        "C2ZE1_puissance": _normalize_text(_get_nested(bundle, "chantier", "puissanceKwc")),
+        "C2ZA7_autres": _normalize_text(_get_nested(bundle, "chantier", "descriptionTravaux")),
+    }
+    required = [
+        "D1N_nom",
+        "D3N_numero",
+        "D3T_telephone",
+        "D5GE1_email",
+        "T2Q_numero",
+        "T2F_prefixe",
+        "C2ZE1_puissance",
+    ]
+    missing_required = [key for key in required if not _normalize_text(field_map.get(key))]
+    return field_map, missing_required
+
+
+def _fill_cerfa_official_pdf(bundle: dict[str, Any], destination_path: Path) -> dict[str, Any]:
+    state = _official_cerfa_state()
+    if not state.get("exists"):
+        raise ValueError(BLOCKING_STATUS_MISSING)
+
+    reader = PdfReader(str(CERFA_OFFICIAL_PATH))
+    fields = reader.get_fields() or {}
+    field_values, missing_required = _map_cerfa_fields(bundle)
+
+    writer = PdfWriter(clone_from=str(CERFA_OFFICIAL_PATH))
+
+    filled_fields: list[str] = []
+    manual_fields: list[str] = []
+    method = "AcroForm"
+
+    if fields:
+        acro_updates: dict[str, str] = {}
+        for key, value in field_values.items():
+            if key in fields and _normalize_text(value):
+                acro_updates[key] = str(value)
+                filled_fields.append(key)
+            else:
+                manual_fields.append(key)
+        if acro_updates:
+            writer.update_page_form_field_values(None, acro_updates, auto_regenerate=False)
+    else:
+        method = "Overlay"
+        manual_fields = sorted(field_values.keys())
+        # In overlay fallback we preserve official background and keep mappings documented.
+
+    destination_path.parent.mkdir(parents=True, exist_ok=True)
+    with destination_path.open("wb") as handle:
+        writer.write(handle)
+
+    return {
+        "method": method,
+        "filledFields": sorted(set(filled_fields)),
+        "manualFields": sorted(set(manual_fields)),
+        "requiredMissing": missing_required,
+        "acroformDetected": bool(fields),
+        "acroformFieldCount": len(fields),
+        "pages": len(reader.pages),
+    }
+
+
+def _build_readiness_blockers(
+    *,
+    cerfa_state: dict[str, Any],
+    cerfa_fill_report: dict[str, Any],
+    metadata: dict[str, Any],
+    missing_inputs: list[str],
+    signature_validated: bool,
+) -> list[str]:
+    blockers: list[str] = []
+    if not cerfa_state.get("exists"):
+        blockers.append(BLOCKING_STATUS_MISSING)
+    if not str(metadata.get("revision") or "").strip():
+        blockers.append("CERFA_OFFICIAL_REVISION_MISSING")
+    if not str(metadata.get("sha256") or "").strip():
+        blockers.append("CERFA_OFFICIAL_SHA256_MISSING")
+    if cerfa_fill_report.get("requiredMissing"):
+        blockers.append("CERFA_REQUIRED_FIELDS_MISSING")
+    if missing_inputs:
+        blockers.append("PROJECTSTATE_REQUIRED_INPUTS_MISSING")
+    if not signature_validated:
+        blockers.append("CERFA_SIGNATURE_REQUIRED_NOT_VALIDATED")
+    return blockers
+
+
+def _write_official_validation_report(
+    *,
+    cerfa_state: dict[str, Any],
+    cerfa_fill_report: dict[str, Any],
+    cerfa_output_path: Path,
+    manifest: dict[str, Any],
+) -> None:
+    DEBUG_REPORT_DIR.mkdir(parents=True, exist_ok=True)
+    metadata = cerfa_state.get("metadata") if isinstance(cerfa_state.get("metadata"), dict) else {}
+
+    lines: list[str] = []
+    lines.append("# CERFA Official Validation Report")
+    lines.append("")
+    lines.append(f"- generatedAt: {manifest.get('generatedAt')}")
+    lines.append(f"- conformity: {cerfa_state.get('conformity', 'non conforme production')}")
+    lines.append(f"- officialFileUsed: {cerfa_state.get('path', 'N/A')}")
+    lines.append(f"- exportedCerfaFile: {cerfa_output_path}")
+    lines.append(f"- cerfaNumber: {metadata.get('cerfaNumber', 'N/A')}")
+    lines.append(f"- revision: {metadata.get('revision', 'N/A')}")
+    lines.append(f"- sourceUrl: {metadata.get('officialSourceUrl', 'N/A')}")
+    lines.append(f"- retrievedAt: {metadata.get('retrievedAt', 'N/A')}")
+    lines.append(f"- sha256: {cerfa_state.get('sha256', 'N/A')}")
+    lines.append(f"- pageCount: {cerfa_fill_report.get('pages', 0)}")
+    lines.append(f"- acroformDetected: {cerfa_fill_report.get('acroformDetected', False)}")
+    lines.append(f"- acroformFieldsCount: {cerfa_fill_report.get('acroformFieldCount', 0)}")
+    lines.append(f"- fillMethod: {cerfa_fill_report.get('method', 'N/A')}")
+    lines.append("")
+    lines.append("## Filled fields")
+    for field_name in list(cerfa_fill_report.get("filledFields") or []):
+        lines.append(f"- {field_name}")
+    if not list(cerfa_fill_report.get("filledFields") or []):
+        lines.append("- none")
+    lines.append("")
+    lines.append("## Manual fields")
+    for field_name in list(cerfa_fill_report.get("manualFields") or []):
+        lines.append(f"- {field_name}")
+    if not list(cerfa_fill_report.get("manualFields") or []):
+        lines.append("- none")
+    lines.append("")
+    lines.append("## Required missing fields")
+    for field_name in list(cerfa_fill_report.get("requiredMissing") or []):
+        lines.append(f"- {field_name}")
+    if not list(cerfa_fill_report.get("requiredMissing") or []):
+        lines.append("- none")
+    lines.append("")
+    lines.append("## Official background integrity proof")
+    lines.append(f"- officialBaseSha256: {cerfa_state.get('sha256', 'N/A')}")
+    lines.append("- note: Le PDF officiel source est conserve immuable dans assets/cerfa_officiel.")
+
+    DEBUG_REPORT_PATH.write_text("\n".join(lines), encoding="utf-8")
+
+
 def _fetch_project_context(db: Session, project_id: str) -> tuple[Projet, dict[str, Any], dict[str, Any]]:
     project = (
         db.execute(
@@ -326,6 +538,10 @@ def _build_source_bundle(project: Projet, state: dict[str, Any], snapshot: dict[
         "digitalTwin": snapshot,
         "crm": _get_nested(state, "crm") or {},
         "devis": _get_nested(state, "quotation") or {},
+        "signatureValidated": bool(
+            _get_nested(state, "devis", "signed") is True
+            or _get_nested(state, "quotation", "signed") is True
+        ),
         "photos": photos,
     }
 
@@ -335,6 +551,7 @@ def _missing_inputs(bundle: dict[str, Any]) -> list[str]:
         "demandeur.identite": _get_nested(bundle, "demandeur", "identite"),
         "demandeur.adresse": _get_nested(bundle, "demandeur", "adresse"),
         "chantier.adresse": _get_nested(bundle, "chantier", "adresse"),
+        "chantier.referencesCadastrales": _get_nested(bundle, "chantier", "referencesCadastrales"),
         "chantier.puissanceKwc": _get_nested(bundle, "chantier", "puissanceKwc"),
         "chantier.nombrePanneaux": _get_nested(bundle, "chantier", "nombrePanneaux"),
         "gps.latitude": _get_nested(bundle, "gps", "latitude"),
@@ -472,24 +689,53 @@ def _build_dp_documents(bundle: dict[str, Any]) -> dict[str, dict[str, Any]]:
     }
 
 
-def _write_documents(version_dir: Path, cerfa: dict[str, Any], docs: dict[str, dict[str, Any]], manifest: dict[str, Any]) -> dict[str, Any]:
+def _write_documents(
+    version_dir: Path,
+    cerfa: dict[str, Any],
+    docs: dict[str, dict[str, Any]],
+    manifest: dict[str, Any],
+    source_bundle: dict[str, Any],
+) -> dict[str, Any]:
     outputs: dict[str, Any] = {}
 
     cerfa_json_path = version_dir / "cerfa_officiel_dp_v1.json"
     _json_dump(cerfa_json_path, cerfa)
 
-    cerfa_pdf_lines = [
-        "CERFA officiel declaration prealable",
-        f"Demandeur: {cerfa['demandeur'].get('identite')}",
-        f"Adresse demandeur: {cerfa['demandeur'].get('adresse')}",
-        f"Chantier: {cerfa['chantier'].get('adresse')}",
-        f"Puissance: {cerfa['chantier'].get('puissanceKwc')} kWc",
-        f"Panneaux: {cerfa['chantier'].get('nombrePanneaux')}",
-        f"Type pose: {cerfa['chantier'].get('typePose')}",
-    ]
-    cerfa_pdf_bytes = _build_simple_pdf(cerfa_pdf_lines)
+    cerfa_state = _official_cerfa_state()
+    if not cerfa_state.get("exists"):
+        raise ValueError(BLOCKING_STATUS_MISSING)
+
     cerfa_pdf_path = version_dir / "cerfa_officiel_dp_v1.pdf"
-    cerfa_pdf_path.write_bytes(cerfa_pdf_bytes)
+    cerfa_fill_report = _fill_cerfa_official_pdf(source_bundle, cerfa_pdf_path)
+    cerfa_pdf_bytes = cerfa_pdf_path.read_bytes()
+
+    metadata = cerfa_state.get("metadata") if isinstance(cerfa_state.get("metadata"), dict) else {}
+    signature_validated = bool(source_bundle.get("signatureValidated") is True)
+    blockers = _build_readiness_blockers(
+        cerfa_state=cerfa_state,
+        cerfa_fill_report=cerfa_fill_report,
+        metadata=metadata,
+        missing_inputs=list(manifest.get("missingInputs") or []),
+        signature_validated=signature_validated,
+    )
+    manifest["cerfa"] = {
+        "status": cerfa_state.get("status"),
+        "conformity": cerfa_state.get("conformity"),
+        "type": cerfa_state.get("type"),
+        "officialPath": cerfa_state.get("path"),
+        "officialSha256": cerfa_state.get("sha256"),
+        "officialMeta": metadata,
+        "fillMethod": cerfa_fill_report.get("method"),
+        "filledFields": cerfa_fill_report.get("filledFields"),
+        "manualFields": cerfa_fill_report.get("manualFields"),
+        "requiredMissing": cerfa_fill_report.get("requiredMissing"),
+    }
+    manifest["depositReadiness"] = {
+        "status": "READY" if not blockers else "BLOCKED",
+        "blockers": blockers,
+        "readyToDeposit": len(blockers) == 0,
+    }
+    manifest["conformity"] = str(cerfa_state.get("conformity") or "non conforme production")
 
     dp_file_paths: list[Path] = []
     for key, payload in docs.items():
@@ -500,21 +746,26 @@ def _write_documents(version_dir: Path, cerfa: dict[str, Any], docs: dict[str, d
         md_path.write_text("\n".join(md_lines), encoding="utf-8")
         dp_file_paths.extend([json_path, md_path])
 
-    merged_lines = ["Dossier mairie - declaration prealable"]
-    merged_lines.append("")
-    merged_lines.append(f"Version: V{manifest['version']}")
-    merged_lines.append(f"Projet: {manifest['projectReference']}")
-    merged_lines.append(f"Genere le: {manifest['generatedAt']}")
-    merged_lines.append("")
-    merged_lines.extend(cerfa_pdf_lines)
-    merged_lines.append("")
-    for key, payload in docs.items():
-        merged_lines.append(f"--- {key} ---")
-        merged_lines.append(json.dumps(payload, ensure_ascii=True))
-
     mairie_pdf_path = version_dir / "dp_mairie_complet_v1.pdf"
-    mairie_pdf_bytes = _build_simple_pdf(merged_lines)
-    mairie_pdf_path.write_bytes(mairie_pdf_bytes)
+    mairie_writer = PdfWriter()
+    cerfa_reader = PdfReader(str(cerfa_pdf_path))
+    for page in cerfa_reader.pages:
+        mairie_writer.add_page(page)
+
+    for key, payload in docs.items():
+        dp_bytes = _build_simple_pdf(
+            [
+                f"{key} - {payload.get('title', '')}",
+                json.dumps(payload, ensure_ascii=True),
+            ]
+        )
+        temp_reader = PdfReader(io.BytesIO(dp_bytes))
+        for page in temp_reader.pages:
+            mairie_writer.add_page(page)
+
+    with mairie_pdf_path.open("wb") as handle:
+        mairie_writer.write(handle)
+    mairie_pdf_bytes = mairie_pdf_path.read_bytes()
 
     zip_path = version_dir / "dp_mairie_complet_v1.zip"
     with zipfile.ZipFile(zip_path, mode="w", compression=zipfile.ZIP_DEFLATED) as archive:
@@ -525,6 +776,16 @@ def _write_documents(version_dir: Path, cerfa: dict[str, Any], docs: dict[str, d
             archive.write(path, arcname=path.name)
         archive.writestr("manifest.json", json.dumps(manifest, ensure_ascii=True, indent=2))
 
+    _write_official_validation_report(
+        cerfa_state=cerfa_state,
+        cerfa_fill_report=cerfa_fill_report,
+        cerfa_output_path=cerfa_pdf_path,
+        manifest=manifest,
+    )
+
+    with zipfile.ZipFile(zip_path, mode="a", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.write(DEBUG_REPORT_PATH, arcname=DEBUG_REPORT_PATH.name)
+
     manifest_path = version_dir / "manifest.json"
     _json_dump(manifest_path, manifest)
 
@@ -533,6 +794,9 @@ def _write_documents(version_dir: Path, cerfa: dict[str, Any], docs: dict[str, d
     outputs["pdfMairieComplet"] = str(mairie_pdf_path)
     outputs["zipMairie"] = str(zip_path)
     outputs["manifest"] = str(manifest_path)
+    outputs["cerfaOfficialValidationReport"] = str(DEBUG_REPORT_PATH)
+    outputs["cerfaState"] = cerfa_state
+    outputs["cerfaFillReport"] = cerfa_fill_report
     outputs["cerfaPdfBase64"] = base64.b64encode(cerfa_pdf_bytes).decode("ascii")
     outputs["pdfMairieCompletBase64"] = base64.b64encode(mairie_pdf_bytes).decode("ascii")
     outputs["zipMairieBase64"] = base64.b64encode(zip_path.read_bytes()).decode("ascii")
@@ -570,9 +834,25 @@ def generate_dp_mairie_v1(db: Session, *, project_id: str, actor: str = "system"
             "withBattery": bool(_get_nested(source_bundle, "chantier", "withBattery")),
             "phase": _get_nested(source_bundle, "chantier", "phase"),
         },
+        "conformity": "non conforme production",
     }
 
-    outputs = _write_documents(version_dir, cerfa, docs, manifest)
+    outputs = _write_documents(version_dir, cerfa, docs, manifest, source_bundle)
+
+    cerfa_state = outputs.get("cerfaState") if isinstance(outputs.get("cerfaState"), dict) else {}
+    cerfa_fill_report = outputs.get("cerfaFillReport") if isinstance(outputs.get("cerfaFillReport"), dict) else {}
+    manifest["conformity"] = str(cerfa_state.get("conformity") or "non conforme production")
+    manifest_path = version_dir / "manifest.json"
+    _json_dump(manifest_path, manifest)
+
+    deposit_readiness = manifest.get("depositReadiness") if isinstance(manifest.get("depositReadiness"), dict) else {
+        "status": "BLOCKED",
+        "blockers": ["UNKNOWN"],
+        "readyToDeposit": False,
+    }
+    alerts = list(deposit_readiness.get("blockers") or [])
+    if list(cerfa_fill_report.get("manualFields") or []):
+        alerts.append("CERFA_MANUAL_FIELDS_REMAINING")
 
     return {
         "ok": True,
@@ -582,9 +862,22 @@ def generate_dp_mairie_v1(db: Session, *, project_id: str, actor: str = "system"
         "version": f"V{version_number}",
         "outputDir": str(version_dir),
         "documents": outputs,
+        "depositReadiness": deposit_readiness,
         "missingInputs": manifest["missingInputs"],
+        "missingFields": list(cerfa_fill_report.get("requiredMissing") or []),
+        "alerts": sorted(set(alerts)),
+        "cerfaMetadata": cerfa_state.get("metadata") if isinstance(cerfa_state.get("metadata"), dict) else {},
+        "cerfaSha256": cerfa_state.get("sha256"),
+        "cerfaPages": cerfa_state.get("pages"),
+        "blockingStatus": (
+            BLOCKING_STATUS_MISSING
+            if not bool(cerfa_state.get("exists"))
+            else None
+        ),
         "summary": {
             "cerfaGenerated": True,
+            "cerfaOfficial": bool(cerfa_state.get("exists")),
+            "conformity": manifest.get("conformity"),
             "dpPieces": ["DP1", "DP2", "DP3", "DP4", "DP5", "DP6", "DP7", "DP8", "DP11"],
             "pdfMairieComplet": True,
             "zipMairie": True,

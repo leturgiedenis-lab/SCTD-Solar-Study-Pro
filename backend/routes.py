@@ -1651,6 +1651,8 @@ def dp_mairie_v1_generate_route(
     _require_permission("crm.clients.update", x_sctd_permissions)
     try:
         return generate_dp_mairie_v1(db, project_id=project_id, actor=actor)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
     except LookupError as error:
         raise HTTPException(status_code=404, detail=str(error)) from None
 
