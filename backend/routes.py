@@ -40,6 +40,12 @@ from backend.crm.imported_data_repair import (
     maintenance_runs_history,
     repair_crm_imported_document_classification,
 )
+from backend.extensions.crm_v2.client_sheet_service_v2 import get_client_sheet_v2, patch_client_sheet_tab_v2
+from backend.extensions.crm_v2.schemas_v2 import (
+    ClientSheetReadResponseV2,
+    ClientSheetTabPatchRequestV2,
+    ClientSheetTabPatchResponseV2,
+)
 from backend.excel_online import (
     ExcelOAuthConfigError,
     create_excel_connect_url,
@@ -835,6 +841,44 @@ def internal_technical_docs_route(
     _require_permission("crm.clients.read", x_sctd_permissions)
     payload = generate_technical_documentation_v1(db)
     return ProjectTechnicalDocumentationResponseV1(**payload)
+
+
+@router.get("/extensions/crm-v2/projects/{project_id}/client-sheet", response_model=ClientSheetReadResponseV2, tags=["erp-v2-extensions"])
+def crm_v2_client_sheet_route(
+    project_id: str,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> ClientSheetReadResponseV2:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    try:
+        payload = get_client_sheet_v2(db, project_id)
+        return ClientSheetReadResponseV2(**payload)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+
+
+@router.patch("/extensions/crm-v2/projects/{project_id}/client-sheet/{tab_key}", response_model=ClientSheetTabPatchResponseV2, tags=["erp-v2-extensions"])
+def crm_v2_client_sheet_patch_route(
+    project_id: str,
+    tab_key: str,
+    request: ClientSheetTabPatchRequestV2,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> ClientSheetTabPatchResponseV2:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    try:
+        payload = patch_client_sheet_tab_v2(
+            db,
+            project_id=project_id,
+            tab_key=tab_key,
+            actor=request.actor,
+            payload=request.payload,
+        )
+        return ClientSheetTabPatchResponseV2(**payload)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
 
 
 @router.get("/health", tags=["system"])
