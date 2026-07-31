@@ -73,7 +73,7 @@ import { createSctdPdfApiClient, getPreferredPdfEngine, setPreferredPdfEngine } 
 import { buildPdfFileName, triggerPdfDownload } from "./pdf-v2/PdfAssets.js";
 import { createPdfEngineV2 } from "./pdf-v2/PdfEngine.js";
 import { createStudyQuoteWorkspace } from "./study-quote/StudyQuoteWorkspace.js?cb=20260729-study-quote-v1";
-import { createCrmWorkspace } from "./crm/CrmWorkspace.js?cb=20260729-crm-v2-gmail-insights";
+import { createCrmWorkspace } from "./crm/CrmWorkspace.js?cb=20260731-crm-v2-main-table";
 
 const PDF_RENDERER = "chromium-v2";
 const PDF_DIAGNOSTICS_PATH_V2 = "pdf-server/debug/";

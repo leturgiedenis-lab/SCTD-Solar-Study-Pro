@@ -474,6 +474,183 @@ class WattuneedSyncRun(Base):
 	preview_payload_json: Mapped[Optional[str]] = mapped_column(Text)
 
 
+class CrmClientWorkflowStatus(StrEnum):
+	PROSPECT = "Prospect"
+	STUDY_IN_PROGRESS = "Étude en cours"
+	QUOTE_SENT = "Devis envoyé"
+	QUOTE_SIGNED = "Devis signé"
+	DEPOSIT_RECEIVED = "Acompte reçu"
+	SUPPLIER_ORDER_TO_DO = "Commande fournisseur à faire"
+	SUPPLIER_ORDER_PLACED = "Commande fournisseur passée"
+	MATERIAL_RECEIVED = "Matériel reçu"
+	INSTALLATION_TO_PLAN = "Pose à planifier"
+	INSTALLATION_PLANNED = "Pose planifiée"
+	INSTALLATION_DONE = "Pose terminée"
+	BALANCE_TO_COLLECT = "Solde à encaisser"
+	FILE_DONE = "Dossier terminé"
+	AFTER_SALES_OPEN = "SAV ouvert"
+	FILE_CANCELLED = "Dossier annulé"
+
+
+class CrmPaymentStatus(StrEnum):
+	TO_REQUEST = "À demander"
+	PENDING = "En attente"
+	PARTIAL = "Partiel"
+	RECEIVED = "Reçu"
+	REFUSED = "Refusé"
+	REFUNDED = "Remboursé"
+
+
+class CrmServiceStatus(StrEnum):
+	OPEN = "Ouvert"
+	IN_PROGRESS = "En cours"
+	CLOSED = "Fermé"
+
+
+class CrmInstallationStatus(StrEnum):
+	TO_PLAN = "À planifier"
+	PROPOSED = "Proposée"
+	CONFIRMED = "Confirmée"
+	IN_PROGRESS = "En cours"
+	DONE = "Terminée"
+	POSTPONED = "Reportée"
+	CANCELLED = "Annulée"
+
+
+class CrmClientProfile(Base):
+	__tablename__ = "crm_client_profiles"
+	__table_args__ = (UniqueConstraint("client_id", name="uq_crm_client_profile_client"),)
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	client_id: Mapped[str] = mapped_column(ForeignKey("clients.id"), nullable=False)
+	workflow_status: Mapped[str] = mapped_column(String(80), default=CrmClientWorkflowStatus.PROSPECT, nullable=False)
+	installer_name: Mapped[Optional[str]] = mapped_column(String(160))
+	installation_date: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+	installation_power_kwc: Mapped[Optional[float]] = mapped_column()
+	battery_label: Mapped[Optional[str]] = mapped_column(String(120))
+	quote_total_ht: Mapped[Optional[float]] = mapped_column()
+	quote_total_vat: Mapped[Optional[float]] = mapped_column()
+	quote_total_ttc: Mapped[Optional[float]] = mapped_column()
+	wattuneed_reference: Mapped[Optional[str]] = mapped_column(String(160))
+	wattuneed_amount_ttc: Mapped[Optional[float]] = mapped_column()
+	supplier_order_status: Mapped[Optional[str]] = mapped_column(String(80))
+	remaining_to_pay: Mapped[Optional[float]] = mapped_column()
+	payment_status: Mapped[str] = mapped_column(String(40), default=CrmPaymentStatus.PENDING, nullable=False)
+	service_status: Mapped[str] = mapped_column(String(40), default=CrmServiceStatus.OPEN, nullable=False)
+	billing_address_line: Mapped[Optional[str]] = mapped_column(String(220))
+	billing_postal_code: Mapped[Optional[str]] = mapped_column(String(20))
+	billing_city: Mapped[Optional[str]] = mapped_column(String(160))
+	housing_type: Mapped[Optional[str]] = mapped_column(String(120))
+	annual_consumption_kwh: Mapped[Optional[int]] = mapped_column(Integer)
+	meter_type: Mapped[Optional[str]] = mapped_column(String(40))
+	notes: Mapped[Optional[str]] = mapped_column(Text)
+	lead_origin: Mapped[Optional[str]] = mapped_column(String(160))
+	sales_owner: Mapped[Optional[str]] = mapped_column(String(160))
+	raw_client_import_text: Mapped[Optional[str]] = mapped_column(Text)
+	validated_fields_json: Mapped[Optional[str]] = mapped_column(Text)
+	last_updated_by: Mapped[Optional[str]] = mapped_column(String(120))
+	date_creation: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+	date_modification: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+
+class CrmClientPlanning(Base):
+	__tablename__ = "crm_client_planning"
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	client_id: Mapped[str] = mapped_column(ForeignKey("clients.id"), nullable=False)
+	planned_date: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+	planned_time: Mapped[Optional[str]] = mapped_column(String(20))
+	estimated_duration_hours: Mapped[Optional[float]] = mapped_column()
+	installer_name: Mapped[Optional[str]] = mapped_column(String(160))
+	team_name: Mapped[Optional[str]] = mapped_column(String(160))
+	vehicle_name: Mapped[Optional[str]] = mapped_column(String(120))
+	intervention_status: Mapped[str] = mapped_column(String(40), default=CrmInstallationStatus.TO_PLAN, nullable=False)
+	comment: Mapped[Optional[str]] = mapped_column(Text)
+	client_confirmation: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+	date_creation: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+	date_modification: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+
+class CrmClientPayment(Base):
+	__tablename__ = "crm_client_payments"
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	client_id: Mapped[str] = mapped_column(ForeignKey("clients.id"), nullable=False)
+	payment_type: Mapped[Optional[str]] = mapped_column(String(80))
+	expected_date: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+	received_date: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+	amount: Mapped[float] = mapped_column(default=0, nullable=False)
+	payment_method: Mapped[Optional[str]] = mapped_column(String(80))
+	reference: Mapped[Optional[str]] = mapped_column(String(160))
+	status: Mapped[str] = mapped_column(String(40), default=CrmPaymentStatus.PENDING, nullable=False)
+	proof_document_path: Mapped[Optional[str]] = mapped_column(String(600))
+	note: Mapped[Optional[str]] = mapped_column(Text)
+	date_creation: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+	date_modification: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+
+class CrmSavPriority(StrEnum):
+	LOW = "Basse"
+	MEDIUM = "Moyenne"
+	HIGH = "Haute"
+	URGENT = "Urgente"
+
+
+class CrmSavStatus(StrEnum):
+	NEW = "Nouveau"
+	ANALYSIS = "En analyse"
+	WAITING_CLIENT = "En attente client"
+	WAITING_SUPPLIER = "En attente fournisseur"
+	PLANNED = "Intervention planifiée"
+	RESOLVED = "Résolu"
+	CLOSED = "Fermé"
+
+
+class CrmClientSavTicket(Base):
+	__tablename__ = "crm_client_sav_tickets"
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	client_id: Mapped[str] = mapped_column(ForeignKey("clients.id"), nullable=False)
+	ticket_number: Mapped[str] = mapped_column(String(80), nullable=False)
+	opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+	priority: Mapped[str] = mapped_column(String(40), default=CrmSavPriority.MEDIUM, nullable=False)
+	description: Mapped[Optional[str]] = mapped_column(Text)
+	photos_json: Mapped[Optional[str]] = mapped_column(Text)
+	concerned_material: Mapped[Optional[str]] = mapped_column(Text)
+	diagnostic: Mapped[Optional[str]] = mapped_column(Text)
+	planned_intervention_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+	technician: Mapped[Optional[str]] = mapped_column(String(160))
+	status: Mapped[str] = mapped_column(String(40), default=CrmSavStatus.NEW, nullable=False)
+	resolution: Mapped[Optional[str]] = mapped_column(Text)
+	date_modification: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+
+class CrmClientDocument(Base):
+	__tablename__ = "crm_client_documents"
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	client_id: Mapped[str] = mapped_column(ForeignKey("clients.id"), nullable=False)
+	document_type: Mapped[str] = mapped_column(String(80), nullable=False)
+	label: Mapped[Optional[str]] = mapped_column(String(200))
+	path_or_storage_id: Mapped[Optional[str]] = mapped_column(String(700))
+	source: Mapped[Optional[str]] = mapped_column(String(80))
+	linked_reference: Mapped[Optional[str]] = mapped_column(String(160))
+	created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class CrmClientHistoryEvent(Base):
+	__tablename__ = "crm_client_history_events"
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	client_id: Mapped[str] = mapped_column(ForeignKey("clients.id"), nullable=False)
+	occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+	user_name: Mapped[str] = mapped_column(String(160), default="system", nullable=False)
+	action: Mapped[str] = mapped_column(String(120), nullable=False)
+	old_value: Mapped[Optional[str]] = mapped_column(Text)
+	new_value: Mapped[Optional[str]] = mapped_column(Text)
+	source: Mapped[Optional[str]] = mapped_column(String(120))
+
+
 __all__ = [
 	"AdresseSite",
 	"AddressStatus",
@@ -496,5 +673,17 @@ __all__ = [
 	"SupplierRunStatus",
 	"WattuneedSession",
 	"WattuneedSyncRun",
+	"CrmClientWorkflowStatus",
+	"CrmPaymentStatus",
+	"CrmServiceStatus",
+	"CrmInstallationStatus",
+	"CrmClientProfile",
+	"CrmClientPlanning",
+	"CrmClientPayment",
+	"CrmSavPriority",
+	"CrmSavStatus",
+	"CrmClientSavTicket",
+	"CrmClientDocument",
+	"CrmClientHistoryEvent",
 	"StudyStatus",
 ]

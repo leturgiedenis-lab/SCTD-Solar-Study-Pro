@@ -1,5 +1,5 @@
 import { renderCrmClientFiltersV1 } from "./CrmClientFiltersV1.js";
-import { renderCrmClientsTableV1, aggregateCrmClientRowV1, loadColumnConfigV1, saveColumnConfigV1 } from "./CrmClientsTableV1.js";
+import { renderCrmClientsTableV1, loadColumnConfigV1, saveColumnConfigV1 } from "./CrmClientsTableV1.js";
 import { renderCrmClientFolderV1 } from "./CrmClientFolderV1.js";
 import { exportClientsCsvV1, exportClientsPdfPlaceholderV1, exportClientsXlsxPlaceholderV1 } from "./CrmClientExportV1.js";
 
@@ -20,6 +20,91 @@ function normalizeText(value) {
 
 function normalizePhone(value) {
   return String(value || "").replace(/[^0-9+]/g, "");
+}
+
+function safeNumber(value) {
+  const numeric = Number(value || 0);
+  return Number.isFinite(numeric) ? numeric : 0;
+}
+
+function localStatusForQuickFilter(value) {
+  const status = normalizeText(value);
+  if (status.includes("prospect")) return "Prospects";
+  if (status.includes("etude")) return "Etudes";
+  if (status.includes("devis signe") || status.includes("signe")) return "Signes";
+  if (status.includes("commande")) return "Commandes";
+  if (status.includes("pose")) return "Poses";
+  if (status.includes("paiement") || status.includes("solde") || status.includes("encaisser")) return "Paiements";
+  if (status.includes("sav")) return "SAV";
+  return "Autres";
+}
+
+function debounce(callback, waitMs = 180) {
+  let timer = null;
+  return (...args) => {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => callback(...args), waitMs);
+  };
+}
+
+function summarizeStats(rows, totalRows) {
+  const source = Array.isArray(rows) ? rows : [];
+  const total = Number(totalRows || source.length || 0);
+  const signed = source.filter((row) => normalizeText(row.status).includes("signe")).length;
+  const orders = source.filter((row) => normalizeText(row.status).includes("commande")).length;
+  const installation = source.filter((row) => normalizeText(row.status).includes("pose")).length;
+  const openSav = source.filter((row) => normalizeText(row.savState).includes("ouvert") || normalizeText(row.status).includes("sav")).length;
+  const remainingToPay = source.reduce((sum, row) => sum + safeNumber(row.remainingToPay), 0);
+  return [
+    ["Dossiers", total],
+    ["Signes", signed],
+    ["Commandes", orders],
+    ["Poses", installation],
+    ["SAV ouverts", openSav],
+    ["Reste a payer", `${remainingToPay.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} EUR`]
+  ];
+}
+
+function aiAnswer(question, rows) {
+  const query = normalizeText(question);
+  if (!query) {
+    return "Posez une question: clients a relancer, devis a signer, paiements manquants, materiels non recus, poses demain.";
+  }
+
+  const getTop = (items, labelBuilder) => {
+    if (!items.length) {
+      return "Aucun dossier correspondant.";
+    }
+    return items.slice(0, 8).map((row) => labelBuilder(row)).join(" | ");
+  };
+
+  if (query.includes("relancer") || query.includes("devis")) {
+    const candidates = rows.filter((row) => {
+      const status = normalizeText(row.status);
+      return status.includes("devis envoye") || status.includes("devis") || status.includes("acompte");
+    });
+    return `Clients a relancer: ${getTop(candidates, (row) => `${row.fullName || row.clientReference} (${row.clientReference || "-"})`)}`;
+  }
+
+  if (query.includes("paiement") || query.includes("manque")) {
+    const candidates = rows.filter((row) => safeNumber(row.remainingToPay) > 0);
+    return `Paiements en attente: ${getTop(candidates, (row) => `${row.fullName || row.clientReference}: ${safeNumber(row.remainingToPay).toLocaleString("fr-FR")} EUR`)}`;
+  }
+
+  if (query.includes("materiel") || query.includes("recu")) {
+    const candidates = rows.filter((row) => !normalizeText(row.supplierOrderState).includes("livre") && !normalizeText(row.supplierOrderState).includes("recu"));
+    return `Materiel non recu: ${getTop(candidates, (row) => `${row.fullName || row.clientReference} (${row.wattuneedOrderReference || "sans ref"})`)}`;
+  }
+
+  if (query.includes("pose") && query.includes("demain")) {
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const marker = tomorrow.toISOString().slice(0, 10);
+    const candidates = rows.filter((row) => String(row.installationDate || "").startsWith(marker));
+    return `Poses demain: ${getTop(candidates, (row) => `${row.fullName || row.clientReference} | ${row.installerName || "Equipe a definir"}`)}`;
+  }
+
+  return "Question comprise partiellement. Essayez: clients a relancer, paiements manquants, materiels non recus, poses demain.";
 }
 
 function matchSearchV1(row, term) {
@@ -45,19 +130,46 @@ function matchSearchV1(row, term) {
 }
 
 export function createCrmClientsPageV1(options) {
+  const debouncedFetch = debounce(() => fetchRows({ reset: true }), 180);
+
   const state = {
     page: 1,
-    pageSize: 50,
+    pageSize: 200,
+    loadedCount: 0,
     total: 0,
     rows: [],
+    displayedRows: [],
     loading: false,
+    loadingMore: false,
     folder: null,
+    sidePanel: {
+      open: false,
+      loading: false,
+      row: null,
+      folder: null,
+      activeSection: "coordonnees"
+    },
+    statusQuickFilter: "",
     search: "",
+    searchName: "",
+    searchPhone: "",
+    searchAddress: "",
+    searchReference: "",
+    searchWattuneedRef: "",
+    searchEmail: "",
     statusFilter: "",
     city: "",
+    department: "",
+    commercial: "",
+    minPowerKwc: "",
+    maxPowerKwc: "",
+    installationDateFrom: "",
+    installationDateTo: "",
     battery: "",
     sortBy: "updatedAt",
     sortDir: "desc",
+    aiQuestion: "",
+    aiAnswer: "",
     lastSyncAt: "-",
     message: "",
     error: false,
@@ -69,51 +181,101 @@ export function createCrmClientsPageV1(options) {
     state.error = Boolean(isError);
   }
 
-  async function fetchRows(options = {}) {
-    const preserveMessage = options.preserveMessage === true;
+  function applyLocalPostFilters(inputRows) {
+    let output = Array.isArray(inputRows) ? [...inputRows] : [];
+    if (state.searchEmail) {
+      const token = normalizeText(state.searchEmail);
+      output = output.filter((row) => normalizeText(row.email).includes(token));
+    }
+    if (state.commercial) {
+      const token = normalizeText(state.commercial);
+      output = output.filter((row) => normalizeText(row.responsible || row.profile?.salesOwner || "").includes(token));
+    }
+    return output;
+  }
+
+  function mapQuickFilterToApi(quick) {
+    if (quick === "commandes") return "order_waiting";
+    if (quick === "poses") return "install_to_plan";
+    if (quick === "paiements") return "payment_waiting";
+    if (quick === "sav") return "sav_open";
+    return "";
+  }
+
+  function mapQuickFilterToStatus(quick) {
+    if (quick === "prospects") return "Prospect";
+    if (quick === "etudes") return "Étude en cours";
+    if (quick === "signes") return "Devis signé";
+    return "";
+  }
+
+  function buildQueryParams() {
     state.loading = true;
+    const params = new URLSearchParams();
+    params.set("page", String(state.page));
+    params.set("page_size", String(state.pageSize));
+    params.set("search", state.search || state.searchEmail || "");
+
+    if (state.searchName) params.set("search_name", state.searchName);
+    if (state.searchPhone) params.set("search_phone", state.searchPhone);
+    if (state.searchAddress) params.set("search_address", state.searchAddress);
+    if (state.searchReference) params.set("search_dossier_ref", state.searchReference);
+    if (state.searchWattuneedRef) params.set("search_wattuneed_ref", state.searchWattuneedRef);
+
+    const quickStatus = mapQuickFilterToStatus(state.statusQuickFilter);
+    const quickFilter = mapQuickFilterToApi(state.statusQuickFilter);
+
+    const statusToApply = state.statusFilter || quickStatus;
+    if (statusToApply) params.set("status_filter", statusToApply);
+    if (state.city) params.set("city", state.city);
+    if (state.department) params.set("department", state.department);
+    if (state.battery === "with") params.set("with_battery", "true");
+    if (state.battery === "without") params.set("with_battery", "false");
+    if (state.minPowerKwc !== "") params.set("min_power_kwc", String(state.minPowerKwc));
+    if (state.maxPowerKwc !== "") params.set("max_power_kwc", String(state.maxPowerKwc));
+    if (state.installationDateFrom) params.set("installation_date_from", state.installationDateFrom);
+    if (state.installationDateTo) params.set("installation_date_to", state.installationDateTo);
+    if (quickFilter) params.set("quick_filter", quickFilter);
+    params.set("sort_by", state.sortBy);
+    params.set("sort_dir", state.sortDir);
+    return params;
+  }
+
+  async function fetchRows(fetchOptions = {}) {
+    const preserveMessage = fetchOptions.preserveMessage === true;
+    const reset = fetchOptions.reset === true;
+    const append = fetchOptions.append === true;
+
+    if (append) {
+      state.loadingMore = true;
+    } else {
+      state.loading = true;
+    }
     render();
     try {
-      const params = new URLSearchParams();
-      params.set("page", String(state.page));
-      params.set("page_size", String(state.pageSize));
-      params.set("search", state.search || "");
-      if (state.statusFilter) params.set("status_filter", state.statusFilter);
-      if (state.city) params.set("city", state.city);
-      if (state.battery === "with") params.set("with_battery", "true");
-      if (state.battery === "without") params.set("with_battery", "false");
-      params.set("sort_by", state.sortBy);
-      params.set("sort_dir", state.sortDir);
+      if (reset) {
+        state.page = 1;
+        state.rows = [];
+      }
+
+      const params = buildQueryParams();
 
       const payload = await options.crmApi(`/api/crm/clients/v1?${params.toString()}`);
       const rawRows = Array.isArray(payload.rows) ? payload.rows : [];
-
       const merged = rawRows.map((row) => {
-        const quotations = Array.isArray(row.quotations) ? row.quotations : [];
-        return aggregateCrmClientRowV1(
-          {
-            id: row.clientId,
-            reference: row.clientReference,
-            firstName: row.firstName,
-            lastName: row.lastName,
-            company: row.company,
-            address: row.address,
-            postalCode: row.postalCode,
-            city: row.city,
-            email: row.email,
-            phone: row.phone,
-            projectCompleted: false,
-            updatedAt: row.updatedAt,
-            responsible: row.responsible
-          },
-          quotations,
-          row.supplierOrders || [],
-          row.documents || []
-        );
+        const productionFromProfile = safeNumber(row?.profile?.annualConsumptionKwh);
+        return {
+          ...row,
+          department: String(row.postalCode || "").slice(0, 2),
+          annualProductionKwh: safeNumber(row.annualProductionKwh || productionFromProfile),
+          localStatusGroup: localStatusForQuickFilter(row.status)
+        };
       });
 
-      state.rows = merged.filter((row) => matchSearchV1(row, state.search));
-      state.total = Number(payload.total || merged.length);
+      state.rows = append ? state.rows.concat(merged) : merged;
+      state.displayedRows = applyLocalPostFilters(state.rows).filter((row) => matchSearchV1(row, state.search));
+      state.loadedCount = state.rows.length;
+      state.total = Number(payload.total || state.displayedRows.length);
       state.lastSyncAt = payload.lastSyncAt ? new Date(payload.lastSyncAt).toLocaleString("fr-FR") : "-";
       if (!preserveMessage) {
         setMessage("");
@@ -122,8 +284,16 @@ export function createCrmClientsPageV1(options) {
       setMessage(error instanceof Error ? error.message : "Erreur chargement clients CRM.", true);
     } finally {
       state.loading = false;
+      state.loadingMore = false;
       render();
     }
+  }
+
+  async function loadMoreRows() {
+    if (state.loading || state.loadingMore) return;
+    if (state.loadedCount >= state.total) return;
+    state.page += 1;
+    await fetchRows({ append: true, preserveMessage: true });
   }
 
   async function openFolder(clientId) {
@@ -141,6 +311,30 @@ export function createCrmClientsPageV1(options) {
     }
   }
 
+  async function openSidePanel(row, section = "coordonnees") {
+    state.sidePanel.open = true;
+    state.sidePanel.loading = true;
+    state.sidePanel.row = row;
+    state.sidePanel.activeSection = section;
+    render();
+    try {
+      const payload = await options.crmApi(`/api/crm/clients/v1/${row.clientId}`);
+      state.sidePanel.folder = payload;
+    } catch {
+      state.sidePanel.folder = null;
+    } finally {
+      state.sidePanel.loading = false;
+      render();
+    }
+  }
+
+  function closeSidePanel() {
+    state.sidePanel.open = false;
+    state.sidePanel.folder = null;
+    state.sidePanel.row = null;
+    render();
+  }
+
   function toggleColumns() {
     const keys = Object.keys(state.columnsConfig);
     const promptValue = window.prompt(`Colonnes disponibles: ${keys.join(", ")}\nTapez la colonne a basculer.`);
@@ -151,6 +345,164 @@ export function createCrmClientsPageV1(options) {
     state.columnsConfig[key] = !state.columnsConfig[key];
     saveColumnConfigV1(state.columnsConfig);
     render();
+  }
+
+  function resetFilters() {
+    state.statusQuickFilter = "";
+    state.search = "";
+    state.searchName = "";
+    state.searchPhone = "";
+    state.searchAddress = "";
+    state.searchReference = "";
+    state.searchWattuneedRef = "";
+    state.searchEmail = "";
+    state.statusFilter = "";
+    state.city = "";
+    state.department = "";
+    state.commercial = "";
+    state.minPowerKwc = "";
+    state.maxPowerKwc = "";
+    state.installationDateFrom = "";
+    state.installationDateTo = "";
+    state.battery = "";
+    state.page = 1;
+    fetchRows({ reset: true });
+  }
+
+  function renderStatsCards(container, rows) {
+    const statsWrap = document.createElement("section");
+    statsWrap.className = "crm-main-stats-grid-v2";
+    summarizeStats(rows, state.total).forEach(([label, value]) => {
+      const card = document.createElement("article");
+      card.className = "crm-main-stat-card-v2";
+      card.innerHTML = `<h4>${label}</h4><p>${value}</p>`;
+      statsWrap.appendChild(card);
+    });
+    container.appendChild(statsWrap);
+  }
+
+  function renderAiPanel(container, rows) {
+    const panel = document.createElement("section");
+    panel.className = "crm-ai-inline-panel-v2";
+    const title = document.createElement("h4");
+    title.textContent = "Assistant IA CRM (dossiers affiches)";
+    panel.appendChild(title);
+
+    const bar = document.createElement("div");
+    bar.className = "crm-ai-inline-bar-v2";
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = "crm-search-input";
+    input.placeholder = "Ex: Quels clients relancer ?";
+    input.value = state.aiQuestion || "";
+    input.addEventListener("input", () => {
+      state.aiQuestion = input.value;
+    });
+    const ask = document.createElement("button");
+    ask.type = "button";
+    ask.className = "primary-action";
+    ask.textContent = "Repondre";
+    ask.addEventListener("click", () => {
+      state.aiAnswer = aiAnswer(state.aiQuestion, rows);
+      render();
+    });
+    bar.appendChild(input);
+    bar.appendChild(ask);
+    panel.appendChild(bar);
+
+    const answer = document.createElement("p");
+    answer.className = "crm-ai-inline-answer-v2";
+    answer.textContent = state.aiAnswer || "Questions supportees: clients a relancer, devis a signer, paiements manquants, materiels non recus, poses demain.";
+    panel.appendChild(answer);
+    container.appendChild(panel);
+  }
+
+  function renderSidePanel(container) {
+    const aside = document.createElement("aside");
+    aside.className = "crm-clients-sidepanel-v2";
+    if (!state.sidePanel.open || !state.sidePanel.row) {
+      aside.innerHTML = "<h4>Panneau dossier</h4><p>Selectionnez une ligne pour afficher coordonnees, etat, materiel, commande, paiement, planning et historique.</p>";
+      container.appendChild(aside);
+      return;
+    }
+
+    const row = state.sidePanel.row;
+    const folder = state.sidePanel.folder;
+    const sections = [
+      ["coordonnees", "Coordonnees"],
+      ["etat", "Etat"],
+      ["materiel", "Materiel"],
+      ["commande", "Commande"],
+      ["paiement", "Paiement"],
+      ["planning", "Planning"],
+      ["historique", "Historique"]
+    ];
+
+    const title = document.createElement("h4");
+    title.textContent = row.fullName || row.clientReference || "Dossier";
+    aside.appendChild(title);
+
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "secondary-action";
+    close.textContent = "Fermer";
+    close.addEventListener("click", closeSidePanel);
+    aside.appendChild(close);
+
+    const tabs = document.createElement("div");
+    tabs.className = "crm-sidepanel-tabs-v2";
+    sections.forEach(([key, label]) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = state.sidePanel.activeSection === key ? "primary-action" : "secondary-action";
+      btn.textContent = label;
+      btn.addEventListener("click", () => {
+        state.sidePanel.activeSection = key;
+        render();
+      });
+      tabs.appendChild(btn);
+    });
+    aside.appendChild(tabs);
+
+    if (state.sidePanel.loading) {
+      const loading = document.createElement("p");
+      loading.textContent = "Chargement dossier...";
+      aside.appendChild(loading);
+      container.appendChild(aside);
+      return;
+    }
+
+    const body = document.createElement("div");
+    body.className = "crm-sidepanel-body-v2";
+    const section = state.sidePanel.activeSection;
+
+    if (section === "coordonnees") {
+      body.innerHTML = `<p><strong>Tel:</strong> ${row.phone || "-"}</p><p><strong>Email:</strong> ${row.email || "-"}</p><p><strong>Adresse:</strong> ${row.fullAddress || "-"}</p><p><strong>Commercial:</strong> ${row.responsible || row.profile?.salesOwner || "-"}</p>`;
+    } else if (section === "etat") {
+      body.innerHTML = `<p><strong>Statut:</strong> ${row.status || "-"}</p><p><strong>Facture:</strong> ${safeNumber(row.remainingToPay) <= 0 ? "Soldee" : "A facturer"}</p><p><strong>Paiement:</strong> ${row.paymentState || "-"}</p><p><strong>SAV:</strong> ${row.savState || "-"}</p>`;
+    } else if (section === "materiel") {
+      const planned = Number((folder?.equipment || []).length || 0);
+      const delivered = (folder?.equipment || []).filter((item) => normalizeText(item.status).includes("livre") || normalizeText(item.status).includes("recu")).length;
+      const installed = (folder?.planning || []).some((item) => normalizeText(item.status).includes("terminee") || normalizeText(item.status).includes("done")) ? delivered : 0;
+      body.innerHTML = `<p><strong>Prevu:</strong> ${planned}</p><p><strong>Commande:</strong> ${planned}</p><p><strong>Livre:</strong> ${delivered}</p><p><strong>Pose:</strong> ${installed}</p><p><strong>Ecarts:</strong> ${Math.max(0, planned - delivered)}</p>`;
+    } else if (section === "commande") {
+      const order = (row.supplierOrders || [])[0] || null;
+      body.innerHTML = `<p><strong>Reference:</strong> ${row.wattuneedOrderReference || order?.supplierOrderReference || "-"}</p><p><strong>Date:</strong> ${order?.orderDate ? new Date(order.orderDate).toLocaleDateString("fr-FR") : "-"}</p><p><strong>Montant:</strong> ${safeNumber(row.wattuneedOrderAmountTtc || row.supplierTotals?.ttc).toLocaleString("fr-FR")} EUR</p><p><strong>Etat:</strong> ${row.supplierOrderState || order?.status || "-"}</p><p><strong>Suivi:</strong> ${order?.shipment ? "Disponible" : "-"}</p><p><strong>Livraison:</strong> ${(normalizeText(row.supplierOrderState).includes("livre") || normalizeText(row.supplierOrderState).includes("recu")) ? "Oui" : "Non"}</p><p><strong>Reception:</strong> ${(normalizeText(row.supplierOrderState).includes("recu")) ? "Oui" : "Non"}</p>`;
+    } else if (section === "paiement") {
+      const payment = (folder?.payments || [])[0] || null;
+      body.innerHTML = `<p><strong>Montant paye:</strong> ${payment ? safeNumber(payment.amount).toLocaleString("fr-FR") : "0"} EUR</p><p><strong>Date:</strong> ${payment?.receivedDate ? new Date(payment.receivedDate).toLocaleDateString("fr-FR") : "-"}</p><p><strong>Mode:</strong> ${payment?.method || "-"}</p><p><strong>Reference:</strong> ${payment?.reference || "-"}</p><p><strong>Statut:</strong> ${row.paymentState || payment?.status || "-"}</p><p><strong>Reste a payer:</strong> ${safeNumber(row.remainingToPay).toLocaleString("fr-FR")} EUR</p>`;
+    } else if (section === "planning") {
+      const plan = (folder?.planning || [])[0] || null;
+      body.innerHTML = `<p><strong>Equipe:</strong> ${plan?.team || "-"}</p><p><strong>Date:</strong> ${plan?.date ? new Date(plan.date).toLocaleDateString("fr-FR") : "-"}</p><p><strong>Heure:</strong> ${plan?.time || "-"}</p><p><strong>Vehicule:</strong> ${plan?.vehicle || "-"}</p><p><strong>Duree:</strong> ${safeNumber(plan?.durationHours)} h</p><p><strong>Confirmation client:</strong> ${plan?.clientConfirmation ? "Oui" : "Non"}</p>`;
+    } else if (section === "historique") {
+      const historyRows = folder?.history || [];
+      body.innerHTML = historyRows.length
+        ? historyRows.slice(0, 10).map((line) => `<p>${line.date || "-"} | ${line.action || line.label || "Mise a jour"}</p>`).join("")
+        : "<p>Aucun historique.</p>";
+    }
+
+    aside.appendChild(body);
+    container.appendChild(aside);
   }
 
   function render() {
@@ -174,32 +526,81 @@ export function createCrmClientsPageV1(options) {
       return;
     }
 
+    renderStatsCards(container, state.displayedRows);
+
     renderCrmClientFiltersV1(container, state, {
-      updateSearch(value) {
-        state.search = value;
-        state.page = 1;
-        fetchRows();
+      updateSearchName(value) {
+        state.searchName = value;
+        debouncedFetch();
+      },
+      updateSearchPhone(value) {
+        state.searchPhone = value;
+        debouncedFetch();
+      },
+      updateSearchAddress(value) {
+        state.searchAddress = value;
+        debouncedFetch();
+      },
+      updateSearchReference(value) {
+        state.searchReference = value;
+        debouncedFetch();
+      },
+      updateSearchWattuneedRef(value) {
+        state.searchWattuneedRef = value;
+        debouncedFetch();
+      },
+      updateSearchEmail(value) {
+        state.searchEmail = value;
+        state.displayedRows = applyLocalPostFilters(state.rows).filter((row) => matchSearchV1(row, state.search));
+        render();
+      },
+      updateStatusQuickFilter(value) {
+        state.statusQuickFilter = value;
+        debouncedFetch();
       },
       updateStatus(value) {
         state.statusFilter = value;
-        state.page = 1;
-        fetchRows();
+        debouncedFetch();
       },
       updateCity(value) {
         state.city = value;
-        state.page = 1;
-        fetchRows();
+        debouncedFetch();
+      },
+      updateDepartment(value) {
+        state.department = value;
+        debouncedFetch();
+      },
+      updateCommercial(value) {
+        state.commercial = value;
+        state.displayedRows = applyLocalPostFilters(state.rows).filter((row) => matchSearchV1(row, state.search));
+        render();
+      },
+      updateMinPower(value) {
+        state.minPowerKwc = value;
+        debouncedFetch();
+      },
+      updateMaxPower(value) {
+        state.maxPowerKwc = value;
+        debouncedFetch();
+      },
+      updateDateFrom(value) {
+        state.installationDateFrom = value;
+        debouncedFetch();
+      },
+      updateDateTo(value) {
+        state.installationDateTo = value;
+        debouncedFetch();
       },
       updateBattery(value) {
         state.battery = value;
-        state.page = 1;
-        fetchRows();
+        debouncedFetch();
       },
       updateSort(sortBy, sortDir) {
         state.sortBy = sortBy;
         state.sortDir = sortDir;
-        fetchRows();
+        fetchRows({ reset: true });
       },
+      resetFilters,
       newClient() {
         options.openStudyQuote?.();
       },
@@ -239,10 +640,55 @@ export function createCrmClientsPageV1(options) {
       toggleColumns
     });
 
-    renderCrmClientsTableV1(container, state.rows, state.columnsConfig, {
+    renderAiPanel(container, state.displayedRows);
+
+    const tableLayout = document.createElement("section");
+    tableLayout.className = "crm-main-table-layout-v2";
+
+    renderCrmClientsTableV1(tableLayout, state.displayedRows, state.columnsConfig, {
+      viewState: {
+        sortBy: state.sortBy,
+        sortDir: state.sortDir,
+        selectedClientId: state.sidePanel.row?.clientId || ""
+      },
+      loadMore: loadMoreRows,
+      updateSortFromHeader(sortKey) {
+        const nextDir = state.sortBy === sortKey && state.sortDir === "asc" ? "desc" : "asc";
+        state.sortBy = sortKey;
+        state.sortDir = nextDir;
+        fetchRows({ reset: true });
+      },
+      selectRow(row) {
+        openSidePanel(row, "coordonnees");
+      },
       openFolder,
       editClient() {
         options.openStudyQuote?.();
+      },
+      exportClientPdf(clientId) {
+        exportClientsPdfPlaceholderV1(clientId);
+        setMessage("Generation PDF demandee (flux existant).", false);
+        render();
+      },
+      openOrders(clientId) {
+        const target = state.displayedRows.find((item) => item.clientId === clientId);
+        if (target) openSidePanel(target, "commande");
+      },
+      openBilling(clientId) {
+        const target = state.displayedRows.find((item) => item.clientId === clientId);
+        if (target) openSidePanel(target, "etat");
+      },
+      openPayments(clientId) {
+        const target = state.displayedRows.find((item) => item.clientId === clientId);
+        if (target) openSidePanel(target, "paiement");
+      },
+      openPlanning(clientId) {
+        const target = state.displayedRows.find((item) => item.clientId === clientId);
+        if (target) openSidePanel(target, "planning");
+      },
+      openSav(clientId) {
+        const target = state.displayedRows.find((item) => item.clientId === clientId);
+        if (target) openSidePanel(target, "historique");
       },
       openStudyQuote() {
         options.openStudyQuote?.();
@@ -287,6 +733,9 @@ export function createCrmClientsPageV1(options) {
       }
     });
 
+    renderSidePanel(tableLayout);
+    container.appendChild(tableLayout);
+
     const pagination = document.createElement("div");
     pagination.className = "crm-clients-pagination-v1";
     const totalPages = Math.max(1, Math.ceil(state.total / state.pageSize));
@@ -294,36 +743,46 @@ export function createCrmClientsPageV1(options) {
     previous.type = "button";
     previous.className = "secondary-action";
     previous.textContent = "Page precedente";
-    previous.disabled = state.page <= 1 || state.loading;
+    previous.disabled = state.page <= 1 || state.loading || state.loadingMore;
     previous.addEventListener("click", () => {
       state.page = Math.max(1, state.page - 1);
-      fetchRows();
+      fetchRows({ reset: true });
     });
 
     const next = document.createElement("button");
     next.type = "button";
     next.className = "secondary-action";
     next.textContent = "Page suivante";
-    next.disabled = state.page >= totalPages || state.loading;
+    next.disabled = state.page >= totalPages || state.loading || state.loadingMore;
     next.addEventListener("click", () => {
       state.page += 1;
-      fetchRows();
+      fetchRows({ reset: true });
+    });
+
+    const loadMore = document.createElement("button");
+    loadMore.type = "button";
+    loadMore.className = "secondary-action";
+    loadMore.textContent = state.loadingMore ? "Chargement..." : "Pagination auto: charger plus";
+    loadMore.disabled = state.loading || state.loadingMore || state.loadedCount >= state.total;
+    loadMore.addEventListener("click", () => {
+      loadMoreRows();
     });
 
     const info = document.createElement("span");
-    info.textContent = `Page ${state.page}/${totalPages} | ${state.total} client(s)`;
+    info.textContent = `Page ${state.page}/${totalPages} | ${state.loadedCount}/${state.total} dossier(s) charges`;
     pagination.appendChild(previous);
     pagination.appendChild(info);
     pagination.appendChild(next);
+    pagination.appendChild(loadMore);
     container.appendChild(pagination);
   }
 
   return {
     mount() {
-      fetchRows();
+      fetchRows({ reset: true });
     },
     refresh() {
-      fetchRows();
+      fetchRows({ reset: true });
     }
   };
 }

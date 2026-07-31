@@ -1,5 +1,5 @@
 import { renderWattuneedIntegrationV1 } from "./integrations/WattuneedIntegrationV1.js";
-import { createCrmClientsPageV1 } from "./clients/CrmClientsPageV1.js";
+import { createCrmClientsPageV1 } from "./clients/CrmClientsPageV1.js?cb=20260731-crm-main-table-v2";
 
 const CRM_MODULES = [
   { id: "clients", title: "Clients", subtitle: "Suivi des dossiers clients", icon: "👥" },
@@ -1510,7 +1510,7 @@ export function createCrmWorkspace(options = {}) {
   const openStudyQuote = typeof options.openStudyQuote === "function" ? options.openStudyQuote : (() => {});
   const openProjectByStorageKey = typeof options.openProjectByStorageKey === "function" ? options.openProjectByStorageKey : (() => {});
 
-  let activeModule = "dashboard";
+  let activeModule = "clients";
   let emailStatus = { ...DEFAULT_EMAIL_STATUS };
   let excelStatus = { ...DEFAULT_EXCEL_STATUS };
   let gmailInsights = {
@@ -2509,7 +2509,6 @@ export function createCrmWorkspace(options = {}) {
 
   return {
     mount() {
-      activeModule = "dashboard";
       render();
       loadEmailStatus();
       loadGmailInsights();

@@ -1,12 +1,126 @@
 from __future__ import annotations
 
+import json
 from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
-from backend.models import Client, Etude, GmailImportedDocument, Projet, SupplierOrder, SupplierOrderDocument, SupplierOrderItem
+from backend.models import (
+    Client,
+    CrmClientDocument,
+    CrmClientHistoryEvent,
+    CrmClientPayment,
+    CrmClientPlanning,
+    CrmClientProfile,
+    CrmClientSavTicket,
+    CrmClientWorkflowStatus,
+    CrmPaymentStatus,
+    CrmSavStatus,
+    Etude,
+    GmailImportedDocument,
+    Projet,
+    SupplierOrder,
+    SupplierOrderDocument,
+    SupplierOrderItem,
+)
+
+
+CRM_CLIENT_STATUSES_V1 = [
+    CrmClientWorkflowStatus.PROSPECT,
+    CrmClientWorkflowStatus.STUDY_IN_PROGRESS,
+    CrmClientWorkflowStatus.QUOTE_SENT,
+    CrmClientWorkflowStatus.QUOTE_SIGNED,
+    CrmClientWorkflowStatus.DEPOSIT_RECEIVED,
+    CrmClientWorkflowStatus.SUPPLIER_ORDER_TO_DO,
+    CrmClientWorkflowStatus.SUPPLIER_ORDER_PLACED,
+    CrmClientWorkflowStatus.MATERIAL_RECEIVED,
+    CrmClientWorkflowStatus.INSTALLATION_TO_PLAN,
+    CrmClientWorkflowStatus.INSTALLATION_PLANNED,
+    CrmClientWorkflowStatus.INSTALLATION_DONE,
+    CrmClientWorkflowStatus.BALANCE_TO_COLLECT,
+    CrmClientWorkflowStatus.FILE_DONE,
+    CrmClientWorkflowStatus.AFTER_SALES_OPEN,
+    CrmClientWorkflowStatus.FILE_CANCELLED,
+]
+
+
+def _safe_json_loads(value: str | None, fallback: Any) -> Any:
+    if not value:
+        return fallback
+    try:
+        return json.loads(value)
+    except (TypeError, ValueError):
+        return fallback
+
+
+def _default_profile() -> dict[str, Any]:
+    return {
+        "workflowStatus": CrmClientWorkflowStatus.PROSPECT,
+        "installerName": "",
+        "installationDate": None,
+        "installationPowerKwc": 0.0,
+        "batteryLabel": "Sans batterie",
+        "quoteTotalHt": 0.0,
+        "quoteTotalVat": 0.0,
+        "quoteTotalTtc": 0.0,
+        "wattuneedReference": "",
+        "wattuneedAmountTtc": 0.0,
+        "supplierOrderStatus": "",
+        "remainingToPay": 0.0,
+        "paymentStatus": CrmPaymentStatus.PENDING,
+        "serviceStatus": "Ouvert",
+        "billingAddressLine": "",
+        "billingPostalCode": "",
+        "billingCity": "",
+        "housingType": "",
+        "annualConsumptionKwh": 0,
+        "meterType": "",
+        "notes": "",
+        "leadOrigin": "",
+        "salesOwner": "",
+        "rawClientImportText": "",
+        "validatedFields": {},
+        "lastUpdatedBy": ""
+    }
+
+
+def _profile_to_payload(profile: CrmClientProfile | None) -> dict[str, Any]:
+    payload = _default_profile()
+    if not profile:
+        return payload
+    payload.update(
+        {
+            "workflowStatus": profile.workflow_status,
+            "installerName": profile.installer_name or "",
+            "installationDate": _iso(profile.installation_date),
+            "installationPowerKwc": _safe_number(profile.installation_power_kwc),
+            "batteryLabel": profile.battery_label or "Sans batterie",
+            "quoteTotalHt": _safe_number(profile.quote_total_ht),
+            "quoteTotalVat": _safe_number(profile.quote_total_vat),
+            "quoteTotalTtc": _safe_number(profile.quote_total_ttc),
+            "wattuneedReference": profile.wattuneed_reference or "",
+            "wattuneedAmountTtc": _safe_number(profile.wattuneed_amount_ttc),
+            "supplierOrderStatus": profile.supplier_order_status or "",
+            "remainingToPay": _safe_number(profile.remaining_to_pay),
+            "paymentStatus": profile.payment_status or CrmPaymentStatus.PENDING,
+            "serviceStatus": profile.service_status or "Ouvert",
+            "billingAddressLine": profile.billing_address_line or "",
+            "billingPostalCode": profile.billing_postal_code or "",
+            "billingCity": profile.billing_city or "",
+            "housingType": profile.housing_type or "",
+            "annualConsumptionKwh": int(profile.annual_consumption_kwh or 0),
+            "meterType": profile.meter_type or "",
+            "notes": profile.notes or "",
+            "leadOrigin": profile.lead_origin or "",
+            "salesOwner": profile.sales_owner or "",
+            "rawClientImportText": profile.raw_client_import_text or "",
+            "validatedFields": _safe_json_loads(profile.validated_fields_json, {}),
+            "lastUpdatedBy": profile.last_updated_by or "",
+        }
+    )
+    return payload
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -119,7 +233,16 @@ def _summarize_equipment(items: list[dict[str, Any]]) -> str:
     return " | ".join(lines)
 
 
-def _aggregate_row_v1(client: dict[str, Any], quotations: list[dict[str, Any]], supplier_orders: list[dict[str, Any]], documents: list[dict[str, Any]]) -> dict[str, Any]:
+def _aggregate_row_v1(
+    client: dict[str, Any],
+    quotations: list[dict[str, Any]],
+    supplier_orders: list[dict[str, Any]],
+    documents: list[dict[str, Any]],
+    profile: dict[str, Any] | None = None,
+    planning: dict[str, Any] | None = None,
+    payment_summary: dict[str, Any] | None = None,
+    sav_summary: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     valid_quotes = [q for q in quotations if str(q.get("status") or "").lower() not in ("cancelled", "replaced")]
     quotation_ht = sum(_safe_number(q.get("totalHt")) for q in valid_quotes)
     quotation_vat = sum(_safe_number(q.get("totalVat")) for q in valid_quotes)
@@ -158,8 +281,14 @@ def _aggregate_row_v1(client: dict[str, Any], quotations: list[dict[str, Any]], 
     if _looks_like_technical_identifier(display_name):
         display_name = "Client a identifier"
 
+    profile_data = profile or _default_profile()
+    planning_data = planning or {}
+    payment_data = payment_summary or {"remainingToPay": 0.0, "paymentState": CrmPaymentStatus.PENDING}
+    sav_data = sav_summary or {"status": "Ouvert"}
+
     return {
         "clientId": client.get("id"),
+        "dossierReference": client.get("projectReference") or client.get("reference"),
         "clientReference": client.get("reference"),
         "fullName": display_name,
         "firstName": client.get("firstName") or "",
@@ -196,12 +325,29 @@ def _aggregate_row_v1(client: dict[str, Any], quotations: list[dict[str, Any]], 
             for item in (order.get("items") or [])
         ]),
         "documentCount": len(documents),
-        "status": _status_label([str(order.get("status") or "") for order in active_supplier], bool(valid_quotes), False),
+        "status": profile_data.get("workflowStatus") or _status_label([str(order.get("status") or "") for order in active_supplier], bool(valid_quotes), False),
+        "installationPowerKwc": _safe_number(profile_data.get("installationPowerKwc") or 0),
+        "batteryLabel": profile_data.get("batteryLabel") or "Sans batterie",
+        "quoteAmountHt": _safe_number(profile_data.get("quoteTotalHt") or quotation_ht),
+        "quoteVatAmount": _safe_number(profile_data.get("quoteTotalVat") or quotation_vat),
+        "quoteAmountTtc": _safe_number(profile_data.get("quoteTotalTtc") or quotation_ttc),
+        "wattuneedOrderReference": profile_data.get("wattuneedReference") or (refs[0] if refs else ""),
+        "wattuneedOrderAmountTtc": _safe_number(profile_data.get("wattuneedAmountTtc") or supplier_ttc),
+        "supplierOrderState": profile_data.get("supplierOrderStatus") or (active_supplier[0].get("status") if active_supplier else ""),
+        "installationDate": planning_data.get("plannedDate") or profile_data.get("installationDate"),
+        "installerName": planning_data.get("installerName") or profile_data.get("installerName") or "",
+        "remainingToPay": _safe_number(payment_data.get("remainingToPay") or profile_data.get("remainingToPay") or 0),
+        "paymentState": payment_data.get("paymentState") or profile_data.get("paymentStatus") or CrmPaymentStatus.PENDING,
+        "savState": sav_data.get("status") or profile_data.get("serviceStatus") or "Ouvert",
         "updatedAt": latest_update,
         "responsible": client.get("responsible") or "",
         "supplierOrders": active_supplier,
         "documents": documents,
         "quotations": quotations,
+        "profile": profile_data,
+        "planning": planning_data,
+        "paymentSummary": payment_data,
+        "savSummary": sav_data,
     }
 
 
@@ -226,6 +372,115 @@ def _row_search_blob(row: dict[str, Any]) -> str:
     return _normalize_search_text(" ".join([str(token or "") for token in base_tokens]))
 
 
+def _ensure_client_profile(db: Session, client_id: str) -> CrmClientProfile:
+    profile = db.execute(select(CrmClientProfile).where(CrmClientProfile.client_id == client_id).limit(1)).scalar_one_or_none()
+    if profile:
+        return profile
+    profile = CrmClientProfile(client_id=client_id)
+    db.add(profile)
+    db.flush()
+    return profile
+
+
+def _add_history_event(
+    db: Session,
+    *,
+    client_id: str,
+    action: str,
+    old_value: Any = None,
+    new_value: Any = None,
+    source: str = "CRM",
+    user_name: str = "Utilisateur",
+) -> None:
+    event = CrmClientHistoryEvent(
+        client_id=client_id,
+        action=str(action or "Mise à jour"),
+        old_value=json.dumps(old_value, ensure_ascii=False) if old_value is not None else None,
+        new_value=json.dumps(new_value, ensure_ascii=False) if new_value is not None else None,
+        source=source,
+        user_name=user_name,
+    )
+    db.add(event)
+
+
+def update_crm_client_status_v1(db: Session, client_id: str, status_label: str, user_name: str = "Utilisateur") -> dict[str, Any]:
+    client = db.execute(select(Client).where(Client.id == client_id).limit(1)).scalar_one_or_none()
+    if client is None:
+        raise LookupError("Client introuvable.")
+
+    profile = _ensure_client_profile(db, client_id)
+    old = profile.workflow_status
+    profile.workflow_status = str(status_label or CrmClientWorkflowStatus.PROSPECT)
+    profile.last_updated_by = user_name
+    _add_history_event(
+        db,
+        client_id=client_id,
+        action="Modification statut",
+        old_value={"workflowStatus": old},
+        new_value={"workflowStatus": profile.workflow_status},
+        source="TABLEAU_CRM",
+        user_name=user_name,
+    )
+    db.commit()
+    return {"clientId": client_id, "workflowStatus": profile.workflow_status}
+
+
+def update_crm_client_profile_v1(db: Session, client_id: str, payload: dict[str, Any], user_name: str = "Utilisateur") -> dict[str, Any]:
+    client = db.execute(select(Client).where(Client.id == client_id).limit(1)).scalar_one_or_none()
+    if client is None:
+        raise LookupError("Client introuvable.")
+
+    profile = _ensure_client_profile(db, client_id)
+    old_payload = _profile_to_payload(profile)
+
+    profile.workflow_status = str(payload.get("workflowStatus") or profile.workflow_status or CrmClientWorkflowStatus.PROSPECT)
+    profile.installer_name = str(payload.get("installerName") or "").strip() or None
+    profile.battery_label = str(payload.get("batteryLabel") or "").strip() or None
+    profile.quote_total_ht = _safe_number(payload.get("quoteTotalHt"))
+    profile.quote_total_vat = _safe_number(payload.get("quoteTotalVat"))
+    profile.quote_total_ttc = _safe_number(payload.get("quoteTotalTtc"))
+    profile.wattuneed_reference = str(payload.get("wattuneedReference") or "").strip() or None
+    profile.wattuneed_amount_ttc = _safe_number(payload.get("wattuneedAmountTtc"))
+    profile.supplier_order_status = str(payload.get("supplierOrderStatus") or "").strip() or None
+    profile.installation_power_kwc = _safe_number(payload.get("installationPowerKwc"))
+    profile.remaining_to_pay = _safe_number(payload.get("remainingToPay"))
+    profile.payment_status = str(payload.get("paymentStatus") or profile.payment_status or CrmPaymentStatus.PENDING)
+    profile.service_status = str(payload.get("serviceStatus") or profile.service_status or "Ouvert")
+    profile.billing_address_line = str(payload.get("billingAddressLine") or "").strip() or None
+    profile.billing_postal_code = str(payload.get("billingPostalCode") or "").strip() or None
+    profile.billing_city = str(payload.get("billingCity") or "").strip() or None
+    profile.housing_type = str(payload.get("housingType") or "").strip() or None
+    profile.annual_consumption_kwh = int(_safe_number(payload.get("annualConsumptionKwh")) or 0)
+    profile.meter_type = str(payload.get("meterType") or "").strip() or None
+    profile.notes = str(payload.get("notes") or "").strip() or None
+    profile.lead_origin = str(payload.get("leadOrigin") or "").strip() or None
+    profile.sales_owner = str(payload.get("salesOwner") or "").strip() or None
+    profile.raw_client_import_text = str(payload.get("rawClientImportText") or "").strip() or None
+    profile.validated_fields_json = json.dumps(payload.get("validatedFields") or {}, ensure_ascii=False)
+    profile.last_updated_by = user_name
+
+    install_date_raw = payload.get("installationDate")
+    if install_date_raw:
+        try:
+            profile.installation_date = datetime.fromisoformat(str(install_date_raw).replace("Z", "+00:00"))
+        except ValueError:
+            profile.installation_date = None
+    else:
+        profile.installation_date = None
+
+    _add_history_event(
+        db,
+        client_id=client_id,
+        action="Mise à jour fiche client",
+        old_value=old_payload,
+        new_value=_profile_to_payload(profile),
+        source="FICHE_CLIENT",
+        user_name=user_name,
+    )
+    db.commit()
+    return {"clientId": client_id, "profile": _profile_to_payload(profile)}
+
+
 def get_crm_clients_table_v1(
     db: Session,
     *,
@@ -236,6 +491,20 @@ def get_crm_clients_table_v1(
     city: str | None = None,
     vat_rate: float | None = None,
     with_battery: bool | None = None,
+    search_name: str | None = None,
+    search_phone: str | None = None,
+    search_address: str | None = None,
+    search_dossier_ref: str | None = None,
+    search_wattuneed_ref: str | None = None,
+    department: str | None = None,
+    min_power_kwc: float | None = None,
+    max_power_kwc: float | None = None,
+    installer: str | None = None,
+    payment_state: str | None = None,
+    supplier_state: str | None = None,
+    installation_date_from: str | None = None,
+    installation_date_to: str | None = None,
+    quick_filter: str | None = None,
     sort_by: str = "updatedAt",
     sort_dir: str = "desc",
 ) -> dict[str, Any]:
@@ -261,6 +530,24 @@ def get_crm_clients_table_v1(
     for doc in gmail_docs:
         if doc.client_id:
             gmail_docs_by_client.setdefault(doc.client_id, []).append(doc)
+
+    profile_rows = db.execute(select(CrmClientProfile)).scalars().all()
+    profiles_by_client = {item.client_id: item for item in profile_rows}
+
+    planning_rows = db.execute(select(CrmClientPlanning)).scalars().all()
+    planning_by_client: dict[str, list[CrmClientPlanning]] = {}
+    for row in planning_rows:
+        planning_by_client.setdefault(row.client_id, []).append(row)
+
+    payment_rows = db.execute(select(CrmClientPayment)).scalars().all()
+    payments_by_client: dict[str, list[CrmClientPayment]] = {}
+    for row in payment_rows:
+        payments_by_client.setdefault(row.client_id, []).append(row)
+
+    sav_rows = db.execute(select(CrmClientSavTicket)).scalars().all()
+    sav_by_client: dict[str, list[CrmClientSavTicket]] = {}
+    for row in sav_rows:
+        sav_by_client.setdefault(row.client_id, []).append(row)
 
     orders_by_client: dict[str, list[dict[str, Any]]] = {}
     latest_sync_at: datetime | None = None
@@ -319,9 +606,49 @@ def get_crm_clients_table_v1(
     for client in client_rows:
         project = client.projets[0] if client.projets else None
         address = project.adresse_site if project and project.adresse_site else None
+        profile_payload = _profile_to_payload(profiles_by_client.get(client.id))
+
+        latest_plan = sorted(
+            planning_by_client.get(client.id, []),
+            key=lambda item: item.date_modification or item.date_creation,
+            reverse=True,
+        )[0] if planning_by_client.get(client.id) else None
+
+        planning_payload = {
+            "plannedDate": _iso(latest_plan.planned_date) if latest_plan else None,
+            "installerName": latest_plan.installer_name if latest_plan else profile_payload.get("installerName", ""),
+            "status": latest_plan.intervention_status if latest_plan else "À planifier",
+            "team": latest_plan.team_name if latest_plan else "",
+            "vehicle": latest_plan.vehicle_name if latest_plan else "",
+            "estimatedDurationHours": _safe_number(latest_plan.estimated_duration_hours) if latest_plan else 0,
+            "clientConfirmation": bool(latest_plan.client_confirmation) if latest_plan else False,
+        }
+
+        client_payments = payments_by_client.get(client.id, [])
+        total_paid = sum(_safe_number(p.amount) for p in client_payments if str(p.status or "").strip().lower() in ("reçu", "partiel", "received"))
+        quoted_ttc = _safe_number(profile_payload.get("quoteTotalTtc"))
+        remaining_to_pay = quoted_ttc - total_paid
+        if remaining_to_pay < 0:
+            remaining_to_pay = 0
+        payment_payload = {
+            "remainingToPay": remaining_to_pay,
+            "paymentState": profile_payload.get("paymentStatus") or CrmPaymentStatus.PENDING,
+            "totalPaid": total_paid,
+            "paymentsCount": len(client_payments),
+        }
+
+        client_sav = sav_by_client.get(client.id, [])
+        open_sav = [item for item in client_sav if str(item.status or "").lower() not in ("résolu", "fermé", "resolu", "closed")]
+        sav_payload = {
+            "status": "SAV ouvert" if open_sav else (profile_payload.get("serviceStatus") or "Ouvert"),
+            "openTickets": len(open_sav),
+            "totalTickets": len(client_sav),
+        }
+
         client_payload = {
             "id": client.id,
             "reference": client.reference,
+            "projectReference": project.reference if project else client.reference,
             "firstName": client.prenom or "",
             "lastName": client.nom or "",
             "company": client.raison_sociale or "",
@@ -353,11 +680,46 @@ def get_crm_clients_table_v1(
             reverse=True,
         )
 
-        rows.append(_aggregate_row_v1(client_payload, [], supplier_rows, row_documents))
+        rows.append(
+            _aggregate_row_v1(
+                client_payload,
+                [],
+                supplier_rows,
+                row_documents,
+                profile=profile_payload,
+                planning=planning_payload,
+                payment_summary=payment_payload,
+                sav_summary=sav_payload,
+            )
+        )
 
     search_token = _normalize_search_text(search)
     if search_token:
         rows = [row for row in rows if search_token in _row_search_blob(row)]
+
+    if search_name:
+        name_token = _normalize_search_text(search_name)
+        rows = [
+            row
+            for row in rows
+            if name_token in _normalize_search_text(f"{row.get('firstName')} {row.get('lastName')} {row.get('fullName')}")
+        ]
+
+    if search_phone:
+        phone_token = _normalize_phone(search_phone)
+        rows = [row for row in rows if phone_token in _normalize_phone(row.get("phone"))]
+
+    if search_address:
+        address_token = _normalize_search_text(search_address)
+        rows = [row for row in rows if address_token in _normalize_search_text(f"{row.get('address')} {row.get('postalCode')} {row.get('city')}")]
+
+    if search_dossier_ref:
+        dossier_token = _normalize_search_text(search_dossier_ref)
+        rows = [row for row in rows if dossier_token in _normalize_search_text(row.get("dossierReference"))]
+
+    if search_wattuneed_ref:
+        wref_token = _normalize_search_text(search_wattuneed_ref)
+        rows = [row for row in rows if wref_token in _normalize_search_text(row.get("wattuneedOrderReference"))]
 
     if status:
         filter_value = _normalize_search_text(status)
@@ -366,6 +728,10 @@ def get_crm_clients_table_v1(
     if city:
         city_token = _normalize_search_text(city)
         rows = [row for row in rows if city_token in _normalize_search_text(row.get("city"))]
+
+    if department:
+        dep_token = _normalize_search_text(department)
+        rows = [row for row in rows if _normalize_search_text(str(row.get("postalCode") or "")[:2]) == dep_token]
 
     if vat_rate is not None:
         rows = [
@@ -383,6 +749,68 @@ def get_crm_clients_table_v1(
             return False
 
         rows = [row for row in rows if has_battery(row) == bool(with_battery)]
+
+    if min_power_kwc is not None:
+        rows = [row for row in rows if _safe_number(row.get("installationPowerKwc")) >= _safe_number(min_power_kwc)]
+
+    if max_power_kwc is not None:
+        rows = [row for row in rows if _safe_number(row.get("installationPowerKwc")) <= _safe_number(max_power_kwc)]
+
+    if installer:
+        installer_token = _normalize_search_text(installer)
+        rows = [row for row in rows if installer_token in _normalize_search_text(row.get("installerName"))]
+
+    if payment_state:
+        payment_token = _normalize_search_text(payment_state)
+        rows = [row for row in rows if payment_token == _normalize_search_text(row.get("paymentState"))]
+
+    if supplier_state:
+        supplier_token = _normalize_search_text(supplier_state)
+        rows = [row for row in rows if supplier_token in _normalize_search_text(row.get("supplierOrderState"))]
+
+    if installation_date_from:
+        rows = [row for row in rows if str(row.get("installationDate") or "") >= str(installation_date_from)]
+
+    if installation_date_to:
+        rows = [row for row in rows if str(row.get("installationDate") or "") <= str(installation_date_to)]
+
+    quick = _normalize_search_text(quick_filter or "")
+    if quick == "incomplete":
+        rows = [row for row in rows if not row.get("phone") or not row.get("email") or not row.get("address")]
+    elif quick == "to_follow_up":
+        rows = [
+            row
+            for row in rows
+            if _normalize_search_text(row.get("status"))
+            in {
+                _normalize_search_text(CrmClientWorkflowStatus.QUOTE_SENT),
+                _normalize_search_text(CrmClientWorkflowStatus.BALANCE_TO_COLLECT),
+            }
+        ]
+    elif quick == "order_waiting":
+        rows = [
+            row
+            for row in rows
+            if _normalize_search_text(row.get("status"))
+            in {
+                _normalize_search_text(CrmClientWorkflowStatus.SUPPLIER_ORDER_TO_DO),
+                _normalize_search_text(CrmClientWorkflowStatus.SUPPLIER_ORDER_PLACED),
+            }
+        ]
+    elif quick == "install_to_plan":
+        rows = [
+            row
+            for row in rows
+            if _normalize_search_text(row.get("status"))
+            in {
+                _normalize_search_text(CrmClientWorkflowStatus.INSTALLATION_TO_PLAN),
+                _normalize_search_text(CrmClientWorkflowStatus.INSTALLATION_PLANNED),
+            }
+        ]
+    elif quick == "payment_waiting":
+        rows = [row for row in rows if _safe_number(row.get("remainingToPay")) > 0]
+    elif quick == "sav_open":
+        rows = [row for row in rows if _normalize_search_text(row.get("savState")) == _normalize_search_text("SAV ouvert")]
 
     reverse = str(sort_dir or "desc").lower() != "asc"
 
@@ -402,6 +830,12 @@ def get_crm_clients_table_v1(
         if sort_by == "orderDate":
             first_order = (item.get("supplierOrders") or [{}])[0]
             return (str(first_order.get("orderDate") or ""), item.get("clientId"))
+        if sort_by == "installationPowerKwc":
+            return (_safe_number(item.get("installationPowerKwc")), item.get("clientId"))
+        if sort_by == "installationDate":
+            return (str(item.get("installationDate") or ""), item.get("clientId"))
+        if sort_by == "remainingToPay":
+            return (_safe_number(item.get("remainingToPay")), item.get("clientId"))
         return (str(item.get("updatedAt") or ""), item.get("clientId"))
 
     rows = sorted(rows, key=sort_key, reverse=reverse)
@@ -426,6 +860,101 @@ def get_crm_client_folder_v1(db: Session, client_id: str) -> dict[str, Any]:
     target = next((row for row in data["rows"] if row.get("clientId") == client_id), None)
     if target is None:
         raise LookupError("Client introuvable pour le dossier CRM V1.")
+
+    profile = db.execute(select(CrmClientProfile).where(CrmClientProfile.client_id == client_id).limit(1)).scalar_one_or_none()
+    profile_payload = _profile_to_payload(profile)
+
+    planning_rows = db.execute(
+        select(CrmClientPlanning).where(CrmClientPlanning.client_id == client_id).order_by(CrmClientPlanning.date_creation.desc())
+    ).scalars().all()
+    payments = db.execute(
+        select(CrmClientPayment).where(CrmClientPayment.client_id == client_id).order_by(CrmClientPayment.date_creation.desc())
+    ).scalars().all()
+    sav_rows = db.execute(
+        select(CrmClientSavTicket).where(CrmClientSavTicket.client_id == client_id).order_by(CrmClientSavTicket.opened_at.desc())
+    ).scalars().all()
+    history_rows = db.execute(
+        select(CrmClientHistoryEvent).where(CrmClientHistoryEvent.client_id == client_id).order_by(CrmClientHistoryEvent.occurred_at.desc())
+    ).scalars().all()
+    crm_docs = db.execute(
+        select(CrmClientDocument).where(CrmClientDocument.client_id == client_id).order_by(CrmClientDocument.created_at.desc())
+    ).scalars().all()
+
+    planning_payload = [
+        {
+            "id": row.id,
+            "date": _iso(row.planned_date),
+            "time": row.planned_time,
+            "durationHours": _safe_number(row.estimated_duration_hours),
+            "installer": row.installer_name,
+            "team": row.team_name,
+            "vehicle": row.vehicle_name,
+            "status": row.intervention_status,
+            "comment": row.comment,
+            "clientConfirmation": bool(row.client_confirmation),
+        }
+        for row in planning_rows
+    ]
+
+    payments_payload = [
+        {
+            "id": row.id,
+            "type": row.payment_type or "",
+            "expectedDate": _iso(row.expected_date),
+            "receivedDate": _iso(row.received_date),
+            "amount": _safe_number(row.amount),
+            "method": row.payment_method or "",
+            "reference": row.reference or "",
+            "status": row.status,
+            "proof": row.proof_document_path or "",
+            "note": row.note or "",
+        }
+        for row in payments
+    ]
+
+    sav_payload = [
+        {
+            "id": row.id,
+            "ticketNumber": row.ticket_number,
+            "date": _iso(row.opened_at),
+            "priority": row.priority,
+            "description": row.description or "",
+            "photos": _safe_json_loads(row.photos_json, []),
+            "material": row.concerned_material or "",
+            "diagnostic": row.diagnostic or "",
+            "plannedIntervention": _iso(row.planned_intervention_at),
+            "technician": row.technician or "",
+            "status": row.status,
+            "resolution": row.resolution or "",
+        }
+        for row in sav_rows
+    ]
+
+    history_payload = [
+        {
+            "date": _iso(item.occurred_at),
+            "user": item.user_name,
+            "action": item.action,
+            "oldValue": _safe_json_loads(item.old_value, item.old_value),
+            "newValue": _safe_json_loads(item.new_value, item.new_value),
+            "source": item.source,
+            "label": item.action,
+        }
+        for item in history_rows
+    ]
+
+    custom_docs_payload = [
+        {
+            "documentId": item.id,
+            "documentType": item.document_type,
+            "filename": item.label or item.path_or_storage_id or "",
+            "storageId": item.path_or_storage_id or "",
+            "source": item.source or "crm",
+            "reference": item.linked_reference or "",
+            "date": _iso(item.created_at),
+        }
+        for item in crm_docs
+    ]
 
     equipment_rows: list[dict[str, Any]] = []
     for order in target.get("supplierOrders") or []:
@@ -454,6 +983,7 @@ def get_crm_client_folder_v1(db: Session, client_id: str) -> dict[str, Any]:
     return {
         "clientId": target.get("clientId"),
         "clientReference": target.get("clientReference"),
+        "availableStatuses": CRM_CLIENT_STATUSES_V1,
         "header": {
             "fullName": target.get("fullName"),
             "company": target.get("company"),
@@ -463,6 +993,26 @@ def get_crm_client_folder_v1(db: Session, client_id: str) -> dict[str, Any]:
             "status": target.get("status"),
             "createdAt": "",
             "responsible": target.get("responsible") or "",
+        },
+        "clientInfo": {
+            "firstName": target.get("firstName"),
+            "lastName": target.get("lastName"),
+            "phone": target.get("phone"),
+            "email": target.get("email"),
+            "address": target.get("address"),
+            "postalCode": target.get("postalCode"),
+            "city": target.get("city"),
+            "billingAddressLine": profile_payload.get("billingAddressLine"),
+            "billingPostalCode": profile_payload.get("billingPostalCode"),
+            "billingCity": profile_payload.get("billingCity"),
+            "housingType": profile_payload.get("housingType"),
+            "annualConsumptionKwh": profile_payload.get("annualConsumptionKwh"),
+            "meterType": profile_payload.get("meterType"),
+            "notes": profile_payload.get("notes"),
+            "leadOrigin": profile_payload.get("leadOrigin"),
+            "salesOwner": profile_payload.get("salesOwner"),
+            "rawClientImportText": profile_payload.get("rawClientImportText"),
+            "validatedFields": profile_payload.get("validatedFields"),
         },
         "overview": {
             "quotationTtc": (target.get("quotationTotals") or {}).get("ttc", 0),
@@ -476,16 +1026,234 @@ def get_crm_client_folder_v1(db: Session, client_id: str) -> dict[str, Any]:
             "nextAction": "Verifier les anomalies" if anomalies else "Suivi standard",
             "vatBreakdown": target.get("vatBreakdown") or [],
         },
+        "study": {
+            "roof": "Source projet existante",
+            "layout": "Source projet existante",
+            "panels": "Source projet existante",
+            "powerKwc": target.get("installationPowerKwc"),
+            "production": "Source calcul existante",
+            "materials": "Source devis/commande existante",
+            "financial": "Source analyse existante",
+            "quote": "Source devis existante",
+            "pdfReport": "Source PDF V2 existante",
+        },
         "supplierOrders": target.get("supplierOrders") or [],
         "equipment": equipment_rows,
-        "documents": target.get("documents") or [],
+        "documents": (target.get("documents") or []) + custom_docs_payload,
+        "planning": planning_payload,
+        "payments": payments_payload,
+        "sav": sav_payload,
+        "profile": profile_payload,
         "anomalies": anomalies,
-        "history": [
+        "history": history_payload or [
             {
                 "date": target.get("updatedAt"),
                 "label": "Derniere mise a jour du dossier CRM",
+                "user": "system",
+                "action": "Derniere mise a jour",
+                "oldValue": None,
+                "newValue": None,
+                "source": "CRM",
             }
         ],
+        "tabs": [
+            "Informations client",
+            "Étude photovoltaïque",
+            "Devis",
+            "Commande Wattuneed",
+            "Matériel",
+            "Dossier poseur",
+            "Planning pose",
+            "Photos",
+            "Facturation",
+            "Paiements",
+            "SAV",
+            "Documents",
+            "E-mails",
+            "Historique",
+            "Assistant IA",
+        ],
+    }
+
+
+def add_crm_client_planning_v1(db: Session, client_id: str, payload: dict[str, Any], user_name: str = "Utilisateur") -> dict[str, Any]:
+    client = db.execute(select(Client).where(Client.id == client_id).limit(1)).scalar_one_or_none()
+    if client is None:
+        raise LookupError("Client introuvable.")
+
+    planned_date = None
+    if payload.get("date"):
+        try:
+            planned_date = datetime.fromisoformat(str(payload.get("date")).replace("Z", "+00:00"))
+        except ValueError:
+            planned_date = None
+
+    row = CrmClientPlanning(
+        client_id=client_id,
+        planned_date=planned_date,
+        planned_time=str(payload.get("time") or "").strip() or None,
+        estimated_duration_hours=_safe_number(payload.get("durationHours")),
+        installer_name=str(payload.get("installer") or "").strip() or None,
+        team_name=str(payload.get("team") or "").strip() or None,
+        vehicle_name=str(payload.get("vehicle") or "").strip() or None,
+        intervention_status=str(payload.get("status") or "À planifier"),
+        comment=str(payload.get("comment") or "").strip() or None,
+        client_confirmation=bool(payload.get("clientConfirmation", False)),
+    )
+    db.add(row)
+    _add_history_event(
+        db,
+        client_id=client_id,
+        action="Pose planifiée",
+        old_value=None,
+        new_value=payload,
+        source="PLANNING",
+        user_name=user_name,
+    )
+    db.commit()
+    return {"planningId": row.id}
+
+
+def add_crm_client_payment_v1(db: Session, client_id: str, payload: dict[str, Any], user_name: str = "Utilisateur") -> dict[str, Any]:
+    client = db.execute(select(Client).where(Client.id == client_id).limit(1)).scalar_one_or_none()
+    if client is None:
+        raise LookupError("Client introuvable.")
+
+    expected_date = None
+    if payload.get("expectedDate"):
+        try:
+            expected_date = datetime.fromisoformat(str(payload.get("expectedDate")).replace("Z", "+00:00"))
+        except ValueError:
+            expected_date = None
+
+    received_date = None
+    if payload.get("receivedDate"):
+        try:
+            received_date = datetime.fromisoformat(str(payload.get("receivedDate")).replace("Z", "+00:00"))
+        except ValueError:
+            received_date = None
+
+    row = CrmClientPayment(
+        client_id=client_id,
+        payment_type=str(payload.get("type") or "").strip() or None,
+        expected_date=expected_date,
+        received_date=received_date,
+        amount=_safe_number(payload.get("amount")),
+        payment_method=str(payload.get("method") or "").strip() or None,
+        reference=str(payload.get("reference") or "").strip() or None,
+        status=str(payload.get("status") or CrmPaymentStatus.PENDING),
+        proof_document_path=str(payload.get("proof") or "").strip() or None,
+        note=str(payload.get("note") or "").strip() or None,
+    )
+    db.add(row)
+    _add_history_event(
+        db,
+        client_id=client_id,
+        action="Paiement ajouté",
+        old_value=None,
+        new_value=payload,
+        source="PAIEMENT",
+        user_name=user_name,
+    )
+    db.commit()
+    return {"paymentId": row.id}
+
+
+def add_crm_client_sav_ticket_v1(db: Session, client_id: str, payload: dict[str, Any], user_name: str = "Utilisateur") -> dict[str, Any]:
+    client = db.execute(select(Client).where(Client.id == client_id).limit(1)).scalar_one_or_none()
+    if client is None:
+        raise LookupError("Client introuvable.")
+
+    opened_at = datetime.now(timezone.utc)
+    if payload.get("date"):
+        try:
+            opened_at = datetime.fromisoformat(str(payload.get("date")).replace("Z", "+00:00"))
+        except ValueError:
+            opened_at = datetime.now(timezone.utc)
+
+    planned_intervention = None
+    if payload.get("plannedIntervention"):
+        try:
+            planned_intervention = datetime.fromisoformat(str(payload.get("plannedIntervention")).replace("Z", "+00:00"))
+        except ValueError:
+            planned_intervention = None
+
+    row = CrmClientSavTicket(
+        client_id=client_id,
+        ticket_number=str(payload.get("ticketNumber") or f"SAV-{client.reference}-{int(datetime.now(timezone.utc).timestamp())}"),
+        opened_at=opened_at,
+        priority=str(payload.get("priority") or "Moyenne"),
+        description=str(payload.get("description") or "").strip() or None,
+        photos_json=json.dumps(payload.get("photos") or [], ensure_ascii=False),
+        concerned_material=str(payload.get("material") or "").strip() or None,
+        diagnostic=str(payload.get("diagnostic") or "").strip() or None,
+        planned_intervention_at=planned_intervention,
+        technician=str(payload.get("technician") or "").strip() or None,
+        status=str(payload.get("status") or CrmSavStatus.NEW),
+        resolution=str(payload.get("resolution") or "").strip() or None,
+    )
+    db.add(row)
+    _add_history_event(
+        db,
+        client_id=client_id,
+        action="SAV ouvert",
+        old_value=None,
+        new_value=payload,
+        source="SAV",
+        user_name=user_name,
+    )
+    db.commit()
+    return {"savTicketId": row.id, "ticketNumber": row.ticket_number}
+
+
+def add_crm_client_document_v1(db: Session, client_id: str, payload: dict[str, Any], user_name: str = "Utilisateur") -> dict[str, Any]:
+    client = db.execute(select(Client).where(Client.id == client_id).limit(1)).scalar_one_or_none()
+    if client is None:
+        raise LookupError("Client introuvable.")
+
+    row = CrmClientDocument(
+        client_id=client_id,
+        document_type=str(payload.get("documentType") or "autre"),
+        label=str(payload.get("label") or "").strip() or None,
+        path_or_storage_id=str(payload.get("path") or "").strip() or None,
+        source=str(payload.get("source") or "crm"),
+        linked_reference=str(payload.get("linkedReference") or "").strip() or None,
+    )
+    db.add(row)
+    _add_history_event(
+        db,
+        client_id=client_id,
+        action="Document ajouté",
+        old_value=None,
+        new_value=payload,
+        source="DOCUMENT",
+        user_name=user_name,
+    )
+    db.commit()
+    return {"documentId": row.id}
+
+
+def build_installer_dossier_payload_v1(db: Session, client_id: str) -> dict[str, Any]:
+    folder = get_crm_client_folder_v1(db, client_id)
+    latest_planning = (folder.get("planning") or [{}])[0]
+    return {
+        "client": folder.get("header") or {},
+        "clientInfo": folder.get("clientInfo") or {},
+        "projectReference": folder.get("clientReference"),
+        "installationPowerKwc": folder.get("profile", {}).get("installationPowerKwc"),
+        "panelsCount": 0,
+        "installationDate": latest_planning.get("date") or folder.get("profile", {}).get("installationDate"),
+        "installer": latest_planning.get("installer") or folder.get("profile", {}).get("installerName"),
+        "materialPlanned": folder.get("equipment") or [],
+        "materialReceived": [
+            item for item in (folder.get("equipment") or []) if _normalize_search_text(item.get("status")) in {"livre", "recu", "received"}
+        ],
+        "singleLineDiagram": "Source schéma unifilaire existante",
+        "layoutPlan": "Source calepinage existante",
+        "photos": [item for item in (folder.get("documents") or []) if _normalize_search_text(item.get("documentType")) == "photo"],
+        "siteInstructions": folder.get("profile", {}).get("notes") or "",
+        "sctdContact": "SCTD Industries",
+        "pdfAttachments": folder.get("documents") or [],
     }
 
 

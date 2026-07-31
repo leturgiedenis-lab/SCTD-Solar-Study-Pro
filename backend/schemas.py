@@ -277,6 +277,7 @@ class CrmClientVatLineV1(BaseModel):
 
 class CrmClientTableRowV1(BaseModel):
     clientId: str
+    dossierReference: str = ""
     clientReference: str
     fullName: str
     firstName: str
@@ -296,6 +297,19 @@ class CrmClientTableRowV1(BaseModel):
     equipmentSummary: str = ""
     documentCount: int = 0
     status: str = "Prospect"
+    installationPowerKwc: float = 0
+    batteryLabel: str = "Sans batterie"
+    quoteAmountHt: float = 0
+    quoteVatAmount: float = 0
+    quoteAmountTtc: float = 0
+    wattuneedOrderReference: str = ""
+    wattuneedOrderAmountTtc: float = 0
+    supplierOrderState: str = ""
+    installationDate: Optional[str] = None
+    installerName: str = ""
+    remainingToPay: float = 0
+    paymentState: str = "En attente"
+    savState: str = "Ouvert"
     updatedAt: Optional[str] = None
     responsible: str = ""
     supplierOrders: list[dict] = Field(default_factory=list)
@@ -314,11 +328,105 @@ class CrmClientsTableResponseV1(BaseModel):
 class CrmClientFolderResponseV1(BaseModel):
     clientId: str
     clientReference: str
+    availableStatuses: list[str] = Field(default_factory=list)
     header: dict
+    clientInfo: dict = Field(default_factory=dict)
     overview: dict
+    study: dict = Field(default_factory=dict)
     supplierOrders: list[dict] = Field(default_factory=list)
     equipment: list[dict] = Field(default_factory=list)
     documents: list[dict] = Field(default_factory=list)
+    planning: list[dict] = Field(default_factory=list)
+    payments: list[dict] = Field(default_factory=list)
+    sav: list[dict] = Field(default_factory=list)
+    profile: dict = Field(default_factory=dict)
+    anomalies: list[str] = Field(default_factory=list)
+    history: list[dict] = Field(default_factory=list)
+    tabs: list[str] = Field(default_factory=list)
+
+
+class CrmClientStatusUpdateRequest(BaseModel):
+    status: str
+    userName: str = "Utilisateur"
+
+
+class CrmClientProfileUpdateRequest(BaseModel):
+    workflowStatus: Optional[str] = None
+    installerName: Optional[str] = None
+    installationDate: Optional[str] = None
+    installationPowerKwc: Optional[float] = None
+    batteryLabel: Optional[str] = None
+    quoteTotalHt: Optional[float] = None
+    quoteTotalVat: Optional[float] = None
+    quoteTotalTtc: Optional[float] = None
+    wattuneedReference: Optional[str] = None
+    wattuneedAmountTtc: Optional[float] = None
+    supplierOrderStatus: Optional[str] = None
+    remainingToPay: Optional[float] = None
+    paymentStatus: Optional[str] = None
+    serviceStatus: Optional[str] = None
+    billingAddressLine: Optional[str] = None
+    billingPostalCode: Optional[str] = None
+    billingCity: Optional[str] = None
+    housingType: Optional[str] = None
+    annualConsumptionKwh: Optional[int] = None
+    meterType: Optional[str] = None
+    notes: Optional[str] = None
+    leadOrigin: Optional[str] = None
+    salesOwner: Optional[str] = None
+    rawClientImportText: Optional[str] = None
+    validatedFields: dict = Field(default_factory=dict)
+    userName: str = "Utilisateur"
+
+
+class CrmClientPlanningCreateRequest(BaseModel):
+    date: Optional[str] = None
+    time: Optional[str] = None
+    durationHours: Optional[float] = None
+    installer: Optional[str] = None
+    team: Optional[str] = None
+    vehicle: Optional[str] = None
+    status: Optional[str] = None
+    comment: Optional[str] = None
+    clientConfirmation: bool = False
+    userName: str = "Utilisateur"
+
+
+class CrmClientPaymentCreateRequest(BaseModel):
+    type: Optional[str] = None
+    expectedDate: Optional[str] = None
+    receivedDate: Optional[str] = None
+    amount: float = 0
+    method: Optional[str] = None
+    reference: Optional[str] = None
+    status: Optional[str] = None
+    proof: Optional[str] = None
+    note: Optional[str] = None
+    userName: str = "Utilisateur"
+
+
+class CrmClientSavCreateRequest(BaseModel):
+    ticketNumber: Optional[str] = None
+    date: Optional[str] = None
+    priority: Optional[str] = None
+    description: Optional[str] = None
+    photos: list[str] = Field(default_factory=list)
+    material: Optional[str] = None
+    diagnostic: Optional[str] = None
+    plannedIntervention: Optional[str] = None
+    technician: Optional[str] = None
+    status: Optional[str] = None
+    resolution: Optional[str] = None
+    userName: str = "Utilisateur"
+
+
+class CrmClientDocumentCreateRequest(BaseModel):
+    documentType: str
+    label: Optional[str] = None
+    path: Optional[str] = None
+    source: Optional[str] = None
+    linkedReference: Optional[str] = None
+    userName: str = "Utilisateur"
 
 
 class ExcelConnectResponse(BaseModel):

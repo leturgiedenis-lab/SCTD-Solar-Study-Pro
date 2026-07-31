@@ -1,21 +1,114 @@
 import { formatCurrencyCrmV1 } from "./CrmClientExportV1.js";
 
 const DEFAULT_COLUMNS = {
-  address: true,
-  email: true,
-  phone: true,
-  quotation: true,
-  vat: true,
-  wattuneedRef: true,
-  wattuneedAmount: true,
-  material: true,
-  status: true,
-  updatedAt: true,
-  documents: true
+  statut: true,
+  reference: true,
+  client: true,
+  telephone: true,
+  commune: true,
+  departement: true,
+  commercial: true,
+  puissance: true,
+  batterie: true,
+  productionAnnuelle: true,
+  montantDevisTtc: true,
+  commandeWattuneed: true,
+  materielRecu: true,
+  pose: true,
+  facture: true,
+  paiement: true,
+  sav: true,
+  derniereActivite: true,
+  actions: true
 };
 
 function safeNumber(value) {
   return Number(value || 0);
+}
+
+function normalizeText(value) {
+  return String(value || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim();
+}
+
+function statusClass(status) {
+  const normalized = normalizeText(status);
+  if (normalized.includes("prospect")) return "crm-status-prospect";
+  if (normalized.includes("etude")) return "crm-status-etude";
+  if (normalized.includes("devis envoye")) return "crm-status-devis-envoye";
+  if (normalized.includes("devis signe") || normalized.includes("signe")) return "crm-status-signe";
+  if (normalized.includes("commande")) return "crm-status-commande";
+  if (normalized.includes("materiel recu") || normalized.includes("livre")) return "crm-status-materiel";
+  if (normalized.includes("pose")) return "crm-status-pose";
+  if (normalized.includes("facture")) return "crm-status-facture";
+  if (normalized.includes("paye") || normalized.includes("recu")) return "crm-status-paye";
+  if (normalized.includes("sav")) return "crm-status-sav";
+  return "";
+}
+
+function toLocalDateTime(value) {
+  if (!value) return "-";
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return "-";
+  return parsed.toLocaleString("fr-FR");
+}
+
+function toLocalDate(value) {
+  if (!value) return "-";
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return String(value);
+  return parsed.toLocaleDateString("fr-FR");
+}
+
+function isMaterialReceived(row) {
+  const normalized = normalizeText(row?.supplierOrderState || "");
+  return normalized.includes("livre") || normalized.includes("recu") || normalized.includes("received");
+}
+
+function departmentLabel(row) {
+  return String(row?.department || row?.postalCode || "").slice(0, 2) || "-";
+}
+
+function annualProductionLabel(row) {
+  const production = safeNumber(row?.productionAnnualKwh || row?.annualProductionKwh || row?.profile?.annualConsumptionKwh || 0);
+  if (!production) return "-";
+  return `${Math.round(production).toLocaleString("fr-FR")} kWh`;
+}
+
+function poseLabel(row) {
+  const date = toLocalDate(row?.installationDate);
+  const installer = String(row?.installerName || "").trim();
+  if (date === "-" && !installer) {
+    return "A planifier";
+  }
+  return `${date}${installer ? ` | ${installer}` : ""}`;
+}
+
+function factureLabel(row) {
+  const quote = safeNumber(row?.quoteAmountTtc || row?.quotationTotals?.ttc || 0);
+  const remaining = safeNumber(row?.remainingToPay || 0);
+  if (quote <= 0) return "Sans devis";
+  if (remaining <= 0) return "Soldee";
+  if (remaining < quote) return "Partielle";
+  return "A facturer";
+}
+
+function paymentLabel(row) {
+  return String(row?.paymentState || "En attente");
+}
+
+function savLabel(row) {
+  return String(row?.savState || "Ouvert");
+}
+
+function referenceLabel(refs) {
+  const valid = (refs || []).filter(Boolean);
+  if (!valid.length) return "-";
+  if (valid.length === 1) return valid[0];
+  return `${valid[0]} + ${valid.length - 1}`;
 }
 
 export function calculateClientQuotationTotalsV1(quotations) {
@@ -187,7 +280,7 @@ function referenceLabel(refs) {
 
 function statusBadge(value) {
   const span = document.createElement("span");
-  span.className = "crm-client-status-badge-v1";
+  span.className = `crm-client-status-badge-v1 ${statusClass(value)}`.trim();
   span.textContent = value || "Prospect";
   return span;
 }
@@ -206,47 +299,72 @@ export function saveColumnConfigV1(config, storageKey = "crm-clients-columns-v1"
 }
 
 export function renderCrmClientsTableV1(container, rows, columnsConfig, actions) {
+  const viewState = actions?.viewState || {};
   const wrapper = document.createElement("div");
   wrapper.className = "crm-clients-table-wrapper-v1";
+  wrapper.dataset.role = "crm-virtual-table";
 
   const table = document.createElement("table");
   table.className = "crm-clients-table-v1";
 
   const headers = [
-    ["Nom", true],
-    ["Prenom", true],
-    ["Societe", true],
-    ["Adresse", columnsConfig.address],
-    ["Code postal", columnsConfig.address],
-    ["Ville", columnsConfig.address],
-    ["E-mail", columnsConfig.email],
-    ["Telephone", columnsConfig.phone],
-    ["Montant devis TTC", columnsConfig.quotation],
-    ["TVA", columnsConfig.vat],
-    ["Ref. Wattuneed", columnsConfig.wattuneedRef],
-    ["Montant Wattuneed", columnsConfig.wattuneedAmount],
-    ["Materiel", columnsConfig.material],
-    ["Statut", columnsConfig.status],
-    ["Derniere mise a jour", columnsConfig.updatedAt],
-    ["Documents", columnsConfig.documents],
-    ["Actions", true]
+    { key: "status", label: "Statut", visible: columnsConfig.statut, sortable: true },
+    { key: "clientReference", label: "Reference SCTD", visible: columnsConfig.reference, sortable: true },
+    { key: "fullName", label: "Client", visible: columnsConfig.client, sortable: true },
+    { key: "phone", label: "Telephone", visible: columnsConfig.telephone, sortable: true },
+    { key: "city", label: "Commune", visible: columnsConfig.commune, sortable: true },
+    { key: "department", label: "Departement", visible: columnsConfig.departement, sortable: true },
+    { key: "responsible", label: "Commercial", visible: columnsConfig.commercial, sortable: true },
+    { key: "installationPowerKwc", label: "Puissance", visible: columnsConfig.puissance, sortable: true },
+    { key: "batteryLabel", label: "Batterie", visible: columnsConfig.batterie, sortable: true },
+    { key: "annualProductionKwh", label: "Production annuelle", visible: columnsConfig.productionAnnuelle, sortable: true },
+    { key: "quoteAmountTtc", label: "Montant devis TTC", visible: columnsConfig.montantDevisTtc, sortable: true },
+    { key: "wattuneedOrderReference", label: "Commande Wattuneed", visible: columnsConfig.commandeWattuneed, sortable: true },
+    { key: "materialReceived", label: "Materiel recu", visible: columnsConfig.materielRecu, sortable: true },
+    { key: "installationDate", label: "Pose", visible: columnsConfig.pose, sortable: true },
+    { key: "invoiceState", label: "Facture", visible: columnsConfig.facture, sortable: true },
+    { key: "paymentState", label: "Paiement", visible: columnsConfig.paiement, sortable: true },
+    { key: "savState", label: "SAV", visible: columnsConfig.sav, sortable: true },
+    { key: "updatedAt", label: "Derniere activite", visible: columnsConfig.derniereActivite, sortable: true },
+    { key: "actions", label: "Actions", visible: columnsConfig.actions, sortable: false }
   ];
+  const visibleHeaders = headers.filter((item) => item.visible);
 
   const thead = document.createElement("thead");
   const hRow = document.createElement("tr");
-  headers.forEach(([label, visible]) => {
-    if (!visible) return;
+  visibleHeaders.forEach((header) => {
     const th = document.createElement("th");
-    th.textContent = label;
+    if (header.sortable) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "crm-table-sort-button-v1";
+      const active = viewState.sortBy === header.key;
+      const arrow = active ? (viewState.sortDir === "asc" ? "▲" : "▼") : "↕";
+      button.textContent = `${header.label} ${arrow}`;
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
+        actions.updateSortFromHeader?.(header.key);
+      });
+      th.appendChild(button);
+    } else {
+      th.textContent = header.label;
+    }
     hRow.appendChild(th);
   });
   thead.appendChild(hRow);
   table.appendChild(thead);
 
   const tbody = document.createElement("tbody");
+  table.appendChild(tbody);
+  wrapper.appendChild(table);
+  container.appendChild(wrapper);
 
-  rows.forEach((row) => {
+  const rowHeight = 52;
+  const overscan = 10;
+
+  function buildRow(row) {
     const tr = document.createElement("tr");
+    tr.className = row.clientId && row.clientId === viewState.selectedClientId ? "crm-row-active-v1" : "";
 
     const addCell = (text, cls = "") => {
       const td = document.createElement("td");
@@ -256,56 +374,156 @@ export function renderCrmClientsTableV1(container, rows, columnsConfig, actions)
       return td;
     };
 
-    const displayName = row.fullName || "Client a identifier";
-    addCell(displayName);
-    addCell(row.firstName || "-");
-    addCell(row.company || "-");
-    if (columnsConfig.address) addCell(row.address || "-");
-    if (columnsConfig.address) addCell(row.postalCode || "-");
-    if (columnsConfig.address) addCell(row.city || "-");
-    if (columnsConfig.email) addCell(row.email || "-");
-    if (columnsConfig.phone) addCell(row.phone || "-");
-    if (columnsConfig.quotation) addCell(formatCurrencyCrmV1(row.quotationTotals?.ttc || 0), "crm-money-v1");
-    if (columnsConfig.vat) addCell(createVatLabel(row.vatBreakdown, row.quotationTotals?.vat || 0), "crm-money-v1");
-    if (columnsConfig.wattuneedRef) addCell(referenceLabel(row.wattuneedReferences));
-    if (columnsConfig.wattuneedAmount) addCell(formatCurrencyCrmV1(row.supplierTotals?.ttc || 0), "crm-money-v1");
-    if (columnsConfig.material) addCell(row.equipmentSummary || "-");
-    if (columnsConfig.status) {
-      const td = document.createElement("td");
-      td.appendChild(statusBadge(row.status));
-      tr.appendChild(td);
-    }
-    if (columnsConfig.updatedAt) addCell(row.updatedAt ? new Date(row.updatedAt).toLocaleString("fr-FR") : "-");
-    if (columnsConfig.documents) addCell(`${row.documentCount || 0} fichiers`);
-
-    const actionTd = document.createElement("td");
-    actionTd.className = "crm-client-actions-v1";
-    [
-      ["Ouvrir", () => actions.openFolder(row.clientId)],
-      ["Modifier", () => actions.editClient(row.clientId)],
-      ["Ouvrir ETUDE DEVIS", () => actions.openStudyQuote(row.clientId)],
-      ["Voir devis signes", () => actions.viewSignedQuotes(row.clientId)],
-      ["Voir sources Excel", () => actions.viewExcelSources(row.clientId)],
-      ["Supprimer", () => actions.deleteClient(row.clientId, row.fullName || row.company || row.clientReference || row.clientId)],
-      ["Plus", () => actions.more(row.clientId)]
-    ].forEach(([label, handler]) => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "secondary-action";
-      btn.textContent = label;
-      btn.addEventListener("click", (event) => {
-        event.stopPropagation();
-        handler();
-      });
-      actionTd.appendChild(btn);
+    visibleHeaders.forEach((header) => {
+      if (header.key === "status") {
+        const td = document.createElement("td");
+        td.appendChild(statusBadge(row.status));
+        tr.appendChild(td);
+        return;
+      }
+      if (header.key === "clientReference") {
+        addCell(row.clientReference || row.dossierReference || "-");
+        return;
+      }
+      if (header.key === "fullName") {
+        addCell(row.fullName || row.company || "Client a identifier");
+        return;
+      }
+      if (header.key === "phone") {
+        addCell(row.phone || "-");
+        return;
+      }
+      if (header.key === "city") {
+        addCell(row.city || "-");
+        return;
+      }
+      if (header.key === "department") {
+        addCell(departmentLabel(row));
+        return;
+      }
+      if (header.key === "responsible") {
+        addCell(row.responsible || row.profile?.salesOwner || "-");
+        return;
+      }
+      if (header.key === "installationPowerKwc") {
+        const value = safeNumber(row.installationPowerKwc);
+        addCell(value > 0 ? `${value.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} kWc` : "-", "crm-money-v1");
+        return;
+      }
+      if (header.key === "batteryLabel") {
+        addCell(row.batteryLabel || "Sans batterie");
+        return;
+      }
+      if (header.key === "annualProductionKwh") {
+        addCell(annualProductionLabel(row), "crm-money-v1");
+        return;
+      }
+      if (header.key === "quoteAmountTtc") {
+        addCell(formatCurrencyCrmV1(row.quoteAmountTtc || row.quotationTotals?.ttc || 0), "crm-money-v1");
+        return;
+      }
+      if (header.key === "wattuneedOrderReference") {
+        addCell(row.wattuneedOrderReference || referenceLabel(row.wattuneedReferences));
+        return;
+      }
+      if (header.key === "materialReceived") {
+        addCell(isMaterialReceived(row) ? "Oui" : "Non");
+        return;
+      }
+      if (header.key === "installationDate") {
+        addCell(poseLabel(row));
+        return;
+      }
+      if (header.key === "invoiceState") {
+        addCell(factureLabel(row));
+        return;
+      }
+      if (header.key === "paymentState") {
+        addCell(paymentLabel(row));
+        return;
+      }
+      if (header.key === "savState") {
+        addCell(savLabel(row));
+        return;
+      }
+      if (header.key === "updatedAt") {
+        addCell(toLocalDateTime(row.updatedAt));
+        return;
+      }
+      if (header.key === "actions") {
+        const actionTd = document.createElement("td");
+        actionTd.className = "crm-client-actions-v1";
+        [
+          ["Ouvrir", () => actions.openFolder(row.clientId)],
+          ["Modifier", () => actions.editClient(row.clientId)],
+          ["PDF", () => actions.exportClientPdf(row.clientId)],
+          ["Commande", () => actions.openOrders(row.clientId)],
+          ["Facture", () => actions.openBilling(row.clientId)],
+          ["Paiement", () => actions.openPayments(row.clientId)],
+          ["Planning", () => actions.openPlanning(row.clientId)],
+          ["SAV", () => actions.openSav(row.clientId)]
+        ].forEach(([label, handler]) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "secondary-action";
+          btn.textContent = label;
+          btn.addEventListener("click", (event) => {
+            event.stopPropagation();
+            handler();
+          });
+          actionTd.appendChild(btn);
+        });
+        tr.appendChild(actionTd);
+      }
     });
-    tr.appendChild(actionTd);
 
-    tr.addEventListener("click", () => actions.openFolder(row.clientId));
-    tbody.appendChild(tr);
-  });
+    tr.addEventListener("click", () => actions.selectRow?.(row));
+    tr.addEventListener("dblclick", () => actions.openFolder(row.clientId));
+    return tr;
+  }
 
-  table.appendChild(tbody);
-  wrapper.appendChild(table);
-  container.appendChild(wrapper);
+  function paintRows() {
+    const scrollTop = wrapper.scrollTop;
+    const viewportHeight = wrapper.clientHeight || 640;
+    const startIndex = Math.max(0, Math.floor(scrollTop / rowHeight) - overscan);
+    const visibleCount = Math.ceil(viewportHeight / rowHeight) + overscan * 2;
+    const endIndex = Math.min(rows.length, startIndex + visibleCount);
+
+    tbody.textContent = "";
+    const topSpacerHeight = startIndex * rowHeight;
+    if (topSpacerHeight > 0) {
+      const spacerTop = document.createElement("tr");
+      const td = document.createElement("td");
+      td.colSpan = visibleHeaders.length;
+      td.style.height = `${topSpacerHeight}px`;
+      td.style.padding = "0";
+      td.style.border = "0";
+      spacerTop.appendChild(td);
+      tbody.appendChild(spacerTop);
+    }
+
+    for (let index = startIndex; index < endIndex; index += 1) {
+      tbody.appendChild(buildRow(rows[index]));
+    }
+
+    const bottomSpacerHeight = Math.max(0, (rows.length - endIndex) * rowHeight);
+    if (bottomSpacerHeight > 0) {
+      const spacerBottom = document.createElement("tr");
+      const td = document.createElement("td");
+      td.colSpan = visibleHeaders.length;
+      td.style.height = `${bottomSpacerHeight}px`;
+      td.style.padding = "0";
+      td.style.border = "0";
+      spacerBottom.appendChild(td);
+      tbody.appendChild(spacerBottom);
+    }
+
+    const nearBottom = wrapper.scrollTop + wrapper.clientHeight >= wrapper.scrollHeight - rowHeight * 4;
+    if (nearBottom) {
+      actions.loadMore?.();
+    }
+  }
+
+  wrapper.addEventListener("scroll", paintRows);
+  paintRows();
 }

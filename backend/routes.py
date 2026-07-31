@@ -10,7 +10,18 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.database import get_db
-from backend.crm.clients_service_v1 import delete_crm_client_v1, get_crm_client_folder_v1, get_crm_clients_table_v1
+from backend.crm.clients_service_v1 import (
+    add_crm_client_document_v1,
+    add_crm_client_payment_v1,
+    add_crm_client_planning_v1,
+    add_crm_client_sav_ticket_v1,
+    build_installer_dossier_payload_v1,
+    delete_crm_client_v1,
+    get_crm_client_folder_v1,
+    get_crm_clients_table_v1,
+    update_crm_client_profile_v1,
+    update_crm_client_status_v1,
+)
 from backend.crm.imported_data_repair import (
     billing_overview,
     maintenance_runs_history,
@@ -56,6 +67,7 @@ from backend.schemas import (
     AddressUpdate,
     CrmClientFolderResponseV1,
     CrmClientsTableResponseV1,
+    CrmClientDocumentCreateRequest,
     ClientCreate,
     ClientRead,
     GmailConnectResponse,
@@ -86,6 +98,11 @@ from backend.schemas import (
     CrmMaintenanceRepairRequest,
     CrmMaintenanceRepairResponse,
     CrmMaintenanceRunsHistoryResponse,
+    CrmClientPaymentCreateRequest,
+    CrmClientPlanningCreateRequest,
+    CrmClientProfileUpdateRequest,
+    CrmClientSavCreateRequest,
+    CrmClientStatusUpdateRequest,
     WattuneedImportRequest,
     WattuneedImportResultRead,
     WattuneedOrdersListRead,
@@ -182,10 +199,24 @@ def read_crm_clients_v1(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=50, ge=1, le=200),
     search: str = Query(default=""),
+    search_name: str | None = Query(default=None),
+    search_phone: str | None = Query(default=None),
+    search_address: str | None = Query(default=None),
+    search_dossier_ref: str | None = Query(default=None),
+    search_wattuneed_ref: str | None = Query(default=None),
     status_filter: str | None = Query(default=None),
     city: str | None = Query(default=None),
+    department: str | None = Query(default=None),
     vat_rate: float | None = Query(default=None),
     with_battery: bool | None = Query(default=None),
+    min_power_kwc: float | None = Query(default=None),
+    max_power_kwc: float | None = Query(default=None),
+    installer: str | None = Query(default=None),
+    payment_state: str | None = Query(default=None),
+    supplier_state: str | None = Query(default=None),
+    installation_date_from: str | None = Query(default=None),
+    installation_date_to: str | None = Query(default=None),
+    quick_filter: str | None = Query(default=None),
     sort_by: str = Query(default="updatedAt"),
     sort_dir: str = Query(default="desc"),
     x_sctd_permissions: str | None = Header(default=None),
@@ -197,10 +228,24 @@ def read_crm_clients_v1(
         page=page,
         page_size=page_size,
         search=search,
+        search_name=search_name,
+        search_phone=search_phone,
+        search_address=search_address,
+        search_dossier_ref=search_dossier_ref,
+        search_wattuneed_ref=search_wattuneed_ref,
         status=status_filter,
         city=city,
+        department=department,
         vat_rate=vat_rate,
         with_battery=with_battery,
+        min_power_kwc=min_power_kwc,
+        max_power_kwc=max_power_kwc,
+        installer=installer,
+        payment_state=payment_state,
+        supplier_state=supplier_state,
+        installation_date_from=installation_date_from,
+        installation_date_to=installation_date_to,
+        quick_filter=quick_filter,
         sort_by=sort_by,
         sort_dir=sort_dir,
     )
@@ -217,6 +262,113 @@ def read_crm_client_folder_v1(
     try:
         payload = get_crm_client_folder_v1(db, client_id)
         return CrmClientFolderResponseV1(**payload)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+
+
+@router.patch("/crm/clients/v1/{client_id}/status", tags=["crm-clients"])
+def update_crm_client_status_route(
+    client_id: str,
+    request: CrmClientStatusUpdateRequest,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    try:
+        return update_crm_client_status_v1(db, client_id, status_label=request.status, user_name=request.userName)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+
+
+@router.patch("/crm/clients/v1/{client_id}/profile", tags=["crm-clients"])
+def update_crm_client_profile_route(
+    client_id: str,
+    request: CrmClientProfileUpdateRequest,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    try:
+        payload = request.model_dump()
+        user_name = payload.pop("userName", "Utilisateur")
+        return update_crm_client_profile_v1(db, client_id, payload=payload, user_name=user_name)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+
+
+@router.post("/crm/clients/v1/{client_id}/planning", tags=["crm-clients"])
+def add_crm_client_planning_route(
+    client_id: str,
+    request: CrmClientPlanningCreateRequest,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    try:
+        payload = request.model_dump()
+        user_name = payload.pop("userName", "Utilisateur")
+        return add_crm_client_planning_v1(db, client_id, payload=payload, user_name=user_name)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+
+
+@router.post("/crm/clients/v1/{client_id}/payments", tags=["crm-clients"])
+def add_crm_client_payment_route(
+    client_id: str,
+    request: CrmClientPaymentCreateRequest,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    try:
+        payload = request.model_dump()
+        user_name = payload.pop("userName", "Utilisateur")
+        return add_crm_client_payment_v1(db, client_id, payload=payload, user_name=user_name)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+
+
+@router.post("/crm/clients/v1/{client_id}/sav", tags=["crm-clients"])
+def add_crm_client_sav_route(
+    client_id: str,
+    request: CrmClientSavCreateRequest,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    try:
+        payload = request.model_dump()
+        user_name = payload.pop("userName", "Utilisateur")
+        return add_crm_client_sav_ticket_v1(db, client_id, payload=payload, user_name=user_name)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+
+
+@router.post("/crm/clients/v1/{client_id}/documents", tags=["crm-clients"])
+def add_crm_client_document_route(
+    client_id: str,
+    request: CrmClientDocumentCreateRequest,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    try:
+        payload = request.model_dump()
+        user_name = payload.pop("userName", "Utilisateur")
+        return add_crm_client_document_v1(db, client_id, payload=payload, user_name=user_name)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+
+
+@router.get("/crm/clients/v1/{client_id}/installer-dossier", tags=["crm-clients"])
+def get_installer_dossier_route(
+    client_id: str,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    try:
+        return build_installer_dossier_payload_v1(db, client_id)
     except LookupError as error:
         raise HTTPException(status_code=404, detail=str(error)) from None
 
