@@ -1744,16 +1744,34 @@ def export_installer_dossier_v2(
         raise ValueError("Format export supporte: pdf ou zip.")
 
     if export_format_norm == "pdf":
-        simulated_pdf = json.dumps(
-            {
-                "type": "installer-dossier-pdf",
-                "device": device_norm,
-                "generatedAt": now_iso,
-                "payload": payload,
-            },
-            ensure_ascii=False,
-        ).encode("utf-8")
-        content_b64 = base64.b64encode(simulated_pdf).decode("ascii")
+        client_name = str(payload.get("client", {}).get("name") or "Client")[:60].replace("(", " ").replace(")", " ")
+        project_ref = str(payload.get("meta", {}).get("projectReference") or "N/A")[:60]
+        pdf_lines = [
+            "BT",
+            "/F1 12 Tf",
+            "50 780 Td",
+            f"(Dossier Poseur V2 - {project_ref}) Tj",
+            "0 -20 Td",
+            f"(Client: {client_name}) Tj",
+            "0 -20 Td",
+            f"(Genere le: {now_iso}) Tj",
+            "ET",
+        ]
+        content_stream = "\n".join(pdf_lines).encode("latin-1", errors="ignore")
+        pdf = (
+            b"%PDF-1.4\n"
+            b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n"
+            b"2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n"
+            b"3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >> endobj\n"
+            + f"4 0 obj << /Length {len(content_stream)} >> stream\n".encode("ascii")
+            + content_stream
+            + b"\nendstream endobj\n"
+            + b"5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n"
+            + b"xref\n0 6\n0000000000 65535 f \n"
+            + b"0000000010 00000 n \n0000000060 00000 n \n0000000118 00000 n \n0000000245 00000 n \n0000000000 00000 n \n"
+            + b"trailer << /Size 6 /Root 1 0 R >>\nstartxref\n320\n%%EOF"
+        )
+        content_b64 = base64.b64encode(pdf).decode("ascii")
         mime = "application/pdf"
         filename = f"dossier-poseur-{client_id}.pdf"
     else:
