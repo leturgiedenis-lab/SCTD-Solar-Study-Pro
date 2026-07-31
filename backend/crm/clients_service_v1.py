@@ -179,6 +179,45 @@ def _status_label(order_statuses: list[str], has_quote: bool, project_completed:
     return "Prospect"
 
 
+def _pipeline_stage_v4(
+    *,
+    workflow_status: str,
+    has_study: bool,
+    has_quote: bool,
+    has_signed_quote: bool,
+    has_order: bool,
+    has_delivery: bool,
+    has_installation: bool,
+    has_invoice: bool,
+    has_payment: bool,
+    has_sav: bool,
+    is_closed: bool,
+) -> tuple[str, str, str]:
+    if is_closed:
+        return ("Terminé", "Dossier clôturé détecté.", "Archivage")
+    if has_sav:
+        return ("SAV", "Ticket SAV ouvert détecté.", "Traiter ticket SAV")
+    if has_payment:
+        return ("Paiement", "Acompte/solde reçu détecté.", "Clôturer dossier")
+    if has_invoice:
+        return ("Facturation", "Facturation détectée.", "Encaisser paiement")
+    if has_installation:
+        return ("Pose", "Intervention planifiée ou réalisée détectée.", "Créer facture")
+    if has_delivery:
+        return ("Livraison", "Matériel reçu partiellement ou totalement.", "Planifier pose")
+    if has_order:
+        return ("Commande", "Commande Wattuneed associée.", "Suivre livraison")
+    if has_signed_quote:
+        return ("Devis signé", "Devis signé détecté.", "Créer commande")
+    if has_quote:
+        return ("Devis", "Devis généré détecté.", "Obtenir signature")
+    if has_study:
+        return ("Étude", "Calepinage/étude commencée détectée.", "Générer devis")
+    if _normalize_search_text(workflow_status).strip():
+        return ("Prospect", "Fiche client créée, sans indicateur d'avancement supérieur.", "Lancer étude")
+    return ("Prospect", "Fiche client créée uniquement.", "Lancer étude")
+
+
 def _material_category(name: str) -> str:
     probe = _normalize_search_text(name)
     if "panneau" in probe:
@@ -292,6 +331,51 @@ def _aggregate_row_v1(
     payment_data = payment_summary or {"remainingToPay": 0.0, "paymentState": CrmPaymentStatus.PENDING}
     sav_data = sav_summary or {"status": "Ouvert"}
 
+    workflow_status = str(profile_data.get("workflowStatus") or _status_label([str(order.get("status") or "") for order in active_supplier], bool(valid_quotes), False))
+    workflow_probe = _normalize_search_text(workflow_status)
+    supplier_state_probe = _normalize_search_text(profile_data.get("supplierOrderStatus") or (active_supplier[0].get("status") if active_supplier else ""))
+    payment_state_probe = _normalize_search_text(payment_data.get("paymentState") or profile_data.get("paymentStatus") or CrmPaymentStatus.PENDING)
+    sav_state_probe = _normalize_search_text(sav_data.get("status") or profile_data.get("serviceStatus") or "Ouvert")
+
+    has_study = bool(_safe_number(profile_data.get("installationPowerKwc") or 0) > 0 or valid_quotes)
+    has_quote = bool(valid_quotes or quotation_ttc > 0)
+    has_signed_quote = bool("signe" in workflow_probe)
+    has_order = bool(refs or active_supplier)
+    has_delivery = bool(any(token in supplier_state_probe for token in ["recu", "livre", "delivered", "received", "partiel"]))
+    has_installation = bool(planning_data.get("plannedDate") or profile_data.get("installationDate") or "pose" in workflow_probe)
+    has_invoice = bool("factur" in workflow_probe or "encaisser" in workflow_probe or "invoice" in workflow_probe)
+    has_payment = bool(any(token in payment_state_probe for token in ["recu", "received", "partiel", "partial"]))
+    has_sav = bool("ouvert" in sav_state_probe or "open" in sav_state_probe or "sav" in workflow_probe)
+    is_closed = bool(any(token in workflow_probe for token in ["termine", "clotur", "closed"]))
+
+    if not has_payment and quotation_ttc > 0:
+        remaining = _safe_number(payment_data.get("remainingToPay") or profile_data.get("remainingToPay") or 0)
+        has_payment = remaining >= 0 and remaining < quotation_ttc
+
+    pipeline_column, pipeline_reason, pipeline_next_action = _pipeline_stage_v4(
+        workflow_status=workflow_status,
+        has_study=has_study,
+        has_quote=has_quote,
+        has_signed_quote=has_signed_quote,
+        has_order=has_order,
+        has_delivery=has_delivery,
+        has_installation=has_installation,
+        has_invoice=has_invoice,
+        has_payment=has_payment,
+        has_sav=has_sav,
+        is_closed=is_closed,
+    )
+
+    pipeline_alerts: list[str] = []
+    if _safe_number(payment_data.get("remainingToPay") or profile_data.get("remainingToPay") or 0) > 0:
+        pipeline_alerts.append("Paiement en attente")
+    if has_order and not has_delivery:
+        pipeline_alerts.append("Matériel manquant")
+    if has_sav:
+        pipeline_alerts.append("SAV ouvert")
+
+    pipeline_material_missing = 1 if (has_order and not has_delivery) else 0
+
     return {
         "clientId": client.get("id"),
         "dossierReference": client.get("projectReference") or client.get("reference"),
@@ -347,6 +431,11 @@ def _aggregate_row_v1(
         "savState": sav_data.get("status") or profile_data.get("serviceStatus") or "Ouvert",
         "updatedAt": latest_update,
         "responsible": client.get("responsible") or "",
+        "pipelineColumn": pipeline_column,
+        "pipelineReason": pipeline_reason,
+        "pipelineNextAction": pipeline_next_action,
+        "pipelineAlerts": pipeline_alerts,
+        "pipelineMaterialMissing": pipeline_material_missing,
         "supplierOrders": active_supplier,
         "documents": documents,
         "quotations": quotations,

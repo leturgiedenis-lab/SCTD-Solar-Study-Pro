@@ -383,6 +383,11 @@ class CrmClientTableRowV1(BaseModel):
     savState: str = "Ouvert"
     updatedAt: Optional[str] = None
     responsible: str = ""
+    pipelineColumn: str = "Prospect"
+    pipelineReason: str = ""
+    pipelineNextAction: str = ""
+    pipelineAlerts: list[str] = Field(default_factory=list)
+    pipelineMaterialMissing: int = 0
     supplierOrders: list[dict] = Field(default_factory=list)
     quotations: list[dict] = Field(default_factory=list)
     documents: list[dict] = Field(default_factory=list)

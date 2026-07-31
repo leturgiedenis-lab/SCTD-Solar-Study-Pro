@@ -218,7 +218,7 @@
 
 .crm-pipeline-board-v3 {
   display: grid;
-  grid-template-columns: repeat(10, minmax(200px, 1fr));
+  grid-template-columns: repeat(11, minmax(230px, 1fr));
   gap: 0.55rem;
   overflow-x: auto;
   padding-bottom: 0.25rem;
@@ -250,12 +250,13 @@
   text-align: left;
   padding: 0.45rem;
   display: grid;
-  gap: 0.18rem;
+  gap: 0.24rem;
   cursor: grab;
 }
 
 .crm-pipeline-card-v3 small {
   color: #526474;
+  font-size: 0.79rem;
 }
 
 .crm-main-table-layout-v2 {

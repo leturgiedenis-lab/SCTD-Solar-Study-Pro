@@ -9,15 +9,21 @@ const CRM_TABLE_LAYOUT_PREFS_KEY = "crm-clients-v3-table-layout";
 const PIPELINE_COLUMNS = [
   "Prospect",
   "Étude",
-  "Devis envoyé",
+  "Devis",
   "Devis signé",
-  "Commande fournisseur",
-  "Matériel reçu",
+  "Commande",
+  "Livraison",
   "Pose",
   "Facturation",
   "Paiement",
+  "SAV",
   "Terminé"
 ];
+
+const PIPELINE_COLUMN_INDEX = PIPELINE_COLUMNS.reduce((acc, column, index) => {
+  acc[column] = index;
+  return acc;
+}, {});
 
 function clearElement(element) {
   while (element.firstChild) {
@@ -98,6 +104,184 @@ function summarizeStats(rows, totalRows) {
     ["SAV ouverts", openSav],
     ["Reste a payer", `${remainingToPay.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} EUR`]
   ];
+}
+
+function hasQuoteGeneratedV4(row) {
+  return safeNumber(row?.quoteAmountTtc) > 0 || (Array.isArray(row?.quotations) && row.quotations.length > 0);
+}
+
+function hasSignedQuoteV4(row) {
+  const status = normalizeText(row?.status);
+  if (status.includes("devis signe") || status.includes("signe")) {
+    return true;
+  }
+  const quotes = Array.isArray(row?.quotations) ? row.quotations : [];
+  return quotes.some((quote) => normalizeText(quote?.status).includes("signed") || normalizeText(quote?.status).includes("signe"));
+}
+
+function hasWattuneedOrderV4(row) {
+  return Boolean(String(row?.wattuneedOrderReference || "").trim()) || (Array.isArray(row?.supplierOrders) && row.supplierOrders.length > 0);
+}
+
+function hasMaterialReceivedV4(row) {
+  const state = normalizeText(row?.supplierOrderState);
+  return state.includes("recu") || state.includes("livre") || state.includes("partiel");
+}
+
+function hasInterventionV4(row) {
+  const status = normalizeText(row?.status);
+  return Boolean(String(row?.installationDate || "").trim()) || status.includes("pose");
+}
+
+function hasInvoiceV4(row) {
+  const status = normalizeText(row?.status);
+  return status.includes("factur") || status.includes("encaisser") || status.includes("solde");
+}
+
+function hasPaymentV4(row) {
+  const payment = normalizeText(row?.paymentState);
+  if (payment.includes("recu") || payment.includes("partiel")) {
+    return true;
+  }
+  const total = safeNumber(row?.quoteAmountTtc);
+  const remaining = safeNumber(row?.remainingToPay);
+  return total > 0 && remaining >= 0 && remaining < total;
+}
+
+function hasSavOpenV4(row) {
+  return normalizeText(row?.savState).includes("ouvert") || normalizeText(row?.status).includes("sav");
+}
+
+function isClosedV4(row) {
+  const status = normalizeText(row?.status);
+  return status.includes("termine") || status.includes("clotur") || status.includes("close");
+}
+
+function hasStudyStartedV4(row) {
+  const status = normalizeText(row?.status);
+  if (status.includes("etude") || status.includes("calepinage") || status.includes("production")) {
+    return true;
+  }
+  return safeNumber(row?.installationPowerKwc) > 0 || safeNumber(row?.annualProductionKwh) > 0;
+}
+
+function classifyPipelineColumnV4(row) {
+  if (isClosedV4(row)) return "Terminé";
+  if (hasSavOpenV4(row)) return "SAV";
+  if (hasPaymentV4(row)) return "Paiement";
+  if (hasInvoiceV4(row)) return "Facturation";
+  if (hasInterventionV4(row)) return "Pose";
+  if (hasMaterialReceivedV4(row)) return "Livraison";
+  if (hasWattuneedOrderV4(row)) return "Commande";
+  if (hasSignedQuoteV4(row)) return "Devis signé";
+  if (hasQuoteGeneratedV4(row)) return "Devis";
+  if (hasStudyStartedV4(row)) return "Étude";
+  return "Prospect";
+}
+
+function explainPipelinePlacementV4(row) {
+  const column = classifyPipelineColumnV4(row);
+  const rules = {
+    "Prospect": "Fiche client créée sans étude/calepinage ni devis généré.",
+    "Étude": "Calepinage ou étude démarrée détectée dans les données projet.",
+    "Devis": "Un devis est généré mais pas encore signé.",
+    "Devis signé": "Le devis est marqué signé.",
+    "Commande": "Une commande fournisseur Wattuneed est associée.",
+    "Livraison": "Le matériel est reçu partiellement ou totalement.",
+    "Pose": "Une intervention est planifiée ou réalisée.",
+    "Facturation": "Une étape de facturation est détectée.",
+    "Paiement": "Un acompte/solde est reçu ou en cours partiel.",
+    "SAV": "Un ticket SAV ouvert est détecté.",
+    "Terminé": "Le dossier est clôturé/terminé."
+  };
+  return {
+    column,
+    reason: rules[column] || "Classement automatique appliqué à partir des données CRM."
+  };
+}
+
+function isTransitionPrerequisiteMetV4(row, targetColumn) {
+  if (targetColumn === "Prospect") return true;
+  if (targetColumn === "Étude") return hasStudyStartedV4(row);
+  if (targetColumn === "Devis") return hasQuoteGeneratedV4(row);
+  if (targetColumn === "Devis signé") return hasSignedQuoteV4(row);
+  if (targetColumn === "Commande") return hasWattuneedOrderV4(row);
+  if (targetColumn === "Livraison") return hasMaterialReceivedV4(row);
+  if (targetColumn === "Pose") return hasInterventionV4(row);
+  if (targetColumn === "Facturation") return hasInvoiceV4(row);
+  if (targetColumn === "Paiement") return hasPaymentV4(row);
+  if (targetColumn === "SAV") return hasSavOpenV4(row);
+  if (targetColumn === "Terminé") return isClosedV4(row);
+  return false;
+}
+
+function validatePipelineTransitionV4(row, nextColumn) {
+  const current = classifyPipelineColumnV4(row);
+  if (current === nextColumn) {
+    return { ok: false, reason: "Le dossier est déjà dans cette colonne." };
+  }
+
+  if (!isTransitionPrerequisiteMetV4(row, nextColumn)) {
+    const explanation = explainPipelinePlacementV4(row);
+    return {
+      ok: false,
+      reason: `Transition refusée vers ${nextColumn}: prérequis métier non détectés. État actuel: ${explanation.column} (${explanation.reason})`
+    };
+  }
+
+  const currentIndex = PIPELINE_COLUMN_INDEX[current];
+  const nextIndex = PIPELINE_COLUMN_INDEX[nextColumn];
+  if (!Number.isInteger(currentIndex) || !Number.isInteger(nextIndex)) {
+    return { ok: false, reason: "Transition impossible: colonne inconnue." };
+  }
+  if (Math.abs(nextIndex - currentIndex) > 1) {
+    return {
+      ok: false,
+      reason: "Transition refusée: seuls les déplacements d'une étape sont autorisés en drag & drop."
+    };
+  }
+  return { ok: true, reason: "" };
+}
+
+function buildPipelineIndicatorsV4(row) {
+  const alerts = Array.isArray(row?.pipelineAlerts) && row.pipelineAlerts.length
+    ? row.pipelineAlerts
+    : (() => {
+      const localAlerts = [];
+      if (safeNumber(row?.remainingToPay) > 0) localAlerts.push("Paiement en attente");
+      if (hasWattuneedOrderV4(row) && !hasMaterialReceivedV4(row)) localAlerts.push("Matériel non reçu");
+      if (hasSavOpenV4(row)) localAlerts.push("SAV ouvert");
+      return localAlerts;
+    })();
+
+  const missingMaterial = Number(row?.pipelineMaterialMissing || 0) > 0 || (hasWattuneedOrderV4(row) && !hasMaterialReceivedV4(row)) ? "Oui" : "Non";
+  const stage = row?.pipelineColumn || classifyPipelineColumnV4(row);
+  const nextActionByStage = {
+    "Prospect": "Lancer étude",
+    "Étude": "Générer devis",
+    "Devis": "Obtenir signature",
+    "Devis signé": "Créer commande",
+    "Commande": "Suivre livraison",
+    "Livraison": "Planifier pose",
+    "Pose": "Créer facture",
+    "Facturation": "Encaisser paiement",
+    "Paiement": "Clôturer dossier",
+    "SAV": "Traiter ticket SAV",
+    "Terminé": "Archivage"
+  };
+
+  return {
+    stage,
+    clientName: row?.fullName || row?.clientReference || "-",
+    reference: row?.clientReference || row?.dossierReference || "-",
+    power: `${safeNumber(row?.installationPowerKwc).toLocaleString("fr-FR", { maximumFractionDigits: 2 })} kWc`,
+    salesOwner: row?.responsible || row?.profile?.salesOwner || "-",
+    lastActivity: row?.updatedAt ? new Date(row.updatedAt).toLocaleString("fr-FR") : "-",
+    alerts: alerts.length ? alerts.join(" | ") : "Aucune",
+    remainingAmount: `${safeNumber(row?.remainingToPay).toLocaleString("fr-FR", { maximumFractionDigits: 2 })} EUR`,
+    missingMaterial,
+    nextAction: row?.pipelineNextAction || nextActionByStage[stage] || "Vérifier dossier"
+  };
 }
 
 function aiAnswer(question, rows) {
@@ -304,10 +488,10 @@ export function createCrmClientsPageV1(options) {
     return "";
   }
 
-  function buildQueryParams() {
+  function buildQueryParams(pageOverride) {
     state.loading = true;
     const params = new URLSearchParams();
-    params.set("page", String(state.page));
+    params.set("page", String(pageOverride || state.page));
     params.set("page_size", String(state.pageSize));
     params.set("search", state.search || state.searchEmail || "");
 
@@ -342,6 +526,7 @@ export function createCrmClientsPageV1(options) {
     const preserveMessage = fetchOptions.preserveMessage === true;
     const reset = fetchOptions.reset === true;
     const append = fetchOptions.append === true;
+    const forceAll = fetchOptions.forceAll === true || state.viewMode === "pipeline";
 
     if (append) {
       state.loadingMore = true;
@@ -355,25 +540,55 @@ export function createCrmClientsPageV1(options) {
         state.rows = [];
       }
 
-      const params = buildQueryParams();
+      let rawRows = [];
+      let effectiveTotal = 0;
+      let lastSyncAt = null;
 
-      const payload = await options.crmApi(`/api/crm/clients/v1?${params.toString()}`);
-      const rawRows = Array.isArray(payload.rows) ? payload.rows : [];
+      if (forceAll && !append) {
+        let pageCursor = 1;
+        let guard = 0;
+        while (guard < 100) {
+          guard += 1;
+          const params = buildQueryParams(pageCursor);
+          const payload = await options.crmApi(`/api/crm/clients/v1?${params.toString()}`);
+          const pageRows = Array.isArray(payload.rows) ? payload.rows : [];
+          rawRows = rawRows.concat(pageRows);
+          effectiveTotal = Number(payload.total || rawRows.length);
+          lastSyncAt = payload.lastSyncAt || lastSyncAt;
+          if (rawRows.length >= effectiveTotal || pageRows.length === 0) {
+            break;
+          }
+          pageCursor += 1;
+        }
+        state.page = 1;
+      } else {
+        const params = buildQueryParams();
+        const payload = await options.crmApi(`/api/crm/clients/v1?${params.toString()}`);
+        rawRows = Array.isArray(payload.rows) ? payload.rows : [];
+        effectiveTotal = Number(payload.total || rawRows.length);
+        lastSyncAt = payload.lastSyncAt || null;
+      }
+
       const merged = rawRows.map((row) => {
         const productionFromProfile = safeNumber(row?.profile?.annualConsumptionKwh);
+        const backendColumn = String(row?.pipelineColumn || "").trim();
+        const backendReason = String(row?.pipelineReason || "").trim();
+        const pipeline = backendColumn ? { column: backendColumn, reason: backendReason || "Classement automatique backend." } : explainPipelinePlacementV4(row);
         return {
           ...row,
           department: String(row.postalCode || "").slice(0, 2),
           annualProductionKwh: safeNumber(row.annualProductionKwh || productionFromProfile),
-          localStatusGroup: localStatusForQuickFilter(row.status)
+          localStatusGroup: localStatusForQuickFilter(row.status),
+          pipelineColumn: pipeline.column,
+          pipelineReason: pipeline.reason
         };
       });
 
       state.rows = append ? state.rows.concat(merged) : merged;
       state.displayedRows = applyLocalPostFilters(state.rows).filter((row) => matchSearchV1(row, state.search));
       state.loadedCount = state.rows.length;
-      state.total = Number(payload.total || state.displayedRows.length);
-      state.lastSyncAt = payload.lastSyncAt ? new Date(payload.lastSyncAt).toLocaleString("fr-FR") : "-";
+      state.total = Number(effectiveTotal || state.displayedRows.length);
+      state.lastSyncAt = lastSyncAt ? new Date(lastSyncAt).toLocaleString("fr-FR") : "-";
       if (!preserveMessage) {
         setMessage("");
       }
@@ -564,37 +779,34 @@ export function createCrmClientsPageV1(options) {
   }
 
   function mapRowToPipelineColumn(row) {
-    const status = normalizeText(row?.status || "");
-    if (status.includes("prospect")) return "Prospect";
-    if (status.includes("etude")) return "Étude";
-    if (status.includes("devis envoye")) return "Devis envoyé";
-    if (status.includes("devis signe") || status.includes("signe")) return "Devis signé";
-    if (status.includes("commande")) return "Commande fournisseur";
-    if (status.includes("materiel recu") || status.includes("livre")) return "Matériel reçu";
-    if (status.includes("pose")) return "Pose";
-    if (status.includes("facture")) return "Facturation";
-    if (status.includes("paiement") || status.includes("solde") || status.includes("paye")) return "Paiement";
-    if (status.includes("termine")) return "Terminé";
-    return "Prospect";
+    return row?.pipelineColumn || classifyPipelineColumnV4(row);
   }
 
   function mapPipelineColumnToCrmStatus(columnLabel) {
     const map = {
       "Prospect": "Prospect",
       "Étude": "Étude en cours",
-      "Devis envoyé": "Devis envoyé",
+      "Devis": "Devis envoyé",
       "Devis signé": "Devis signé",
-      "Commande fournisseur": "Commande fournisseur passée",
-      "Matériel reçu": "Matériel reçu",
+      "Commande": "Commande fournisseur passée",
+      "Livraison": "Matériel reçu",
       "Pose": "Pose planifiée",
       "Facturation": "Solde à encaisser",
       "Paiement": "Solde à encaisser",
+      "SAV": "SAV ouvert",
       "Terminé": "Dossier terminé"
     };
     return map[columnLabel] || "Prospect";
   }
 
   async function updateClientStatusFromPipeline(row, nextColumn) {
+    const validation = validatePipelineTransitionV4(row, nextColumn);
+    if (!validation.ok) {
+      setMessage(validation.reason, true);
+      render();
+      return;
+    }
+
     const status = mapPipelineColumnToCrmStatus(nextColumn);
     try {
       await options.crmApi(`/api/crm/clients/v1/${row.clientId}/status`, {
@@ -666,17 +878,50 @@ export function createCrmClientsPageV1(options) {
       });
 
       columnRows.forEach((row) => {
-        const card = document.createElement("button");
-        card.type = "button";
+        const card = document.createElement("article");
         card.className = "crm-pipeline-card-v3";
         card.draggable = true;
+        const indicators = buildPipelineIndicatorsV4(row);
         card.addEventListener("dragstart", (event) => {
           state.pipelineDragClientId = row.clientId;
           event.dataTransfer?.setData("text/client-id", row.clientId);
         });
         card.addEventListener("click", () => openSidePanel(row, "etat"));
         card.addEventListener("dblclick", () => openFolder(row.clientId));
-        card.innerHTML = `<strong>${row.fullName || row.clientReference}</strong><span>${row.clientReference || "-"}</span><small>${row.city || "-"} | ${row.phone || "-"}</small>`;
+
+        const title = document.createElement("strong");
+        title.textContent = indicators.clientName;
+        const ref = document.createElement("span");
+        ref.textContent = indicators.reference;
+        const line1 = document.createElement("small");
+        line1.textContent = `Puissance: ${indicators.power} | Commercial: ${indicators.salesOwner}`;
+        const line2 = document.createElement("small");
+        line2.textContent = `Activité: ${indicators.lastActivity}`;
+        const line3 = document.createElement("small");
+        line3.textContent = `Alertes: ${indicators.alerts}`;
+        const line4 = document.createElement("small");
+        line4.textContent = `Reste: ${indicators.remainingAmount} | Matériel manquant: ${indicators.missingMaterial}`;
+        const line5 = document.createElement("small");
+        line5.textContent = `Prochaine action: ${indicators.nextAction}`;
+
+        const explainBtn = document.createElement("button");
+        explainBtn.type = "button";
+        explainBtn.className = "secondary-action";
+        explainBtn.textContent = "Pourquoi cette colonne ?";
+        explainBtn.addEventListener("click", (event) => {
+          event.stopPropagation();
+          const explanation = explainPipelinePlacementV4(row);
+          window.alert(`${row.fullName || row.clientReference}: ${explanation.column}\n${explanation.reason}`);
+        });
+
+        card.appendChild(title);
+        card.appendChild(ref);
+        card.appendChild(line1);
+        card.appendChild(line2);
+        card.appendChild(line3);
+        card.appendChild(line4);
+        card.appendChild(line5);
+        card.appendChild(explainBtn);
         lane.appendChild(card);
       });
 
@@ -1228,10 +1473,10 @@ export function createCrmClientsPageV1(options) {
 
   return {
     mount() {
-      fetchRows({ reset: true });
+      fetchRows({ reset: true, forceAll: true });
     },
     refresh() {
-      fetchRows({ reset: true });
+      fetchRows({ reset: true, forceAll: true });
     }
   };
 }

@@ -1,5 +1,5 @@
 import { renderWattuneedIntegrationV1 } from "./integrations/WattuneedIntegrationV1.js";
-import { createCrmClientsPageV1 } from "./clients/CrmClientsPageV1.js?cb=20260731-crm-pipeline-v3";
+import { createCrmClientsPageV1 } from "./clients/CrmClientsPageV1.js?cb=20260731-crm-pipeline-v4-sync";
 
 const CRM_MODULES = [
   { id: "clients", title: "Clients", subtitle: "Suivi des dossiers clients", icon: "👥" },
