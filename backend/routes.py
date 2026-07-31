@@ -52,6 +52,26 @@ from backend.extensions.crm_v2.schemas_v2 import (
     ClientSheetTabPatchRequestV2,
     ClientSheetTabPatchResponseV2,
 )
+from backend.extensions.single_line_diagram_v2 import (
+    build_digital_twin_electrical_v1,
+    explain_digital_twin_v1,
+    get_digital_twin_equipment_v1,
+    patch_digital_twin_overrides_v1,
+)
+from backend.extensions.single_line_diagram_v2.deliverables_integration_v1 import (
+    build_digital_twin_deliverables_v1,
+    validate_digital_twin_single_source_v1,
+)
+from backend.extensions.single_line_diagram_v2.schemas_v2 import (
+    SingleLineTwinBuildResponseV1,
+    SingleLineTwinDeliverablesIntegrationResponseV1,
+    SingleLineTwinEquipmentResponseV1,
+    SingleLineTwinExplainRequestV1,
+    SingleLineTwinExplainResponseV1,
+    SingleLineTwinSingleSourceValidationResponseV1,
+    SingleLineTwinOverridePatchRequestV1,
+    SingleLineTwinOverridePatchResponseV1,
+)
 from backend.excel_online import (
     ExcelOAuthConfigError,
     create_excel_connect_url,
@@ -1006,6 +1026,123 @@ def crm_v2_client_sheet_patch_route(
         raise HTTPException(status_code=404, detail=str(error)) from None
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from None
+
+
+@router.get(
+    "/extensions/single-line-v2/projects/{project_id}/digital-twin",
+    response_model=SingleLineTwinBuildResponseV1,
+    tags=["erp-v2-extensions"],
+)
+def single_line_v2_build_route(
+    project_id: str,
+    rebuild: bool = Query(default=False),
+    actor: str = Query(default="system"),
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> SingleLineTwinBuildResponseV1:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    try:
+        payload = build_digital_twin_electrical_v1(db, project_id=project_id, actor=actor, rebuild=bool(rebuild))
+        return SingleLineTwinBuildResponseV1(**payload)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+
+
+@router.post(
+    "/extensions/single-line-v2/projects/{project_id}/ai/explain",
+    response_model=SingleLineTwinExplainResponseV1,
+    tags=["erp-v2-extensions"],
+)
+def single_line_v2_explain_route(
+    project_id: str,
+    request: SingleLineTwinExplainRequestV1,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> SingleLineTwinExplainResponseV1:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    payload = explain_digital_twin_v1(
+        db,
+        project_id=project_id,
+        equipment_id=request.equipmentId,
+        question=request.question,
+        actor=request.actor,
+    )
+    return SingleLineTwinExplainResponseV1(**payload)
+
+
+@router.patch(
+    "/extensions/single-line-v2/projects/{project_id}/overrides",
+    response_model=SingleLineTwinOverridePatchResponseV1,
+    tags=["erp-v2-extensions"],
+)
+def single_line_v2_overrides_route(
+    project_id: str,
+    request: SingleLineTwinOverridePatchRequestV1,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> SingleLineTwinOverridePatchResponseV1:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    payload = patch_digital_twin_overrides_v1(
+        db,
+        project_id=project_id,
+        actor=request.actor,
+        overrides=request.overrides,
+    )
+    return SingleLineTwinOverridePatchResponseV1(**payload)
+
+
+@router.get(
+    "/extensions/single-line-v2/projects/{project_id}/equipment/{equipment_id}",
+    response_model=SingleLineTwinEquipmentResponseV1,
+    tags=["erp-v2-extensions"],
+)
+def single_line_v2_equipment_route(
+    project_id: str,
+    equipment_id: str,
+    actor: str = Query(default="system"),
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> SingleLineTwinEquipmentResponseV1:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    try:
+        payload = get_digital_twin_equipment_v1(db, project_id=project_id, equipment_id=equipment_id, actor=actor)
+        return SingleLineTwinEquipmentResponseV1(**payload)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+
+
+@router.get(
+    "/extensions/single-line-v2/projects/{project_id}/deliverables-integration",
+    response_model=SingleLineTwinDeliverablesIntegrationResponseV1,
+    tags=["erp-v2-extensions"],
+)
+def single_line_v2_deliverables_integration_route(
+    project_id: str,
+    rebuild: bool = Query(default=False),
+    actor: str = Query(default="system"),
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> SingleLineTwinDeliverablesIntegrationResponseV1:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    payload = build_digital_twin_deliverables_v1(db, project_id=project_id, actor=actor, rebuild=bool(rebuild))
+    return SingleLineTwinDeliverablesIntegrationResponseV1(**payload)
+
+
+@router.get(
+    "/extensions/single-line-v2/projects/{project_id}/single-source-validation",
+    response_model=SingleLineTwinSingleSourceValidationResponseV1,
+    tags=["erp-v2-extensions"],
+)
+def single_line_v2_single_source_validation_route(
+    project_id: str,
+    rebuild: bool = Query(default=False),
+    actor: str = Query(default="system"),
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> SingleLineTwinSingleSourceValidationResponseV1:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    payload = validate_digital_twin_single_source_v1(db, project_id=project_id, actor=actor, rebuild=bool(rebuild))
+    return SingleLineTwinSingleSourceValidationResponseV1(**payload)
 
 
 @router.get("/health", tags=["system"])

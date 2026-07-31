@@ -121,6 +121,61 @@ def _tab_keys() -> set[str]:
     return {item["key"] for item in CLIENT_SHEET_V2_TABS}
 
 
+def _active_twin_snapshot_v1(state: dict[str, Any]) -> dict[str, Any]:
+    twin = state.get("digitalTwinElectricalV1") if isinstance(state.get("digitalTwinElectricalV1"), dict) else {}
+    active_version = int(twin.get("activeVersion") or 0)
+    versions = list(twin.get("versions") or [])
+    for row in reversed(versions):
+        if int(row.get("version") or 0) == active_version:
+            snapshot = row.get("snapshot")
+            return snapshot if isinstance(snapshot, dict) else {}
+    if versions:
+        snapshot = versions[-1].get("snapshot")
+        return snapshot if isinstance(snapshot, dict) else {}
+    return {}
+
+
+def _material_tab_from_bom_v1(state: dict[str, Any]) -> dict[str, Any]:
+    snapshot = _active_twin_snapshot_v1(state)
+    bom = snapshot.get("billOfMaterial") if isinstance(snapshot.get("billOfMaterial"), dict) else {}
+    validation = snapshot.get("validation") if isinstance(snapshot.get("validation"), dict) else {}
+    if not bom:
+        return state.get("material", {}) if isinstance(state.get("material"), dict) else {}
+
+    equipments = list(bom.get("equipments") or [])
+    cables = list(bom.get("cables") or [])
+    protections = list(bom.get("protections") or [])
+
+    def _sum_category(*categories: str) -> int:
+        total = 0
+        for row in equipments:
+            if str(row.get("category") or "") in categories:
+                try:
+                    total += int(float(row.get("quantity") or 0))
+                except Exception:
+                    continue
+        return total
+
+    return {
+        "source": "BillOfMaterial",
+        "panneaux": _sum_category("panel"),
+        "onduleur": _sum_category("inverter"),
+        "batterie": _sum_category("battery"),
+        "protections": int(sum(int(float(row.get("quantity") or 0)) for row in protections)),
+        "coffrets": _sum_category("dc_protection", "ac_protection"),
+        "sections": [
+            {
+                "cableType": row.get("cableType"),
+                "sectionMm2": row.get("sectionMm2"),
+                "totalLengthM": row.get("totalLengthM"),
+            }
+            for row in cables
+        ],
+        "etat": "VALIDE" if bool(validation.get("valid")) else "A_CORRIGER",
+        "billOfMaterial": bom,
+    }
+
+
 def get_client_sheet_v2(db: Session, project_id: str) -> dict[str, Any]:
     payload = get_project_state_v1(db, project_id)
     state = payload.get("state", {})
@@ -137,6 +192,8 @@ def get_client_sheet_v2(db: Session, project_id: str) -> dict[str, Any]:
             tabs_data[key] = state.get("crm", {})
         elif key == "layout":
             tabs_data[key] = state.get("layout", {})
+        elif key == "material":
+            tabs_data[key] = _material_tab_from_bom_v1(state)
         elif key == "installer":
             tabs_data[key] = state.get("installation", {})
         elif key == "history":

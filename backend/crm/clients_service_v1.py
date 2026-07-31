@@ -1144,12 +1144,24 @@ def get_crm_client_folder_v1(db: Session, client_id: str) -> dict[str, Any]:
     project_tasks_payload: dict[str, Any] = {"rows": []}
     project_notifications_payload: dict[str, Any] = {"rows": []}
     erp_sheet_v2: dict[str, Any] = {}
+    material_flow: dict[str, Any] = {"planned": {}, "ordered": {}, "delivered": {}, "installed": {}, "differences": []}
     if project_id:
         project_state_payload = get_project_state_v1(db, project_id)
         project_timeline_payload = get_project_timeline_v1(db, project_id, limit=200)
         project_tasks_payload = get_project_tasks_v1(db, project_id=project_id)
         project_notifications_payload = get_project_notifications_v1(db, project_id=project_id)
         erp_sheet_v2 = get_client_sheet_v2(db, project_id)
+
+        snapshot = _active_twin_snapshot_v1(project_state_payload)
+        equipment_rows = _graph_equipment_rows_from_snapshot_v1(snapshot, equipment_rows)
+        installation_rows = []
+        state_data = project_state_payload.get("state") if isinstance(project_state_payload.get("state"), dict) else {}
+        if isinstance(state_data.get("installation"), dict):
+            installation_rows = list(state_data.get("installation", {}).get("materialLines") or state_data.get("installation", {}).get("materials") or [])
+        material_flow = _material_flow_v1(equipment_rows, installation_rows)
+
+    if material_flow.get("differences"):
+        anomalies.append("ecarts graphe/devis/commande/livraison/pose")
 
     return {
         "clientId": target.get("clientId"),
@@ -1212,6 +1224,7 @@ def get_crm_client_folder_v1(db: Session, client_id: str) -> dict[str, Any]:
         },
         "supplierOrders": target.get("supplierOrders") or [],
         "equipment": equipment_rows,
+        "materialFlow": material_flow,
         "documents": (target.get("documents") or []) + custom_docs_payload,
         "planning": planning_payload,
         "payments": payments_payload,
@@ -1442,6 +1455,122 @@ def _material_line_key(item: dict[str, Any]) -> str:
             ]
         )
     )
+
+
+def _active_twin_snapshot_v1(project_state_payload: dict[str, Any]) -> dict[str, Any]:
+    state = project_state_payload.get("state") if isinstance(project_state_payload.get("state"), dict) else {}
+    twin = state.get("digitalTwinElectricalV1") if isinstance(state.get("digitalTwinElectricalV1"), dict) else {}
+    active_version = int(twin.get("activeVersion") or 0)
+    versions = list(twin.get("versions") or [])
+    for row in reversed(versions):
+        if int(row.get("version") or 0) == active_version:
+            snapshot = row.get("snapshot")
+            return snapshot if isinstance(snapshot, dict) else {}
+    if versions:
+        snapshot = versions[-1].get("snapshot")
+        return snapshot if isinstance(snapshot, dict) else {}
+    return {}
+
+
+def _graph_equipment_rows_from_snapshot_v1(snapshot: dict[str, Any], existing_rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    bom = snapshot.get("billOfMaterial") if isinstance(snapshot.get("billOfMaterial"), dict) else {}
+    equipments = list(bom.get("equipments") or [])
+    if not equipments:
+        return existing_rows
+
+    by_key_existing: dict[str, dict[str, Any]] = {}
+    for row in existing_rows:
+        by_key_existing[_material_line_key(row)] = row
+
+    rows: list[dict[str, Any]] = []
+    for item in equipments:
+        draft = {
+            "category": str(item.get("category") or ""),
+            "product": item.get("model") or item.get("reference") or item.get("sku") or "",
+            "manufacturer": item.get("brand") or "",
+            "supplierReference": item.get("reference") or item.get("sku") or "",
+            "quantity": item.get("quantity") or 0,
+            "quantityPlanned": item.get("quantity") or 0,
+            "status": "prevu_graphe",
+        }
+        key = _material_line_key({
+            "reference": draft["supplierReference"],
+            "designation": draft["product"],
+            "category": draft["category"],
+        })
+        match = by_key_existing.get(key)
+        if match:
+            draft["supplierOrderId"] = match.get("supplierOrderId")
+            draft["supplierOrderReference"] = match.get("supplierOrderReference")
+            draft["quantityOrdered"] = match.get("quantity") or 0
+            draft["quantityDelivered"] = match.get("quantityDelivered") or 0
+            draft["status"] = match.get("status") or "commande"
+        rows.append(draft)
+
+    return rows
+
+
+def _material_flow_v1(equipment_rows: list[dict[str, Any]], installation_rows: list[dict[str, Any]]) -> dict[str, Any]:
+    planned: dict[str, float] = {}
+    ordered: dict[str, float] = {}
+    delivered: dict[str, float] = {}
+    installed: dict[str, float] = {}
+
+    for row in equipment_rows:
+        key = _material_line_key(
+            {
+                "reference": row.get("supplierReference") or row.get("reference"),
+                "designation": row.get("product") or row.get("designation"),
+                "category": row.get("category"),
+            }
+        )
+        if not key:
+            continue
+        qty_planned = _safe_float(row.get("quantityPlanned") or row.get("quantity"))
+        qty_ordered = _safe_float(row.get("quantityOrdered") or row.get("quantity"))
+        qty_delivered = _safe_float(row.get("quantityDelivered") or row.get("quantityShipped") or 0)
+        planned[key] = planned.get(key, 0.0) + qty_planned
+        ordered[key] = ordered.get(key, 0.0) + qty_ordered
+        delivered[key] = delivered.get(key, 0.0) + qty_delivered
+
+    for row in installation_rows:
+        key = _material_line_key(
+            {
+                "reference": row.get("reference") or row.get("sku"),
+                "designation": row.get("model") or row.get("designation"),
+                "category": row.get("category"),
+            }
+        )
+        if not key:
+            continue
+        installed[key] = installed.get(key, 0.0) + _safe_float(row.get("quantity") or row.get("quantityInstalled"))
+
+    differences: list[dict[str, Any]] = []
+    keys = sorted(set(planned.keys()) | set(ordered.keys()) | set(delivered.keys()) | set(installed.keys()))
+    for key in keys:
+        p = planned.get(key, 0.0)
+        o = ordered.get(key, 0.0)
+        d = delivered.get(key, 0.0)
+        i = installed.get(key, 0.0)
+        if abs(p - o) < 0.0001 and abs(o - d) < 0.0001 and abs(p - i) < 0.0001:
+            continue
+        differences.append(
+            {
+                "line": key,
+                "planned": p,
+                "ordered": o,
+                "delivered": d,
+                "installed": i,
+            }
+        )
+
+    return {
+        "planned": planned,
+        "ordered": ordered,
+        "delivered": delivered,
+        "installed": installed,
+        "differences": differences,
+    }
 
 
 def _to_installer_material_lines(equipment_rows: list[dict[str, Any]], planning_rows: list[dict[str, Any]]) -> list[dict[str, Any]]:

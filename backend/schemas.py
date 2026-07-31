@@ -413,6 +413,7 @@ class CrmClientFolderResponseV1(BaseModel):
     study: dict = Field(default_factory=dict)
     supplierOrders: list[dict] = Field(default_factory=list)
     equipment: list[dict] = Field(default_factory=list)
+    materialFlow: dict = Field(default_factory=dict)
     documents: list[dict] = Field(default_factory=list)
     planning: list[dict] = Field(default_factory=list)
     payments: list[dict] = Field(default_factory=list)
