@@ -68,6 +68,18 @@ from backend.integrations.wattuneed import (
     import_wattuneed_preview_v1,
     sync_wattuneed_orders_v1,
 )
+from backend.orchestrator import (
+    apply_project_state_patch_v1,
+    build_accounting_dashboard_v1,
+    build_direction_dashboard_v1,
+    build_installer_dashboard_v1,
+    generate_technical_documentation_v1,
+    get_project_notifications_v1,
+    get_project_state_v1,
+    get_project_tasks_v1,
+    get_project_timeline_v1,
+    sign_quote_workflow_v1,
+)
 from backend.gmail_oauth import (
     GmailOAuthConfigError,
     connection_status,
@@ -144,6 +156,16 @@ from backend.schemas import (
     WattuneedStatusRead,
     WattuneedSyncRequest,
     WattuneedSyncSummaryRead,
+    ProjectDashboardAccountingResponseV1,
+    ProjectDashboardDirectionResponseV1,
+    ProjectDashboardInstallerResponseV1,
+    ProjectNotificationsResponseV1,
+    ProjectOrchestratorActionResponseV1,
+    ProjectStatePatchRequestV1,
+    ProjectStateResponseV1,
+    ProjectTasksResponseV1,
+    ProjectTechnicalDocumentationResponseV1,
+    ProjectTimelineResponseV1,
     ProjectRead,
 )
 from backend.services import (
@@ -661,6 +683,158 @@ def validate_gps(project_id: str, db: Session = Depends(get_db)) -> ProjectRead:
         raise HTTPException(status_code=404, detail=str(error)) from None
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from None
+
+
+@router.get("/internal/projects/{project_id}/state", response_model=ProjectStateResponseV1, tags=["project-orchestrator-v1"])
+def internal_project_state_route(
+    project_id: str,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> ProjectStateResponseV1:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    try:
+        payload = get_project_state_v1(db, project_id)
+        return ProjectStateResponseV1(**payload)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+
+
+@router.patch("/internal/projects/{project_id}/state", response_model=ProjectOrchestratorActionResponseV1, tags=["project-orchestrator-v1"])
+def internal_project_patch_route(
+    project_id: str,
+    request: ProjectStatePatchRequestV1,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> ProjectOrchestratorActionResponseV1:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    try:
+        payload = apply_project_state_patch_v1(
+            db,
+            project_id=project_id,
+            source_module=request.sourceModule,
+            event_type=request.eventType,
+            actor=request.actor,
+            changes=request.changes,
+            payload=request.payload,
+        )
+        return ProjectOrchestratorActionResponseV1(**payload)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+
+
+@router.post("/internal/projects/{project_id}/workflow/sign-quote", response_model=ProjectOrchestratorActionResponseV1, tags=["project-orchestrator-v1"])
+def internal_sign_quote_route(
+    project_id: str,
+    actor: str = Query(default="system"),
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> ProjectOrchestratorActionResponseV1:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    try:
+        payload = sign_quote_workflow_v1(db, project_id=project_id, actor=actor)
+        return ProjectOrchestratorActionResponseV1(**payload)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+
+
+@router.get("/internal/projects/{project_id}/timeline", response_model=ProjectTimelineResponseV1, tags=["project-orchestrator-v1"])
+def internal_timeline_route(
+    project_id: str,
+    limit: int = Query(default=200, ge=1, le=500),
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> ProjectTimelineResponseV1:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    payload = get_project_timeline_v1(db, project_id, limit=limit)
+    return ProjectTimelineResponseV1(**payload)
+
+
+@router.get("/internal/projects/{project_id}/tasks", response_model=ProjectTasksResponseV1, tags=["project-orchestrator-v1"])
+def internal_tasks_route(
+    project_id: str,
+    role: str | None = Query(default=None),
+    user_id: str | None = Query(default=None),
+    include_closed: bool = Query(default=False),
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> ProjectTasksResponseV1:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    payload = get_project_tasks_v1(
+        db,
+        project_id=project_id,
+        role=role,
+        user_id=user_id,
+        include_closed=include_closed,
+    )
+    return ProjectTasksResponseV1(**payload)
+
+
+@router.get("/internal/projects/{project_id}/notifications", response_model=ProjectNotificationsResponseV1, tags=["project-orchestrator-v1"])
+def internal_notifications_route(
+    project_id: str,
+    role: str | None = Query(default=None),
+    user_id: str | None = Query(default=None),
+    only_unread: bool = Query(default=True),
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> ProjectNotificationsResponseV1:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    payload = get_project_notifications_v1(
+        db,
+        project_id=project_id,
+        role=role,
+        user_id=user_id,
+        only_unread=only_unread,
+    )
+    return ProjectNotificationsResponseV1(**payload)
+
+
+@router.get("/internal/dashboard/direction", response_model=ProjectDashboardDirectionResponseV1, tags=["project-orchestrator-v1"])
+def internal_direction_dashboard_route(
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> ProjectDashboardDirectionResponseV1:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    payload = build_direction_dashboard_v1(db)
+    return ProjectDashboardDirectionResponseV1(**payload)
+
+
+@router.get("/internal/projects/{project_id}/dashboard/poseur", response_model=ProjectDashboardInstallerResponseV1, tags=["project-orchestrator-v1"])
+def internal_installer_dashboard_route(
+    project_id: str,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> ProjectDashboardInstallerResponseV1:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    try:
+        payload = build_installer_dashboard_v1(db, project_id)
+        return ProjectDashboardInstallerResponseV1(**payload)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+
+
+@router.get("/internal/projects/{project_id}/dashboard/comptabilite", response_model=ProjectDashboardAccountingResponseV1, tags=["project-orchestrator-v1"])
+def internal_accounting_dashboard_route(
+    project_id: str,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> ProjectDashboardAccountingResponseV1:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    try:
+        payload = build_accounting_dashboard_v1(db, project_id)
+        return ProjectDashboardAccountingResponseV1(**payload)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+
+
+@router.get("/internal/docs/technical", response_model=ProjectTechnicalDocumentationResponseV1, tags=["project-orchestrator-v1"])
+def internal_technical_docs_route(
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> ProjectTechnicalDocumentationResponseV1:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    payload = generate_technical_documentation_v1(db)
+    return ProjectTechnicalDocumentationResponseV1(**payload)
 
 
 @router.get("/health", tags=["system"])

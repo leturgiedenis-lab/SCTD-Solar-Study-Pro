@@ -142,6 +142,78 @@ class PointGPS(Base):
 	projet: Mapped[Projet] = relationship(back_populates="point_gps")
 
 
+class ProjectStateV1(Base):
+	__tablename__ = "project_states_v1"
+	__table_args__ = (UniqueConstraint("project_id", name="uq_project_state_project"),)
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	project_id: Mapped[str] = mapped_column(ForeignKey("projets.id"), nullable=False)
+	project_reference: Mapped[str] = mapped_column(String(32), nullable=False)
+	version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+	snapshot_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+	last_event_type: Mapped[str] = mapped_column(String(80), default="project.created", nullable=False)
+	last_actor: Mapped[str] = mapped_column(String(120), default="system", nullable=False)
+	created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+	updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+
+class ProjectEventV1(Base):
+	__tablename__ = "project_events_v1"
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	project_id: Mapped[str] = mapped_column(ForeignKey("projets.id"), nullable=False)
+	event_type: Mapped[str] = mapped_column(String(80), nullable=False)
+	source_module: Mapped[str] = mapped_column(String(60), nullable=False)
+	actor: Mapped[str] = mapped_column(String(120), default="system", nullable=False)
+	payload_json: Mapped[Optional[str]] = mapped_column(Text)
+	state_version: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+	created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class ProjectRuleExecutionV1(Base):
+	__tablename__ = "project_rule_executions_v1"
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	project_id: Mapped[str] = mapped_column(ForeignKey("projets.id"), nullable=False)
+	rule_key: Mapped[str] = mapped_column(String(80), nullable=False)
+	trigger_event: Mapped[str] = mapped_column(String(80), nullable=False)
+	actor: Mapped[str] = mapped_column(String(120), default="system", nullable=False)
+	status: Mapped[str] = mapped_column(String(20), default="EXECUTED", nullable=False)
+	details_json: Mapped[Optional[str]] = mapped_column(Text)
+	created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class ProjectTaskV1(Base):
+	__tablename__ = "project_tasks_v1"
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	project_id: Mapped[str] = mapped_column(ForeignKey("projets.id"), nullable=False)
+	module: Mapped[str] = mapped_column(String(60), nullable=False)
+	title: Mapped[str] = mapped_column(String(240), nullable=False)
+	assignee_role: Mapped[str] = mapped_column(String(60), nullable=False)
+	assignee_user: Mapped[Optional[str]] = mapped_column(String(120))
+	status: Mapped[str] = mapped_column(String(20), default="OPEN", nullable=False)
+	actor: Mapped[str] = mapped_column(String(120), default="system", nullable=False)
+	metadata_json: Mapped[Optional[str]] = mapped_column(Text)
+	created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+	updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+
+class ProjectNotificationV1(Base):
+	__tablename__ = "project_notifications_v1"
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	project_id: Mapped[str] = mapped_column(ForeignKey("projets.id"), nullable=False)
+	audience_role: Mapped[str] = mapped_column(String(60), nullable=False)
+	audience_user: Mapped[Optional[str]] = mapped_column(String(120))
+	status: Mapped[str] = mapped_column(String(20), default="UNREAD", nullable=False)
+	event_type: Mapped[str] = mapped_column(String(80), default="notification.generated", nullable=False)
+	message: Mapped[str] = mapped_column(String(500), nullable=False)
+	actor: Mapped[str] = mapped_column(String(120), default="system", nullable=False)
+	created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+	updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+
 class GmailConnectionStatus(StrEnum):
 	DISCONNECTED = "DISCONNECTED"
 	CONNECTED = "CONNECTED"

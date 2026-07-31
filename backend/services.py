@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from backend.models import AdresseSite, Client, Etude, GpsStatus, PointGPS, Projet, utc_now
+from backend.orchestrator.project_orchestrator_v1 import sync_project_foundation_state_v1
 from backend.schemas import AddressUpdate, ClientCreate, GpsUpdate
 
 logger = logging.getLogger(__name__)
@@ -40,6 +41,7 @@ def create_client(db: Session, data: ClientCreate) -> Client:
         db.add(AdresseSite(projet=projet))
         db.add(PointGPS(projet=projet))
         db.commit()
+        sync_project_foundation_state_v1(db, project_id=projet.id, actor="system", event_type="project.created")
         db.refresh(client)
         return get_client(db, client.id)
     except Exception:
@@ -83,6 +85,7 @@ def correct_project_gps(db: Session, project_id: str, data: GpsUpdate) -> Projet
     point.date_modification = utc_now()
     project.date_modification = utc_now()
     db.commit()
+    sync_project_foundation_state_v1(db, project_id=project_id, actor="system", event_type="project.gps.corrected")
     return get_project(db, project_id)
 
 
@@ -96,6 +99,7 @@ def validate_project_gps(db: Session, project_id: str) -> Projet:
     point.date_modification = utc_now()
     project.date_modification = utc_now()
     db.commit()
+    sync_project_foundation_state_v1(db, project_id=project_id, actor="system", event_type="project.gps.validated")
     return get_project(db, project_id)
 
 
@@ -107,4 +111,5 @@ def update_project_address(db: Session, project_id: str, data: AddressUpdate) ->
     address.date_modification = utc_now()
     project.date_modification = utc_now()
     db.commit()
+    sync_project_foundation_state_v1(db, project_id=project_id, actor="system", event_type="project.address.updated")
     return get_project(db, project_id)

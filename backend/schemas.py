@@ -876,3 +876,82 @@ class CrmV4BackupRegisterResponse(BaseModel):
 class CrmV4BackupStatusResponse(BaseModel):
     status: str
     latest: Optional[dict] = None
+
+
+class ProjectStatePatchRequestV1(BaseModel):
+    sourceModule: str = Field(min_length=2, max_length=60)
+    eventType: str = Field(min_length=2, max_length=80)
+    actor: str = Field(default="system", min_length=1, max_length=120)
+    changes: dict = Field(default_factory=dict)
+    payload: dict = Field(default_factory=dict)
+
+
+class ProjectStateResponseV1(BaseModel):
+    projectId: str
+    projectReference: str
+    version: int
+    lastEventType: str
+    lastActor: str
+    updatedAt: Optional[str] = None
+    state: dict = Field(default_factory=dict)
+
+
+class ProjectTimelineResponseV1(BaseModel):
+    projectId: str
+    count: int = 0
+    rows: list[dict] = Field(default_factory=list)
+
+
+class ProjectTasksResponseV1(BaseModel):
+    projectId: str
+    count: int = 0
+    rows: list[dict] = Field(default_factory=list)
+
+
+class ProjectNotificationsResponseV1(BaseModel):
+    projectId: str
+    count: int = 0
+    rows: list[dict] = Field(default_factory=list)
+
+
+class ProjectOrchestratorActionResponseV1(BaseModel):
+    projectId: str
+    version: int
+    eventType: str
+    actions: list[str] = Field(default_factory=list)
+    state: dict = Field(default_factory=dict)
+
+
+class ProjectDashboardDirectionResponseV1(BaseModel):
+    kpis: dict = Field(default_factory=dict)
+    generatedAt: Optional[str] = None
+
+
+class ProjectDashboardInstallerResponseV1(BaseModel):
+    projectId: str
+    planning: dict = Field(default_factory=dict)
+    material: dict = Field(default_factory=dict)
+    address: dict = Field(default_factory=dict)
+    documents: dict = Field(default_factory=dict)
+    photos: list = Field(default_factory=list)
+    signatureClient: bool = False
+    paymentRemaining: float = 0
+    tasks: list[dict] = Field(default_factory=list)
+
+
+class ProjectDashboardAccountingResponseV1(BaseModel):
+    projectId: str
+    invoices: list = Field(default_factory=list)
+    payments: list = Field(default_factory=list)
+    reminders: list = Field(default_factory=list)
+    tva: dict = Field(default_factory=dict)
+    exports: list = Field(default_factory=list)
+    tasks: list[dict] = Field(default_factory=list)
+
+
+class ProjectTechnicalDocumentationResponseV1(BaseModel):
+    generatedAt: Optional[str] = None
+    modules: list[str] = Field(default_factory=list)
+    api: list[str] = Field(default_factory=list)
+    database: dict = Field(default_factory=dict)
+    markdown: str = ""
