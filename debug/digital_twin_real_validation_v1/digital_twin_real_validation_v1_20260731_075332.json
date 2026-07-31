@@ -1,0 +1,1054 @@
+{
+  "generatedAt": "2026-07-31T07:53:32.744299+00:00",
+  "actor": "digital-twin-real-validator-v1",
+  "cases": [
+    {
+      "projectId": "9a521a8d-0f01-40b8-adc9-86356cd013e0",
+      "projectReference": "SCTD-2026-C800D097",
+      "target": "6 kWc sans batterie",
+      "selectionNote": "Fallback pour profil 6 kWc sans batterie",
+      "stats": {
+        "conforme": 9,
+        "avertissement": 3,
+        "bloquant": 6,
+        "donnee_manquante": 0
+      },
+      "gaps": [
+        {
+          "field": "nombre_panneaux",
+          "graph": 3,
+          "sources": {
+            "devis": 2,
+            "wattuneed": 2,
+            "crm": 3
+          },
+          "status": "bloquant",
+          "comment": "devis: nombre_panneaux: \u00e9cart 1.0000. | wattuneed: nombre_panneaux: \u00e9cart 1.0000. | crm: nombre_panneaux: valeurs identiques."
+        },
+        {
+          "field": "puissance_totale_kwc",
+          "graph": 0.5,
+          "sources": {
+            "devis": 1.0
+          },
+          "status": "bloquant",
+          "comment": "devis: puissance_totale_kwc: \u00e9cart 0.5000."
+        },
+        {
+          "field": "nombre_strings",
+          "graph": 1,
+          "sources": {
+            "consuel": 1
+          },
+          "status": "conforme",
+          "comment": "consuel: nombre_strings: valeurs identiques."
+        },
+        {
+          "field": "affectation_mppt",
+          "graph": 5,
+          "sources": {
+            "devis_capacity": 2,
+            "graph_capacity": 2
+          },
+          "status": "bloquant",
+          "comment": "devis_capacity: affectation_mppt: \u00e9cart 3.0000. | graph_capacity: affectation_mppt: \u00e9cart 3.0000."
+        },
+        {
+          "field": "modele_onduleur",
+          "graph": [
+            "Onduleur hybride 6kW"
+          ],
+          "sources": {
+            "devis": [
+              "Onduleur hybride 6kW"
+            ],
+            "wattuneed": [
+              "Onduleur hybride 6kW"
+            ]
+          },
+          "status": "conforme",
+          "comment": "devis: modele_onduleur: valeurs identiques. | wattuneed: modele_onduleur: valeurs identiques."
+        },
+        {
+          "field": "capacite_batterie_kwh",
+          "graph": 0.0,
+          "sources": {
+            "devis": 0.0,
+            "wattuneed": 0.0
+          },
+          "status": "conforme",
+          "comment": "devis: capacite_batterie_kwh: valeurs identiques. | wattuneed: capacite_batterie_kwh: valeurs identiques."
+        },
+        {
+          "field": "protections_dc",
+          "graph": 1,
+          "sources": {
+            "consuel": 5
+          },
+          "status": "avertissement",
+          "comment": "consuel: protections_dc: \u00e9cart 4.0000."
+        },
+        {
+          "field": "protections_ac",
+          "graph": 1,
+          "sources": {
+            "crm": 5
+          },
+          "status": "avertissement",
+          "comment": "crm: protections_ac: \u00e9cart 4.0000."
+        },
+        {
+          "field": "sections_cables",
+          "graph": [
+            [
+              "dc",
+              6.0
+            ]
+          ],
+          "sources": {
+            "consuel": [
+              [
+                "dc",
+                6.0
+              ]
+            ]
+          },
+          "status": "conforme",
+          "comment": "consuel: sections_cables: valeurs identiques."
+        },
+        {
+          "field": "coffrets",
+          "graph": 2,
+          "sources": {
+            "crm": 2
+          },
+          "status": "conforme",
+          "comment": "crm: coffrets: valeurs identiques."
+        },
+        {
+          "field": "mise_a_la_terre",
+          "graph": false,
+          "sources": {
+            "poseur": false
+          },
+          "status": "conforme",
+          "comment": "poseur: mise_a_la_terre: valeurs identiques."
+        },
+        {
+          "field": "bom",
+          "graph": 5,
+          "sources": {
+            "pdf": 5,
+            "poseur": 0
+          },
+          "status": "bloquant",
+          "comment": "pdf: bom: valeurs identiques. | poseur: bom: \u00e9cart 5.0000."
+        },
+        {
+          "field": "schema_unifilaire",
+          "graph": true,
+          "sources": {
+            "pdf": true,
+            "poseur": false
+          },
+          "status": "bloquant",
+          "comment": "pdf: schema_unifilaire: valeurs identiques. | poseur: schema_unifilaire: \u00e9cart 1.0000."
+        },
+        {
+          "field": "schema_principe",
+          "graph": true,
+          "sources": {
+            "pdf": true,
+            "poseur": false
+          },
+          "status": "avertissement",
+          "comment": "pdf: schema_principe: valeurs identiques. | poseur: schema_principe: l\u00e9ger \u00e9cart (1.0000)."
+        },
+        {
+          "field": "consuel",
+          "graph": true,
+          "sources": {
+            "consuel": true
+          },
+          "status": "conforme",
+          "comment": "consuel: consuel: valeurs identiques."
+        },
+        {
+          "field": "pdf",
+          "graph": true,
+          "sources": {
+            "pdf": true
+          },
+          "status": "conforme",
+          "comment": "pdf: pdf: valeurs identiques."
+        },
+        {
+          "field": "dossier_poseur",
+          "graph": true,
+          "sources": {
+            "poseur": false
+          },
+          "status": "bloquant",
+          "comment": "poseur: dossier_poseur: \u00e9cart 1.0000."
+        },
+        {
+          "field": "commande_wattuneed",
+          "graph": true,
+          "sources": {
+            "wattuneed": true
+          },
+          "status": "conforme",
+          "comment": "wattuneed: commande_wattuneed: valeurs identiques."
+        }
+      ],
+      "syncCorrections": [],
+      "errors": []
+    },
+    {
+      "projectId": "478ab285-7cfd-4b76-b89b-23d18137409a",
+      "projectReference": "SCTD-2026-088D6E8F",
+      "target": "6 kWc avec batterie",
+      "selectionNote": "Fallback pour profil 6 kWc avec batterie",
+      "stats": {
+        "conforme": 9,
+        "avertissement": 3,
+        "bloquant": 6,
+        "donnee_manquante": 0
+      },
+      "gaps": [
+        {
+          "field": "nombre_panneaux",
+          "graph": 3,
+          "sources": {
+            "devis": 2,
+            "wattuneed": 2,
+            "crm": 3
+          },
+          "status": "bloquant",
+          "comment": "devis: nombre_panneaux: \u00e9cart 1.0000. | wattuneed: nombre_panneaux: \u00e9cart 1.0000. | crm: nombre_panneaux: valeurs identiques."
+        },
+        {
+          "field": "puissance_totale_kwc",
+          "graph": 0.5,
+          "sources": {
+            "devis": 1.0
+          },
+          "status": "bloquant",
+          "comment": "devis: puissance_totale_kwc: \u00e9cart 0.5000."
+        },
+        {
+          "field": "nombre_strings",
+          "graph": 1,
+          "sources": {
+            "consuel": 1
+          },
+          "status": "conforme",
+          "comment": "consuel: nombre_strings: valeurs identiques."
+        },
+        {
+          "field": "affectation_mppt",
+          "graph": 5,
+          "sources": {
+            "devis_capacity": 2,
+            "graph_capacity": 2
+          },
+          "status": "bloquant",
+          "comment": "devis_capacity: affectation_mppt: \u00e9cart 3.0000. | graph_capacity: affectation_mppt: \u00e9cart 3.0000."
+        },
+        {
+          "field": "modele_onduleur",
+          "graph": [
+            "Onduleur hybride 6kW"
+          ],
+          "sources": {
+            "devis": [
+              "Onduleur hybride 6kW"
+            ],
+            "wattuneed": [
+              "Onduleur hybride 6kW"
+            ]
+          },
+          "status": "conforme",
+          "comment": "devis: modele_onduleur: valeurs identiques. | wattuneed: modele_onduleur: valeurs identiques."
+        },
+        {
+          "field": "capacite_batterie_kwh",
+          "graph": 0.0,
+          "sources": {
+            "devis": 0.0,
+            "wattuneed": 0.0
+          },
+          "status": "conforme",
+          "comment": "devis: capacite_batterie_kwh: valeurs identiques. | wattuneed: capacite_batterie_kwh: valeurs identiques."
+        },
+        {
+          "field": "protections_dc",
+          "graph": 1,
+          "sources": {
+            "consuel": 5
+          },
+          "status": "avertissement",
+          "comment": "consuel: protections_dc: \u00e9cart 4.0000."
+        },
+        {
+          "field": "protections_ac",
+          "graph": 1,
+          "sources": {
+            "crm": 5
+          },
+          "status": "avertissement",
+          "comment": "crm: protections_ac: \u00e9cart 4.0000."
+        },
+        {
+          "field": "sections_cables",
+          "graph": [
+            [
+              "dc",
+              6.0
+            ]
+          ],
+          "sources": {
+            "consuel": [
+              [
+                "dc",
+                6.0
+              ]
+            ]
+          },
+          "status": "conforme",
+          "comment": "consuel: sections_cables: valeurs identiques."
+        },
+        {
+          "field": "coffrets",
+          "graph": 2,
+          "sources": {
+            "crm": 2
+          },
+          "status": "conforme",
+          "comment": "crm: coffrets: valeurs identiques."
+        },
+        {
+          "field": "mise_a_la_terre",
+          "graph": false,
+          "sources": {
+            "poseur": false
+          },
+          "status": "conforme",
+          "comment": "poseur: mise_a_la_terre: valeurs identiques."
+        },
+        {
+          "field": "bom",
+          "graph": 5,
+          "sources": {
+            "pdf": 5,
+            "poseur": 0
+          },
+          "status": "bloquant",
+          "comment": "pdf: bom: valeurs identiques. | poseur: bom: \u00e9cart 5.0000."
+        },
+        {
+          "field": "schema_unifilaire",
+          "graph": true,
+          "sources": {
+            "pdf": true,
+            "poseur": false
+          },
+          "status": "bloquant",
+          "comment": "pdf: schema_unifilaire: valeurs identiques. | poseur: schema_unifilaire: \u00e9cart 1.0000."
+        },
+        {
+          "field": "schema_principe",
+          "graph": true,
+          "sources": {
+            "pdf": true,
+            "poseur": false
+          },
+          "status": "avertissement",
+          "comment": "pdf: schema_principe: valeurs identiques. | poseur: schema_principe: l\u00e9ger \u00e9cart (1.0000)."
+        },
+        {
+          "field": "consuel",
+          "graph": true,
+          "sources": {
+            "consuel": true
+          },
+          "status": "conforme",
+          "comment": "consuel: consuel: valeurs identiques."
+        },
+        {
+          "field": "pdf",
+          "graph": true,
+          "sources": {
+            "pdf": true
+          },
+          "status": "conforme",
+          "comment": "pdf: pdf: valeurs identiques."
+        },
+        {
+          "field": "dossier_poseur",
+          "graph": true,
+          "sources": {
+            "poseur": false
+          },
+          "status": "bloquant",
+          "comment": "poseur: dossier_poseur: \u00e9cart 1.0000."
+        },
+        {
+          "field": "commande_wattuneed",
+          "graph": true,
+          "sources": {
+            "wattuneed": true
+          },
+          "status": "conforme",
+          "comment": "wattuneed: commande_wattuneed: valeurs identiques."
+        }
+      ],
+      "syncCorrections": [],
+      "errors": []
+    },
+    {
+      "projectId": "6ffdeaaa-6727-46a1-9634-4de222d2a413",
+      "projectReference": "SCTD-2026-89E01252",
+      "target": "9 kWc avec batterie",
+      "selectionNote": "Fallback pour profil 9 kWc avec batterie",
+      "stats": {
+        "conforme": 7,
+        "avertissement": 5,
+        "bloquant": 5,
+        "donnee_manquante": 1
+      },
+      "gaps": [
+        {
+          "field": "nombre_panneaux",
+          "graph": 1,
+          "sources": {
+            "devis": 0,
+            "wattuneed": 0,
+            "crm": 1
+          },
+          "status": "bloquant",
+          "comment": "devis: nombre_panneaux: \u00e9cart 1.0000. | wattuneed: nombre_panneaux: \u00e9cart 1.0000. | crm: nombre_panneaux: valeurs identiques."
+        },
+        {
+          "field": "puissance_totale_kwc",
+          "graph": 0.5,
+          "sources": {
+            "devis": 0.5
+          },
+          "status": "conforme",
+          "comment": "devis: puissance_totale_kwc: valeurs identiques."
+        },
+        {
+          "field": "nombre_strings",
+          "graph": 0,
+          "sources": {
+            "consuel": 1
+          },
+          "status": "avertissement",
+          "comment": "consuel: nombre_strings: l\u00e9ger \u00e9cart (1.0000)."
+        },
+        {
+          "field": "affectation_mppt",
+          "graph": 1,
+          "sources": {
+            "devis_capacity": 2,
+            "graph_capacity": 2
+          },
+          "status": "bloquant",
+          "comment": "devis_capacity: affectation_mppt: \u00e9cart 1.0000. | graph_capacity: affectation_mppt: \u00e9cart 1.0000."
+        },
+        {
+          "field": "modele_onduleur",
+          "graph": [
+            "Onduleur hybride 6kW"
+          ],
+          "sources": {
+            "devis": [
+              "Onduleur hybride 6kW"
+            ],
+            "wattuneed": []
+          },
+          "status": "donnee_manquante",
+          "comment": "devis: modele_onduleur: valeurs identiques. | wattuneed: modele_onduleur: valeur absente dans une source."
+        },
+        {
+          "field": "capacite_batterie_kwh",
+          "graph": 5.0,
+          "sources": {
+            "devis": 0.0,
+            "wattuneed": 5.0
+          },
+          "status": "avertissement",
+          "comment": "devis: capacite_batterie_kwh: \u00e9cart 5.0000. | wattuneed: capacite_batterie_kwh: valeurs identiques."
+        },
+        {
+          "field": "protections_dc",
+          "graph": 1,
+          "sources": {
+            "consuel": 3
+          },
+          "status": "avertissement",
+          "comment": "consuel: protections_dc: \u00e9cart 2.0000."
+        },
+        {
+          "field": "protections_ac",
+          "graph": 1,
+          "sources": {
+            "crm": 3
+          },
+          "status": "avertissement",
+          "comment": "crm: protections_ac: \u00e9cart 2.0000."
+        },
+        {
+          "field": "sections_cables",
+          "graph": [
+            [
+              "battery",
+              25.0
+            ],
+            [
+              "dc",
+              6.0
+            ]
+          ],
+          "sources": {
+            "consuel": [
+              [
+                "battery",
+                25.0
+              ],
+              [
+                "dc",
+                6.0
+              ]
+            ]
+          },
+          "status": "conforme",
+          "comment": "consuel: sections_cables: valeurs identiques."
+        },
+        {
+          "field": "coffrets",
+          "graph": 2,
+          "sources": {
+            "crm": 2
+          },
+          "status": "conforme",
+          "comment": "crm: coffrets: valeurs identiques."
+        },
+        {
+          "field": "mise_a_la_terre",
+          "graph": false,
+          "sources": {
+            "poseur": false
+          },
+          "status": "conforme",
+          "comment": "poseur: mise_a_la_terre: valeurs identiques."
+        },
+        {
+          "field": "bom",
+          "graph": 5,
+          "sources": {
+            "pdf": 5,
+            "poseur": 0
+          },
+          "status": "bloquant",
+          "comment": "pdf: bom: valeurs identiques. | poseur: bom: \u00e9cart 5.0000."
+        },
+        {
+          "field": "schema_unifilaire",
+          "graph": true,
+          "sources": {
+            "pdf": true,
+            "poseur": false
+          },
+          "status": "bloquant",
+          "comment": "pdf: schema_unifilaire: valeurs identiques. | poseur: schema_unifilaire: \u00e9cart 1.0000."
+        },
+        {
+          "field": "schema_principe",
+          "graph": true,
+          "sources": {
+            "pdf": true,
+            "poseur": false
+          },
+          "status": "avertissement",
+          "comment": "pdf: schema_principe: valeurs identiques. | poseur: schema_principe: l\u00e9ger \u00e9cart (1.0000)."
+        },
+        {
+          "field": "consuel",
+          "graph": true,
+          "sources": {
+            "consuel": true
+          },
+          "status": "conforme",
+          "comment": "consuel: consuel: valeurs identiques."
+        },
+        {
+          "field": "pdf",
+          "graph": true,
+          "sources": {
+            "pdf": true
+          },
+          "status": "conforme",
+          "comment": "pdf: pdf: valeurs identiques."
+        },
+        {
+          "field": "dossier_poseur",
+          "graph": true,
+          "sources": {
+            "poseur": false
+          },
+          "status": "bloquant",
+          "comment": "poseur: dossier_poseur: \u00e9cart 1.0000."
+        },
+        {
+          "field": "commande_wattuneed",
+          "graph": true,
+          "sources": {
+            "wattuneed": true
+          },
+          "status": "conforme",
+          "comment": "wattuneed: commande_wattuneed: valeurs identiques."
+        }
+      ],
+      "syncCorrections": [],
+      "errors": []
+    },
+    {
+      "projectId": "74287088-2daf-4f5f-8129-35d31f5d7a84",
+      "projectReference": "SCTD-2026-D4419E53",
+      "target": "Installation triphas\u00e9e",
+      "selectionNote": "Fallback pour profil Installation triphas\u00e9e",
+      "stats": {
+        "conforme": 7,
+        "avertissement": 5,
+        "bloquant": 5,
+        "donnee_manquante": 1
+      },
+      "gaps": [
+        {
+          "field": "nombre_panneaux",
+          "graph": 1,
+          "sources": {
+            "devis": 0,
+            "wattuneed": 0,
+            "crm": 1
+          },
+          "status": "bloquant",
+          "comment": "devis: nombre_panneaux: \u00e9cart 1.0000. | wattuneed: nombre_panneaux: \u00e9cart 1.0000. | crm: nombre_panneaux: valeurs identiques."
+        },
+        {
+          "field": "puissance_totale_kwc",
+          "graph": 0.5,
+          "sources": {
+            "devis": 0.5
+          },
+          "status": "conforme",
+          "comment": "devis: puissance_totale_kwc: valeurs identiques."
+        },
+        {
+          "field": "nombre_strings",
+          "graph": 0,
+          "sources": {
+            "consuel": 1
+          },
+          "status": "avertissement",
+          "comment": "consuel: nombre_strings: l\u00e9ger \u00e9cart (1.0000)."
+        },
+        {
+          "field": "affectation_mppt",
+          "graph": 1,
+          "sources": {
+            "devis_capacity": 2,
+            "graph_capacity": 2
+          },
+          "status": "bloquant",
+          "comment": "devis_capacity: affectation_mppt: \u00e9cart 1.0000. | graph_capacity: affectation_mppt: \u00e9cart 1.0000."
+        },
+        {
+          "field": "modele_onduleur",
+          "graph": [
+            "Onduleur hybride 6kW"
+          ],
+          "sources": {
+            "devis": [
+              "Onduleur hybride 6kW"
+            ],
+            "wattuneed": []
+          },
+          "status": "donnee_manquante",
+          "comment": "devis: modele_onduleur: valeurs identiques. | wattuneed: modele_onduleur: valeur absente dans une source."
+        },
+        {
+          "field": "capacite_batterie_kwh",
+          "graph": 5.0,
+          "sources": {
+            "devis": 0.0,
+            "wattuneed": 5.0
+          },
+          "status": "avertissement",
+          "comment": "devis: capacite_batterie_kwh: \u00e9cart 5.0000. | wattuneed: capacite_batterie_kwh: valeurs identiques."
+        },
+        {
+          "field": "protections_dc",
+          "graph": 1,
+          "sources": {
+            "consuel": 3
+          },
+          "status": "avertissement",
+          "comment": "consuel: protections_dc: \u00e9cart 2.0000."
+        },
+        {
+          "field": "protections_ac",
+          "graph": 1,
+          "sources": {
+            "crm": 3
+          },
+          "status": "avertissement",
+          "comment": "crm: protections_ac: \u00e9cart 2.0000."
+        },
+        {
+          "field": "sections_cables",
+          "graph": [
+            [
+              "battery",
+              25.0
+            ],
+            [
+              "dc",
+              6.0
+            ]
+          ],
+          "sources": {
+            "consuel": [
+              [
+                "battery",
+                25.0
+              ],
+              [
+                "dc",
+                6.0
+              ]
+            ]
+          },
+          "status": "conforme",
+          "comment": "consuel: sections_cables: valeurs identiques."
+        },
+        {
+          "field": "coffrets",
+          "graph": 2,
+          "sources": {
+            "crm": 2
+          },
+          "status": "conforme",
+          "comment": "crm: coffrets: valeurs identiques."
+        },
+        {
+          "field": "mise_a_la_terre",
+          "graph": false,
+          "sources": {
+            "poseur": false
+          },
+          "status": "conforme",
+          "comment": "poseur: mise_a_la_terre: valeurs identiques."
+        },
+        {
+          "field": "bom",
+          "graph": 5,
+          "sources": {
+            "pdf": 5,
+            "poseur": 0
+          },
+          "status": "bloquant",
+          "comment": "pdf: bom: valeurs identiques. | poseur: bom: \u00e9cart 5.0000."
+        },
+        {
+          "field": "schema_unifilaire",
+          "graph": true,
+          "sources": {
+            "pdf": true,
+            "poseur": false
+          },
+          "status": "bloquant",
+          "comment": "pdf: schema_unifilaire: valeurs identiques. | poseur: schema_unifilaire: \u00e9cart 1.0000."
+        },
+        {
+          "field": "schema_principe",
+          "graph": true,
+          "sources": {
+            "pdf": true,
+            "poseur": false
+          },
+          "status": "avertissement",
+          "comment": "pdf: schema_principe: valeurs identiques. | poseur: schema_principe: l\u00e9ger \u00e9cart (1.0000)."
+        },
+        {
+          "field": "consuel",
+          "graph": true,
+          "sources": {
+            "consuel": true
+          },
+          "status": "conforme",
+          "comment": "consuel: consuel: valeurs identiques."
+        },
+        {
+          "field": "pdf",
+          "graph": true,
+          "sources": {
+            "pdf": true
+          },
+          "status": "conforme",
+          "comment": "pdf: pdf: valeurs identiques."
+        },
+        {
+          "field": "dossier_poseur",
+          "graph": true,
+          "sources": {
+            "poseur": false
+          },
+          "status": "bloquant",
+          "comment": "poseur: dossier_poseur: \u00e9cart 1.0000."
+        },
+        {
+          "field": "commande_wattuneed",
+          "graph": true,
+          "sources": {
+            "wattuneed": true
+          },
+          "status": "conforme",
+          "comment": "wattuneed: commande_wattuneed: valeurs identiques."
+        }
+      ],
+      "syncCorrections": [],
+      "errors": []
+    },
+    {
+      "projectId": "6c675a65-8146-4149-a45d-54beb0079514",
+      "projectReference": "SCTD-2026-225088D4",
+      "target": "Installation avec backup",
+      "selectionNote": "Fallback pour profil Installation avec backup",
+      "stats": {
+        "conforme": 7,
+        "avertissement": 5,
+        "bloquant": 5,
+        "donnee_manquante": 1
+      },
+      "gaps": [
+        {
+          "field": "nombre_panneaux",
+          "graph": 1,
+          "sources": {
+            "devis": 0,
+            "wattuneed": 0,
+            "crm": 1
+          },
+          "status": "bloquant",
+          "comment": "devis: nombre_panneaux: \u00e9cart 1.0000. | wattuneed: nombre_panneaux: \u00e9cart 1.0000. | crm: nombre_panneaux: valeurs identiques."
+        },
+        {
+          "field": "puissance_totale_kwc",
+          "graph": 0.5,
+          "sources": {
+            "devis": 0.5
+          },
+          "status": "conforme",
+          "comment": "devis: puissance_totale_kwc: valeurs identiques."
+        },
+        {
+          "field": "nombre_strings",
+          "graph": 0,
+          "sources": {
+            "consuel": 1
+          },
+          "status": "avertissement",
+          "comment": "consuel: nombre_strings: l\u00e9ger \u00e9cart (1.0000)."
+        },
+        {
+          "field": "affectation_mppt",
+          "graph": 1,
+          "sources": {
+            "devis_capacity": 2,
+            "graph_capacity": 2
+          },
+          "status": "bloquant",
+          "comment": "devis_capacity: affectation_mppt: \u00e9cart 1.0000. | graph_capacity: affectation_mppt: \u00e9cart 1.0000."
+        },
+        {
+          "field": "modele_onduleur",
+          "graph": [
+            "Onduleur hybride 6kW"
+          ],
+          "sources": {
+            "devis": [
+              "Onduleur hybride 6kW"
+            ],
+            "wattuneed": []
+          },
+          "status": "donnee_manquante",
+          "comment": "devis: modele_onduleur: valeurs identiques. | wattuneed: modele_onduleur: valeur absente dans une source."
+        },
+        {
+          "field": "capacite_batterie_kwh",
+          "graph": 5.0,
+          "sources": {
+            "devis": 0.0,
+            "wattuneed": 5.0
+          },
+          "status": "avertissement",
+          "comment": "devis: capacite_batterie_kwh: \u00e9cart 5.0000. | wattuneed: capacite_batterie_kwh: valeurs identiques."
+        },
+        {
+          "field": "protections_dc",
+          "graph": 1,
+          "sources": {
+            "consuel": 3
+          },
+          "status": "avertissement",
+          "comment": "consuel: protections_dc: \u00e9cart 2.0000."
+        },
+        {
+          "field": "protections_ac",
+          "graph": 1,
+          "sources": {
+            "crm": 3
+          },
+          "status": "avertissement",
+          "comment": "crm: protections_ac: \u00e9cart 2.0000."
+        },
+        {
+          "field": "sections_cables",
+          "graph": [
+            [
+              "battery",
+              25.0
+            ],
+            [
+              "dc",
+              6.0
+            ]
+          ],
+          "sources": {
+            "consuel": [
+              [
+                "battery",
+                25.0
+              ],
+              [
+                "dc",
+                6.0
+              ]
+            ]
+          },
+          "status": "conforme",
+          "comment": "consuel: sections_cables: valeurs identiques."
+        },
+        {
+          "field": "coffrets",
+          "graph": 2,
+          "sources": {
+            "crm": 2
+          },
+          "status": "conforme",
+          "comment": "crm: coffrets: valeurs identiques."
+        },
+        {
+          "field": "mise_a_la_terre",
+          "graph": false,
+          "sources": {
+            "poseur": false
+          },
+          "status": "conforme",
+          "comment": "poseur: mise_a_la_terre: valeurs identiques."
+        },
+        {
+          "field": "bom",
+          "graph": 5,
+          "sources": {
+            "pdf": 5,
+            "poseur": 0
+          },
+          "status": "bloquant",
+          "comment": "pdf: bom: valeurs identiques. | poseur: bom: \u00e9cart 5.0000."
+        },
+        {
+          "field": "schema_unifilaire",
+          "graph": true,
+          "sources": {
+            "pdf": true,
+            "poseur": false
+          },
+          "status": "bloquant",
+          "comment": "pdf: schema_unifilaire: valeurs identiques. | poseur: schema_unifilaire: \u00e9cart 1.0000."
+        },
+        {
+          "field": "schema_principe",
+          "graph": true,
+          "sources": {
+            "pdf": true,
+            "poseur": false
+          },
+          "status": "avertissement",
+          "comment": "pdf: schema_principe: valeurs identiques. | poseur: schema_principe: l\u00e9ger \u00e9cart (1.0000)."
+        },
+        {
+          "field": "consuel",
+          "graph": true,
+          "sources": {
+            "consuel": true
+          },
+          "status": "conforme",
+          "comment": "consuel: consuel: valeurs identiques."
+        },
+        {
+          "field": "pdf",
+          "graph": true,
+          "sources": {
+            "pdf": true
+          },
+          "status": "conforme",
+          "comment": "pdf: pdf: valeurs identiques."
+        },
+        {
+          "field": "dossier_poseur",
+          "graph": true,
+          "sources": {
+            "poseur": false
+          },
+          "status": "bloquant",
+          "comment": "poseur: dossier_poseur: \u00e9cart 1.0000."
+        },
+        {
+          "field": "commande_wattuneed",
+          "graph": true,
+          "sources": {
+            "wattuneed": true
+          },
+          "status": "conforme",
+          "comment": "wattuneed: commande_wattuneed: valeurs identiques."
+        }
+      ],
+      "syncCorrections": [],
+      "errors": []
+    }
+  ],
+  "selectionNotes": [
+    "Aucun dossier strictement conforme au profil '6 kWc sans batterie'.",
+    "Aucun dossier strictement conforme au profil '6 kWc avec batterie'.",
+    "Aucun dossier strictement conforme au profil '9 kWc avec batterie'.",
+    "Aucun dossier strictement conforme au profil 'Installation triphas\u00e9e'.",
+    "Aucun dossier strictement conforme au profil 'Installation avec backup'."
+  ],
+  "testsExecuted": [
+    "Digital twin deliverables rebuild",
+    "Cross-source field comparison",
+    "Gap severity classification",
+    "Synchronization-only auto-correction"
+  ],
+  "summary": {
+    "testedCases": 5,
+    "syncCorrections": 0,
+    "remainingToValidate": 51,
+    "errors": 0,
+    "warmupErrors": []
+  }
+}
