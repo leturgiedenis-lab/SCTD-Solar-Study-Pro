@@ -1,8 +1,10 @@
 import { renderWattuneedIntegrationV1 } from "./integrations/WattuneedIntegrationV1.js";
 import { createCrmClientsPageV1 } from "./clients/CrmClientsPageV1.js?cb=20260731-crm-pipeline-v4-sync";
+import { renderDigitalTwinValidationCenterV1 } from "./DigitalTwinValidationCenterV1.js";
 
 const CRM_MODULES = [
   { id: "clients", title: "Clients", subtitle: "Suivi des dossiers clients", icon: "👥" },
+  { id: "digital-twin-validation", title: "Validation technique Digital Twin", subtitle: "Centre de validation des ecarts", icon: "🧪" },
   { id: "reconciliation", title: "Centre de rapprochement", subtitle: "Validation des commandes Wattuneed", icon: "🧭" },
   { id: "billing", title: "Facturation", subtitle: "Factures, paiements et verification", icon: "🧾" },
   { id: "quotes", title: "Devis", subtitle: "Tableau des devis", icon: "📄" },
@@ -1585,6 +1587,50 @@ export function createCrmWorkspace(options = {}) {
   let wattuneedLimit = 50;
   let wattuneedMessage = "";
   let wattuneedError = false;
+  let validationCenterLoading = false;
+  let validationCenterError = false;
+  let validationCenterMessage = "";
+  let validationCenterExportLoading = false;
+  let validationCenterRows = [];
+  let validationCenterSummary = {
+    dossiersTestes: 0,
+    ecartsConformes: 0,
+    avertissements: 0,
+    bloquants: 0,
+    donneesManquantes: 0,
+    ecartsRestantsAValider: 0,
+    pourcentageConformite: 0,
+    totalRows: 0
+  };
+  let validationCenterAvailableFilters = {
+    dossiers: [],
+    components: [],
+    gapTypes: [],
+    statuses: []
+  };
+  let validationCenterQuery = {
+    severity: "",
+    dossier: "",
+    composant: "",
+    source: "",
+    gapType: "",
+    validationStatus: ""
+  };
+  let validationCenterHistoryRows = [];
+  let validationCenterSelectedRowIds = [];
+  let validationCenterExpandedRowIds = [];
+  let validationCenterRowForms = {};
+  let validationCenterBatchForm = {
+    user: "local-user",
+    oldValue: "",
+    newValue: "",
+    sourceRetained: "ElectricalGraph",
+    justification: "",
+    documentReference: "",
+    action: "valider_graph",
+    validationStatus: "A_ANALYSER",
+    confirmPropagation: false
+  };
 
   function setEmailFeedback(message, isError = false) {
     emailFeedback = safeText(message, "");
@@ -1596,6 +1642,11 @@ export function createCrmWorkspace(options = {}) {
     wattuneedError = Boolean(isError);
   }
 
+  function setValidationCenterFeedback(message, isError = false) {
+    validationCenterMessage = safeText(message, "");
+    validationCenterError = Boolean(isError);
+  }
+
   function setExcelFeedback(message, isError = false) {
     excelFeedback = safeText(message, "");
     excelError = Boolean(isError);
@@ -1604,6 +1655,158 @@ export function createCrmWorkspace(options = {}) {
   function setMaintenanceFeedback(message, isError = false) {
     maintenanceMessage = safeText(message, "");
     maintenanceError = Boolean(isError);
+  }
+
+  function buildValidationCenterQueryString() {
+    const params = new URLSearchParams();
+    Object.entries(validationCenterQuery).forEach(([key, value]) => {
+      const token = safeText(value, "");
+      if (!token) {
+        return;
+      }
+      params.set(key, token);
+    });
+    const query = params.toString();
+    return query ? `?${query}` : "";
+  }
+
+  function ensureValidationRowForm(row) {
+    const rowId = String(row?.rowId || "");
+    if (!rowId || validationCenterRowForms[rowId]) {
+      return;
+    }
+    validationCenterRowForms[rowId] = {
+      user: "local-user",
+      oldValue: "",
+      newValue: "",
+      sourceRetained: "ElectricalGraph",
+      justification: "",
+      documentReference: "",
+      action: Array.isArray(row?.actionSuggestions) && row.actionSuggestions.length ? String(row.actionSuggestions[0]) : "valider_graph",
+      validationStatus: safeText(row?.validationStatus, "A_ANALYSER") || "A_ANALYSER",
+      confirmPropagation: false
+    };
+  }
+
+  async function loadValidationCenterRows(options = {}) {
+    const preserveFeedback = Boolean(options.preserveFeedback);
+    validationCenterLoading = true;
+    render();
+    try {
+      const payload = await crmApi(`/api/crm/digital-twin/validation-center/v1/rows${buildValidationCenterQueryString()}`);
+      validationCenterRows = Array.isArray(payload?.rows) ? payload.rows : [];
+      validationCenterSummary = payload?.summary || validationCenterSummary;
+      validationCenterAvailableFilters = payload?.filters || validationCenterAvailableFilters;
+      validationCenterSelectedRowIds = validationCenterSelectedRowIds.filter((rowId) => validationCenterRows.some((row) => row.rowId === rowId));
+      validationCenterExpandedRowIds = validationCenterExpandedRowIds.filter((rowId) => validationCenterRows.some((row) => row.rowId === rowId));
+      validationCenterRows.forEach((row) => ensureValidationRowForm(row));
+      if (!preserveFeedback) {
+        setValidationCenterFeedback("");
+      }
+    } catch (error) {
+      setValidationCenterFeedback(error instanceof Error ? error.message : "Impossible de charger le centre de validation.", true);
+    } finally {
+      validationCenterLoading = false;
+      render();
+    }
+  }
+
+  async function loadValidationCenterHistory(options = {}) {
+    const preserveFeedback = Boolean(options.preserveFeedback);
+    try {
+      const payload = await crmApi("/api/crm/digital-twin/validation-center/v1/history?limit=300");
+      validationCenterHistoryRows = Array.isArray(payload?.rows) ? payload.rows : [];
+      if (!preserveFeedback && !validationCenterError) {
+        setValidationCenterFeedback("");
+      }
+    } catch (error) {
+      setValidationCenterFeedback(error instanceof Error ? error.message : "Impossible de charger l'historique.", true);
+    }
+  }
+
+  async function submitValidationDecision(rowId) {
+    const form = validationCenterRowForms[rowId] || {};
+    validationCenterLoading = true;
+    setValidationCenterFeedback("");
+    render();
+    try {
+      await crmApi(`/api/crm/digital-twin/validation-center/v1/rows/${encodeURIComponent(rowId)}/decision`, {
+        method: "POST",
+        body: form
+      });
+      setValidationCenterFeedback(`Decision enregistree pour ${rowId}.`);
+      await loadValidationCenterRows({ preserveFeedback: true });
+      await loadValidationCenterHistory({ preserveFeedback: true });
+    } catch (error) {
+      setValidationCenterFeedback(error instanceof Error ? error.message : "Echec de validation.", true);
+    } finally {
+      validationCenterLoading = false;
+      render();
+    }
+  }
+
+  async function submitValidationBatch() {
+    validationCenterLoading = true;
+    setValidationCenterFeedback("");
+    render();
+    try {
+      const payload = {
+        ...validationCenterBatchForm,
+        rowIds: validationCenterSelectedRowIds
+      };
+      const result = await crmApi("/api/crm/digital-twin/validation-center/v1/batch-decision", {
+        method: "POST",
+        body: payload
+      });
+      setValidationCenterFeedback(`Validation par lot terminee (${Number(result?.count || 0)} ligne(s), batch ${safeText(result?.batchId, "-")}).`);
+      await loadValidationCenterRows({ preserveFeedback: true });
+      await loadValidationCenterHistory({ preserveFeedback: true });
+    } catch (error) {
+      setValidationCenterFeedback(error instanceof Error ? error.message : "Echec validation par lot.", true);
+    } finally {
+      validationCenterLoading = false;
+      render();
+    }
+  }
+
+  function downloadBlob(content, mimeType, fileName) {
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  }
+
+  async function exportValidationReport(formatName) {
+    validationCenterExportLoading = true;
+    setValidationCenterFeedback("");
+    render();
+    try {
+      const payload = await crmApi(`/api/crm/digital-twin/validation-center/v1/report?format=${encodeURIComponent(formatName)}`);
+      if (payload.format === "json") {
+        downloadBlob(JSON.stringify(payload.payload || {}, null, 2), "application/json", "validation-digital-twin-v1.json");
+      } else if (payload.format === "html") {
+        downloadBlob(String(payload.content || ""), "text/html;charset=utf-8", "validation-digital-twin-v1.html");
+      } else if (payload.format === "pdf") {
+        const base64 = safeText(payload.contentBase64, "");
+        const binary = window.atob(base64);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i += 1) {
+          bytes[i] = binary.charCodeAt(i);
+        }
+        downloadBlob(bytes, payload.mimeType || "application/pdf", "validation-digital-twin-v1.pdf");
+      }
+      setValidationCenterFeedback(`Export ${String(formatName || "").toUpperCase()} genere.`);
+    } catch (error) {
+      setValidationCenterFeedback(error instanceof Error ? error.message : "Echec export rapport.", true);
+    } finally {
+      validationCenterExportLoading = false;
+      render();
+    }
   }
 
   function resetWattuneedPreview() {
@@ -2213,6 +2416,8 @@ export function createCrmWorkspace(options = {}) {
       let badge = null;
       if (moduleItem.id === "clients") {
         counter = `${Number(dashboardState.stats.clientsTotal || 0)} client(s)`;
+      } else if (moduleItem.id === "digital-twin-validation") {
+        counter = `Restants: ${Number(validationCenterSummary.ecartsRestantsAValider || 0)} | Bloquants: ${Number(validationCenterSummary.bloquants || 0)} | Conformite: ${Number(validationCenterSummary.pourcentageConformite || 0)}%`;
       } else if (moduleItem.id === "reconciliation") {
         const centerDash = wattuneedCenter?.dashboard || {};
         counter = `A verifier: ${Number(centerDash.toReview || 0)} | Non reconnus: ${Number(centerDash.unrecognized || 0)} | Taux: ${Number(centerDash.recognitionRate || 0)}%`;
@@ -2278,6 +2483,88 @@ export function createCrmWorkspace(options = {}) {
         readLocalDataset: () => dataset
       });
       clientsPageV1.mount();
+    } else if (activeModule === "digital-twin-validation") {
+      renderDigitalTwinValidationCenterV1(
+        content,
+        {
+          loading: validationCenterLoading,
+          exportLoading: validationCenterExportLoading,
+          error: validationCenterError,
+          message: validationCenterMessage,
+          summary: validationCenterSummary,
+          rows: validationCenterRows,
+          availableFilters: validationCenterAvailableFilters,
+          query: validationCenterQuery,
+          selectedRowIds: validationCenterSelectedRowIds,
+          expandedRowIds: validationCenterExpandedRowIds,
+          rowForms: validationCenterRowForms,
+          batchForm: validationCenterBatchForm,
+          historyRows: validationCenterHistoryRows
+        },
+        {
+          reload() {
+            loadValidationCenterRows();
+            loadValidationCenterHistory({ preserveFeedback: true });
+          },
+          setQueryField(key, value) {
+            validationCenterQuery = { ...validationCenterQuery, [key]: value };
+            loadValidationCenterRows();
+          },
+          toggleSelect(rowId, checked) {
+            const id = String(rowId || "");
+            if (!id) {
+              return;
+            }
+            if (checked) {
+              if (!validationCenterSelectedRowIds.includes(id)) {
+                validationCenterSelectedRowIds = [...validationCenterSelectedRowIds, id];
+              }
+            } else {
+              validationCenterSelectedRowIds = validationCenterSelectedRowIds.filter((item) => item !== id);
+            }
+            render();
+          },
+          toggleExpanded(rowId) {
+            const id = String(rowId || "");
+            if (!id) {
+              return;
+            }
+            if (validationCenterExpandedRowIds.includes(id)) {
+              validationCenterExpandedRowIds = validationCenterExpandedRowIds.filter((item) => item !== id);
+            } else {
+              validationCenterExpandedRowIds = [...validationCenterExpandedRowIds, id];
+            }
+            render();
+          },
+          setRowFormField(rowId, key, value) {
+            const id = String(rowId || "");
+            const current = validationCenterRowForms[id] || {};
+            validationCenterRowForms[id] = { ...current, [key]: value };
+          },
+          submitRow(rowId) {
+            submitValidationDecision(String(rowId || ""));
+          },
+          setBatchFormField(key, value) {
+            validationCenterBatchForm = { ...validationCenterBatchForm, [key]: value };
+          },
+          submitBatch() {
+            submitValidationBatch();
+          },
+          quickAction(row, action) {
+            const rowId = safeText(row?.rowId, "");
+            if (!rowId) {
+              return;
+            }
+            const current = validationCenterRowForms[rowId] || {};
+            validationCenterRowForms[rowId] = { ...current, action };
+            setValidationCenterFeedback(`Action pre-remplie pour ${rowId}: ${action}.`);
+            render();
+          },
+          exportReport(formatName) {
+            exportValidationReport(formatName);
+          }
+        }
+      );
     } else if (activeModule === "reconciliation") {
       renderWattuneedIntegrationV1(
         content,
@@ -2788,6 +3075,8 @@ export function createCrmWorkspace(options = {}) {
       loadEmailStatus();
       loadGmailInsights();
       loadExcelStatus();
+      loadValidationCenterRows();
+      loadValidationCenterHistory();
       loadDashboardStats();
       loadWattuneedStatus();
       loadWattuneedOrders();
@@ -2800,6 +3089,8 @@ export function createCrmWorkspace(options = {}) {
       loadEmailStatus();
       loadGmailInsights();
       loadExcelStatus();
+      loadValidationCenterRows();
+      loadValidationCenterHistory();
       loadDashboardStats();
       loadWattuneedStatus();
       loadWattuneedOrders();

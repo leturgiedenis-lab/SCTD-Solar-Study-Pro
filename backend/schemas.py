@@ -822,6 +822,102 @@ class CrmMaintenanceRunsHistoryResponse(BaseModel):
     runs: list[dict] = Field(default_factory=list)
 
 
+class ValidationCenterSummaryRead(BaseModel):
+    dossiersTestes: int = 0
+    ecartsConformes: int = 0
+    avertissements: int = 0
+    bloquants: int = 0
+    donneesManquantes: int = 0
+    ecartsRestantsAValider: int = 0
+    pourcentageConformite: float = 0
+    totalRows: int = 0
+
+
+class ValidationCenterFiltersRead(BaseModel):
+    dossiers: list[str] = Field(default_factory=list)
+    components: list[str] = Field(default_factory=list)
+    gapTypes: list[str] = Field(default_factory=list)
+    statuses: list[str] = Field(default_factory=list)
+
+
+class ValidationCenterRowRead(BaseModel):
+    rowId: str
+    dossier: str
+    client: str
+    profil: str
+    categorie: str
+    champ: str
+    electricalGraph: object | None = None
+    devis: object | None = None
+    wattuneed: object | None = None
+    crm: object | None = None
+    pdf: object | None = None
+    dossierPoseur: object | None = None
+    consuel: object | None = None
+    niveau: str
+    gapType: str
+    causeProbable: str
+    actionSuggestions: list[str] = Field(default_factory=list)
+    validationStatus: str
+    decision: dict = Field(default_factory=dict)
+    criticalTechnical: bool = False
+    comment: str = ""
+
+
+class ValidationCenterRowsResponse(BaseModel):
+    summary: ValidationCenterSummaryRead
+    filters: ValidationCenterFiltersRead
+    rows: list[ValidationCenterRowRead] = Field(default_factory=list)
+
+
+class ValidationCenterDecisionRequest(BaseModel):
+    user: str = "local-user"
+    oldValue: object | None = None
+    newValue: object | None = None
+    sourceRetained: str = "ElectricalGraph"
+    justification: str
+    documentReference: str = ""
+    action: str
+    validationStatus: str = "A_ANALYSER"
+    confirmPropagation: bool = False
+
+
+class ValidationCenterDecisionResponse(BaseModel):
+    rowId: str
+    decision: dict = Field(default_factory=dict)
+
+
+class ValidationCenterBatchDecisionRequest(BaseModel):
+    rowIds: list[str] = Field(default_factory=list)
+    user: str = "local-user"
+    oldValue: object | None = None
+    newValue: object | None = None
+    sourceRetained: str = "ElectricalGraph"
+    justification: str
+    documentReference: str = ""
+    action: str
+    validationStatus: str = "A_ANALYSER"
+    confirmPropagation: bool = False
+
+
+class ValidationCenterBatchDecisionResponse(BaseModel):
+    batchId: str
+    updated: list[dict] = Field(default_factory=list)
+    count: int = 0
+
+
+class ValidationCenterHistoryResponse(BaseModel):
+    rows: list[dict] = Field(default_factory=list)
+
+
+class ValidationCenterReportResponse(BaseModel):
+    format: str
+    payload: dict | None = None
+    content: str | None = None
+    mimeType: str | None = None
+    contentBase64: str | None = None
+
+
 class CrmV4TriggerWorkflowRequest(BaseModel):
     userName: str = "Utilisateur"
 

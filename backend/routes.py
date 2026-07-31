@@ -62,6 +62,13 @@ from backend.extensions.single_line_diagram_v2.deliverables_integration_v1 impor
     build_digital_twin_deliverables_v1,
     validate_digital_twin_single_source_v1,
 )
+from backend.extensions.single_line_diagram_v2.validation_center_v1 import (
+    batch_decide_validation_rows_v1,
+    build_final_validation_report_v1,
+    decide_validation_row_v1,
+    get_validation_history_v1,
+    list_validation_rows_v1,
+)
 from backend.extensions.single_line_diagram_v2.schemas_v2 import (
     SingleLineTwinBuildResponseV1,
     SingleLineTwinDeliverablesIntegrationResponseV1,
@@ -161,6 +168,13 @@ from backend.schemas import (
     CrmMaintenanceRepairRequest,
     CrmMaintenanceRepairResponse,
     CrmMaintenanceRunsHistoryResponse,
+    ValidationCenterBatchDecisionRequest,
+    ValidationCenterBatchDecisionResponse,
+    ValidationCenterDecisionRequest,
+    ValidationCenterDecisionResponse,
+    ValidationCenterHistoryResponse,
+    ValidationCenterReportResponse,
+    ValidationCenterRowsResponse,
     CrmClientPaymentCreateRequest,
     CrmClientPlanningCreateRequest,
     CrmClientProfileUpdateRequest,
@@ -802,6 +816,84 @@ def crm_maintenance_history_route(
     _require_permission("crm.clients.read", x_sctd_permissions)
     payload = maintenance_runs_history(db, limit=limit)
     return CrmMaintenanceRunsHistoryResponse(**payload)
+
+
+@router.get("/crm/digital-twin/validation-center/v1/rows", response_model=ValidationCenterRowsResponse, tags=["crm-digital-twin-validation"])
+def crm_digital_twin_validation_rows_route(
+    severity: str | None = Query(default=None),
+    dossier: str | None = Query(default=None),
+    composant: str | None = Query(default=None),
+    source: str | None = Query(default=None),
+    gap_type: str | None = Query(default=None, alias="gapType"),
+    validation_status: str | None = Query(default=None, alias="validationStatus"),
+    x_sctd_permissions: str | None = Header(default=None),
+) -> ValidationCenterRowsResponse:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    payload = list_validation_rows_v1(
+        {
+            "severity": severity,
+            "dossier": dossier,
+            "composant": composant,
+            "source": source,
+            "gapType": gap_type,
+            "validationStatus": validation_status,
+        }
+    )
+    return ValidationCenterRowsResponse(**payload)
+
+
+@router.post("/crm/digital-twin/validation-center/v1/rows/{row_id}/decision", response_model=ValidationCenterDecisionResponse, tags=["crm-digital-twin-validation"])
+def crm_digital_twin_validation_decision_route(
+    row_id: str,
+    request: ValidationCenterDecisionRequest,
+    x_sctd_permissions: str | None = Header(default=None),
+) -> ValidationCenterDecisionResponse:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    try:
+        payload = decide_validation_row_v1(row_id, request.model_dump())
+        return ValidationCenterDecisionResponse(**payload)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
+
+
+@router.post("/crm/digital-twin/validation-center/v1/batch-decision", response_model=ValidationCenterBatchDecisionResponse, tags=["crm-digital-twin-validation"])
+def crm_digital_twin_validation_batch_decision_route(
+    request: ValidationCenterBatchDecisionRequest,
+    x_sctd_permissions: str | None = Header(default=None),
+) -> ValidationCenterBatchDecisionResponse:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    try:
+        payload = batch_decide_validation_rows_v1(request.model_dump())
+        return ValidationCenterBatchDecisionResponse(**payload)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
+
+
+@router.get("/crm/digital-twin/validation-center/v1/history", response_model=ValidationCenterHistoryResponse, tags=["crm-digital-twin-validation"])
+def crm_digital_twin_validation_history_route(
+    limit: int = Query(default=200, ge=1, le=2000),
+    x_sctd_permissions: str | None = Header(default=None),
+) -> ValidationCenterHistoryResponse:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    payload = get_validation_history_v1(limit=limit)
+    return ValidationCenterHistoryResponse(**payload)
+
+
+@router.get("/crm/digital-twin/validation-center/v1/report", response_model=ValidationCenterReportResponse, tags=["crm-digital-twin-validation"])
+def crm_digital_twin_validation_report_route(
+    format_name: str = Query(default="json", alias="format"),
+    x_sctd_permissions: str | None = Header(default=None),
+) -> ValidationCenterReportResponse:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    try:
+        payload = build_final_validation_report_v1(format_name)
+        return ValidationCenterReportResponse(**payload)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
 
 
 @router.get("/projets/{project_id}", response_model=ProjectRead, tags=["projets"])
