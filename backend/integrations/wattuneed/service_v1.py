@@ -21,15 +21,20 @@ from backend.config import settings
 from backend.models import (
     Client,
     ClientType,
+    CrmClientProfile,
     Projet,
     SupplierMatchStatus,
     SupplierOrder,
     SupplierOrderDocument,
     SupplierOrderItem,
     SupplierRunStatus,
+    WattuneedMaterialGap,
+    WattuneedMatchDecisionLog,
+    WattuneedMatchLearningRule,
     WattuneedSession,
     WattuneedSyncRun,
 )
+from backend.integrations.wattuneed.match_engine_v1 import MatchEngine
 from backend.schemas import AddressUpdate, ClientCreate
 from backend.services import create_client, update_project_address
 
@@ -908,89 +913,232 @@ def _fetch_latest_wattuneed_orders_v1(db: Session, session: WattuneedSession, li
     return account_orders
 
 
-def _score_candidate(order: dict[str, Any], client: Client, project: Projet | None) -> int:
-    score = 0
+def _products_summary_from_items(items: list[dict[str, Any]]) -> str:
+    details = [
+        (
+            f"{int(float(item.get('quantity') or 0)) if float(item.get('quantity') or 0).is_integer() else float(item.get('quantity') or 0)}x "
+            f"{str(item.get('productName') or item.get('supplierReference') or '-') }"
+        ).strip()
+        for item in (items or [])
+        if isinstance(item, dict)
+    ]
+    return " | ".join(details[:8])
+
+
+def _extract_order_power_kwc(order: dict[str, Any]) -> float:
+    candidates = []
+    for item in order.get("items") or []:
+        if not isinstance(item, dict):
+            continue
+        text = " ".join(
+            [
+                str(item.get("productName") or ""),
+                str(item.get("supplierReference") or ""),
+                str(item.get("manufacturerReference") or ""),
+            ]
+        )
+        for raw in re.findall(r"(\d+(?:[\.,]\d+)?)\s*k(?:w|wc)", text, flags=re.IGNORECASE):
+            try:
+                candidates.append(float(raw.replace(",", ".")))
+            except ValueError:
+                continue
+    return max(candidates) if candidates else 0.0
+
+
+def _extract_order_battery_label(order: dict[str, Any]) -> str:
+    labels = []
+    for item in order.get("items") or []:
+        if not isinstance(item, dict):
+            continue
+        probe = " ".join(
+            [
+                str(item.get("productName") or ""),
+                str(item.get("supplierReference") or ""),
+            ]
+        )
+        if "batter" in _normalize_text(probe):
+            labels.append(str(item.get("productName") or item.get("supplierReference") or "Batterie"))
+    return labels[0] if labels else "Sans batterie"
+
+
+def _extract_order_quote_reference(order: dict[str, Any]) -> str:
+    ref = str(order.get("supplierOrderReference") or "")
+    matches = re.findall(r"(?:DV|DEV|QUOTE|QTE)[-_ ]?\d{2,}", ref, flags=re.IGNORECASE)
+    if matches:
+        return matches[0].upper()
+    for item in order.get("items") or []:
+        if not isinstance(item, dict):
+            continue
+        probe = " ".join([str(item.get("supplierReference") or ""), str(item.get("manufacturerReference") or "")])
+        found = re.findall(r"(?:DV|DEV|QUOTE|QTE)[-_ ]?\d{2,}", probe, flags=re.IGNORECASE)
+        if found:
+            return found[0].upper()
+    return ""
+
+
+def _build_order_match_payload(order: dict[str, Any]) -> dict[str, Any]:
     recipient = order.get("recipient") or {}
-
-    email_order = str(recipient.get("email") or "").strip().lower()
-    email_client = str(client.email_principal or "").strip().lower()
-    if email_order and email_client and email_order == email_client:
-        score += 60
-
-    phone_order = _normalize_phone(recipient.get("phone"))
-    phone_client = _normalize_phone(client.telephone_principal)
-    if phone_order and phone_client and phone_order == phone_client:
-        score += 55
-
-    full_order = _normalize_text(recipient.get("fullName")).lower()
-    full_client = _normalize_text(" ".join(part for part in [client.prenom or "", client.nom or ""] if part)).lower()
-    if full_order and full_client and full_order == full_client:
-        score += 35
-
-    city_order = _normalize_text(recipient.get("city")).lower()
-    postal_order = _normalize_text(recipient.get("postalCode")).lower()
-    addr_order = _normalize_address(recipient.get("addressLine1"))
-
-    if project and project.adresse_site:
-        city_client = _normalize_text(project.adresse_site.commune).lower()
-        postal_client = _normalize_text(project.adresse_site.code_postal).lower()
-        addr_client = _normalize_address(project.adresse_site.ligne_principale)
-
-        if postal_order and postal_client and postal_order == postal_client:
-            score += 15
-        if city_order and city_client and city_order == city_client:
-            score += 10
-        if addr_order and addr_client and addr_order == addr_client:
-            score += 40
-
-    return score
+    return {
+        "reference": str(order.get("supplierOrderReference") or ""),
+        "fullName": str(recipient.get("fullName") or recipient.get("company") or ""),
+        "firstName": str(recipient.get("firstName") or ""),
+        "lastName": str(recipient.get("lastName") or ""),
+        "phone": str(recipient.get("phone") or ""),
+        "email": str(recipient.get("email") or ""),
+        "address": str(recipient.get("addressLine1") or ""),
+        "postalCode": str(recipient.get("postalCode") or ""),
+        "city": str(recipient.get("city") or ""),
+        "quoteReference": _extract_order_quote_reference(order),
+        "amount": float((order.get("totals") or {}).get("totalInclTax") or 0),
+        "date": str(order.get("orderDate") or ""),
+        "powerKwc": _extract_order_power_kwc(order),
+        "batteryLabel": _extract_order_battery_label(order),
+        "productsSummary": _products_summary_from_items(order.get("items") or []),
+    }
 
 
-def _best_match_v1(db: Session, order: dict[str, Any]) -> tuple[str | None, str | None, int, str]:
+def _load_learning_bonus_map(db: Session) -> dict[tuple[str, str, str], int]:
+    rows = db.execute(select(WattuneedMatchLearningRule)).scalars().all()
+    payload: dict[tuple[str, str, str], int] = {}
+    for row in rows:
+        key = (str(row.field_key), str(row.order_value_norm), str(row.client_value_norm))
+        payload[key] = max(0, int(row.success_count or 0) - int(row.failure_count or 0))
+    return payload
+
+
+def _build_client_match_payload(db: Session, client: Client, project: Projet | None) -> dict[str, Any]:
+    profile = db.execute(select(CrmClientProfile).where(CrmClientProfile.client_id == client.id).limit(1)).scalar_one_or_none()
+
+    related_orders = db.execute(
+        select(SupplierOrder).where(SupplierOrder.client_id == client.id).where(SupplierOrder.supplier == "wattuneed")
+    ).scalars().all()
+    product_fragments: list[str] = []
+    for related in related_orders[:3]:
+        related_items = db.execute(select(SupplierOrderItem).where(SupplierOrderItem.supplier_order_id == related.id)).scalars().all()
+        for item in related_items[:4]:
+            product_fragments.append(str(item.product_name or item.supplier_reference or ""))
+
+    full_name = " ".join(part for part in [client.prenom or "", client.nom or ""] if part).strip() or str(client.nom or "")
+    return {
+        "clientId": client.id,
+        "fullName": full_name,
+        "firstName": str(client.prenom or ""),
+        "lastName": str(client.nom or ""),
+        "phone": str(client.telephone_principal or ""),
+        "email": str(client.email_principal or ""),
+        "address": str(project.adresse_site.ligne_principale or "") if project and project.adresse_site else "",
+        "postalCode": str(project.adresse_site.code_postal or "") if project and project.adresse_site else "",
+        "city": str(project.adresse_site.commune or "") if project and project.adresse_site else "",
+        "quoteReference": str(profile.wattuneed_reference or "") if profile else "",
+        "amount": float(profile.quote_total_ttc or 0) if profile else 0.0,
+        "date": _to_iso(profile.installation_date) if profile else None,
+        "powerKwc": float(profile.installation_power_kwc or 0) if profile else 0.0,
+        "batteryLabel": str(profile.battery_label or "Sans batterie") if profile else "Sans batterie",
+        "productsSummary": " | ".join([chunk for chunk in product_fragments if chunk])[:1000],
+    }
+
+
+def _evaluate_order_candidates_v2(
+    db: Session,
+    order: dict[str, Any],
+    learning_bonus: dict[tuple[str, str, str], int],
+) -> dict[str, Any]:
     clients = db.execute(select(Client)).scalars().all()
-    best_score = -1
-    best_client_id = None
-    best_project_id = None
+    order_payload = _build_order_match_payload(order)
 
+    ranked: list[dict[str, Any]] = []
     for client in clients:
         project = db.execute(select(Projet).where(Projet.client_id == client.id).limit(1)).scalar_one_or_none()
-        score = _score_candidate(order, client, project)
-        if score > best_score:
-            best_score = score
-            best_client_id = client.id
-            best_project_id = project.id if project else None
+        client_payload = _build_client_match_payload(db, client, project)
+        result = MatchEngine.score_candidate(order_payload, client_payload, learning_bonus)
+        ranked.append(
+            {
+                "clientId": client.id,
+                "projectId": project.id if project else None,
+                "clientLabel": client_payload.get("fullName") or "Client",
+                "score": result["score"],
+                "scoreBand": result["scoreBand"],
+                "matchState": result["matchState"],
+                "recommendation": result["recommendation"],
+                "differences": result["differences"],
+                "reasons": result["reasons"],
+            }
+        )
 
-    if best_score >= 85:
-        return best_client_id, best_project_id, best_score, "match-existing"
-    if best_score >= 60:
-        return best_client_id, best_project_id, best_score, "manual-review"
+    ranked.sort(key=lambda item: int(item.get("score") or 0), reverse=True)
+    best = ranked[0] if ranked else None
+
+    if best:
+        decision = MatchEngine.decision_from_score(int(best.get("score") or 0))
+        recommendation = "match-existing" if decision["allowAutoAttach"] else "propose-existing" if decision["requiresProposal"] else "create"
+    else:
+        decision = MatchEngine.decision_from_score(0)
+        recommendation = "create"
 
     recipient = order.get("recipient") or {}
-    address = " ".join(
-        [
-            str(recipient.get("addressLine1") or ""),
-            str(recipient.get("postalCode") or ""),
-            str(recipient.get("city") or ""),
-        ]
-    ).strip()
-    if _is_logistics_address(address):
-        return None, None, max(0, best_score), "do-not-create"
-    return None, None, max(0, best_score), "create"
+    address = " ".join([str(recipient.get("addressLine1") or ""), str(recipient.get("postalCode") or ""), str(recipient.get("city") or "")]).strip()
+    if recommendation == "create" and _is_logistics_address(address):
+        recommendation = "do-not-create"
+
+    return {
+        "bestClientId": best.get("clientId") if best else None,
+        "bestProjectId": best.get("projectId") if best else None,
+        "bestScore": int(best.get("score") or 0) if best else 0,
+        "bestState": best.get("matchState") if best else "UNMATCHED",
+        "bestBand": best.get("scoreBand") if best else "<70%",
+        "recommendation": recommendation,
+        "candidates": ranked[:5],
+        "differences": best.get("differences") if best else [],
+        "reasons": best.get("reasons") if best else ["Aucun client proche"],
+    }
 
 
-def _to_preview_row_v1(order: dict[str, Any], proposed_client_label: str, proposed_client_id: str | None, score: int, rec: str) -> dict[str, Any]:
+def _to_preview_row_v1(
+    order: dict[str, Any],
+    proposed_client_label: str,
+    proposed_client_id: str | None,
+    score: int,
+    rec: str,
+    *,
+    match_state: str,
+    score_band: str,
+    differences: list[dict[str, Any]] | None = None,
+    candidates: list[dict[str, Any]] | None = None,
+    reasons: list[str] | None = None,
+) -> dict[str, Any]:
     recipient = order.get("recipient") or {}
     total = (order.get("totals") or {}).get("totalInclTax")
-    material = " | ".join(
-        [
-            f"{int(float(item.get('quantity') or 0)) if float(item.get('quantity') or 0).is_integer() else float(item.get('quantity') or 0)}x "
-            f"{str(item.get('productName') or item.get('supplierReference') or '')}".strip()
-            for item in (order.get("items") or [])[:5]
-        ]
-    )
-    match_status = "AUTO" if score >= 85 else "REVIEW" if score >= 60 else "UNMATCHED"
+    material = _products_summary_from_items(order.get("items") or [])
+    order_status = str(order.get("status") or "")
+    status_norm = _normalize_text(order_status)
+    delivery_state = "En attente"
+    if any(token in status_norm for token in ["livr", "deliver", "exped"]):
+        delivery_state = "Livree"
+    elif any(token in status_norm for token in ["prep", "prepar", "processing"]):
+        delivery_state = "En preparation"
+
+    payment_state = "Inconnu"
+    if any(token in status_norm for token in ["paid", "paye", "regle"]):
+        payment_state = "Regle"
+    elif any(token in status_norm for token in ["pending", "attente", "unpaid", "impaye"]):
+        payment_state = "En attente"
+
+    top_suggestions = [
+        {
+            "clientId": item.get("clientId"),
+            "clientLabel": item.get("clientLabel"),
+            "score": item.get("score"),
+            "scoreBand": item.get("scoreBand"),
+            "matchState": item.get("matchState"),
+        }
+        for item in (candidates or [])[:3]
+    ]
+    canonical_status = "MATCHED" if match_state == "MATCHED" else "PROBABLE" if match_state == "PROBABLE" else "A_VERIFIER" if match_state == "A_VERIFIER" else "UNMATCHED"
+    ai_why = "; ".join((reasons or [])[:4])
     return {
         "supplierOrderReference": str(order.get("supplierOrderReference") or ""),
+        "supplierName": "Wattuneed",
+        "orderDate": str(order.get("orderDate") or ""),
         "recipientLabel": str(recipient.get("fullName") or recipient.get("company") or "Destinataire non renseigne"),
         "addressLabel": " ".join(
             [
@@ -1003,9 +1151,18 @@ def _to_preview_row_v1(order: dict[str, Any], proposed_client_label: str, propos
         "proposedClientLabel": proposed_client_label,
         "proposedClientId": proposed_client_id,
         "score": int(score),
+        "scoreBand": score_band,
         "customerCreationRecommendation": rec,
-        "matchStatus": match_status,
+        "matchStatus": canonical_status,
+        "matchState": canonical_status,
+        "deliveryState": delivery_state,
+        "paymentState": payment_state,
+        "itemsCount": len(order.get("items") or []),
         "materialSummary": material,
+        "differences": differences or [],
+        "candidates": candidates or [],
+        "suggestions": top_suggestions,
+        "aiWhyUnmatched": ai_why,
     }
 
 
@@ -1122,6 +1279,8 @@ def sync_wattuneed_orders_v1(db: Session, user_id: str, limit: int = 50, dry_run
 
     enriched_orders: list[dict[str, Any]] = []
 
+    learning_bonus = _load_learning_bonus_map(db)
+
     for order in orders:
         existing = db.execute(
             select(SupplierOrder).where(
@@ -1134,20 +1293,40 @@ def sync_wattuneed_orders_v1(db: Session, user_id: str, limit: int = 50, dry_run
         else:
             new_orders += 1
 
-        proposed_client_id, proposed_project_id, score, recommendation = _best_match_v1(db, order)
+        evaluation = _evaluate_order_candidates_v2(db, order, learning_bonus)
+        proposed_client_id = evaluation.get("bestClientId")
+        proposed_project_id = evaluation.get("bestProjectId")
+        score = int(evaluation.get("bestScore") or 0)
+        recommendation = str(evaluation.get("recommendation") or "create")
+        match_state = str(evaluation.get("bestState") or "UNMATCHED")
+        score_band = str(evaluation.get("bestBand") or "<70%")
+        differences = evaluation.get("differences") or []
+        candidates = evaluation.get("candidates") or []
+        reasons = evaluation.get("reasons") or []
         proposed_client_label = ""
         if proposed_client_id:
             client = db.execute(select(Client).where(Client.id == proposed_client_id).limit(1)).scalar_one_or_none()
             if client:
                 proposed_client_label = " ".join(part for part in [client.prenom or "", client.nom or ""] if part).strip() or client.nom
 
-        row = _to_preview_row_v1(order, proposed_client_label or "Aucun", proposed_client_id, score, recommendation)
+        row = _to_preview_row_v1(
+            order,
+            proposed_client_label or "Aucun",
+            proposed_client_id,
+            score,
+            recommendation,
+            match_state=match_state,
+            score_band=score_band,
+            differences=differences,
+            candidates=candidates,
+            reasons=reasons,
+        )
         preview_rows.append(row)
 
-        if score >= 85:
+        if score >= 95:
             auto_matched += 1
             certain.append(row)
-        elif score >= 60:
+        elif score >= 80:
             to_review += 1
             review.append(row)
         elif recommendation == "create":
@@ -1163,6 +1342,11 @@ def sync_wattuneed_orders_v1(db: Session, user_id: str, limit: int = 50, dry_run
                 "proposedClientId": proposed_client_id,
                 "proposedProjectId": proposed_project_id,
                 "score": score,
+                "matchState": match_state,
+                "scoreBand": score_band,
+                "differences": differences,
+                "candidates": candidates,
+                "reasons": reasons,
                 "recommendation": recommendation,
                 "existing": bool(existing),
             }
@@ -1179,6 +1363,8 @@ def sync_wattuneed_orders_v1(db: Session, user_id: str, limit: int = 50, dry_run
         "associationsAVerifier": to_review,
         "nouvellesFichesProposees": proposed_clients,
         "commandesSansClientIdentifiable": unresolved,
+        "tauxReconnaissanceAuto": round((auto_matched / len(orders) * 100) if orders else 0.0, 2),
+        "objectif95Atteint": bool(((auto_matched / len(orders)) >= 0.95) if orders else False),
         "erreurs": 0,
         "associationsCertaines": certain,
         "associationsAVerifierList": review,
@@ -1268,6 +1454,140 @@ def _create_client_from_order_recipient(db: Session, order: dict[str, Any]) -> t
     return client, project
 
 
+def _upsert_learning_rule(db: Session, field_key: str, order_value: str, client_value: str) -> None:
+    order_norm = _normalize_text(order_value)
+    client_norm = _normalize_text(client_value)
+    if not order_norm or not client_norm:
+        return
+    row = db.execute(
+        select(WattuneedMatchLearningRule)
+        .where(WattuneedMatchLearningRule.field_key == field_key)
+        .where(WattuneedMatchLearningRule.order_value_norm == order_norm)
+        .where(WattuneedMatchLearningRule.client_value_norm == client_norm)
+        .limit(1)
+    ).scalar_one_or_none()
+    if row is None:
+        row = WattuneedMatchLearningRule(
+            field_key=field_key,
+            order_value_norm=order_norm,
+            client_value_norm=client_norm,
+            success_count=1,
+            failure_count=0,
+            last_used_at=_utc_now(),
+        )
+        db.add(row)
+    else:
+        row.success_count = int(row.success_count or 0) + 1
+        row.last_used_at = _utc_now()
+
+
+def _learn_from_validated_match(db: Session, order: dict[str, Any], client: Client, project: Projet | None) -> None:
+    recipient = order.get("recipient") or {}
+    order_payload = _build_order_match_payload(order)
+    client_payload = _build_client_match_payload(db, client, project)
+
+    field_pairs = [
+        ("full_name", str(order_payload.get("fullName") or ""), str(client_payload.get("fullName") or "")),
+        ("first_name", str(order_payload.get("firstName") or ""), str(client_payload.get("firstName") or "")),
+        ("last_name", str(order_payload.get("lastName") or ""), str(client_payload.get("lastName") or "")),
+        ("phone", _normalize_phone(str(recipient.get("phone") or "")), _normalize_phone(str(client.telephone_principal or ""))),
+        ("email", str(recipient.get("email") or ""), str(client.email_principal or "")),
+        ("address", str(recipient.get("addressLine1") or ""), str(project.adresse_site.ligne_principale or "") if project and project.adresse_site else ""),
+        ("postal_code", str(recipient.get("postalCode") or ""), str(project.adresse_site.code_postal or "") if project and project.adresse_site else ""),
+        ("city", str(recipient.get("city") or ""), str(project.adresse_site.commune or "") if project and project.adresse_site else ""),
+        ("quote_reference", str(order_payload.get("quoteReference") or ""), str(client_payload.get("quoteReference") or "")),
+        ("battery", str(order_payload.get("batteryLabel") or ""), str(client_payload.get("batteryLabel") or "")),
+    ]
+    for field_key, order_value, client_value in field_pairs:
+        _upsert_learning_rule(db, field_key, order_value, client_value)
+
+
+def _material_totals_from_order_items(items: list[dict[str, Any]]) -> dict[str, float]:
+    totals: dict[str, float] = {}
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        name = _normalize_text(str(item.get("productName") or item.get("supplierReference") or "materiel"))
+        key = name[:120] or "materiel"
+        totals[key] = totals.get(key, 0.0) + float(item.get("quantity") or 0)
+    return totals
+
+
+def _compute_material_gap_for_association(
+    db: Session,
+    *,
+    supplier_order_reference: str,
+    order: dict[str, Any],
+    client_id: str | None,
+    order_status: str,
+) -> dict[str, Any]:
+    ordered = _material_totals_from_order_items(order.get("items") or [])
+
+    planned: dict[str, float] = {}
+    if client_id:
+        linked_orders = db.execute(
+            select(SupplierOrder)
+            .where(SupplierOrder.client_id == client_id)
+            .where(SupplierOrder.supplier == "wattuneed")
+        ).scalars().all()
+        for linked in linked_orders:
+            linked_items = db.execute(select(SupplierOrderItem).where(SupplierOrderItem.supplier_order_id == linked.id)).scalars().all()
+            for item in linked_items:
+                key = _normalize_text(str(item.product_name or item.supplier_reference or "materiel"))[:120] or "materiel"
+                planned[key] = planned.get(key, 0.0) + float(item.quantity or 0)
+
+    status_norm = _normalize_text(order_status)
+    received = ordered if any(token in status_norm for token in ["livr", "deliver", "recu", "received"]) else {}
+
+    installed = {}
+    if client_id:
+        latest_planning = db.execute(
+            select(CrmClientProfile).where(CrmClientProfile.client_id == client_id).limit(1)
+        ).scalar_one_or_none()
+        workflow_status = _normalize_text(latest_planning.workflow_status) if latest_planning else ""
+        if "pose terminee" in workflow_status or "dossier termine" in workflow_status:
+            installed = ordered
+
+    keys = sorted(set(planned.keys()) | set(ordered.keys()) | set(received.keys()) | set(installed.keys()))
+    gaps = []
+    for key in keys:
+        planned_qty = float(planned.get(key, 0))
+        ordered_qty = float(ordered.get(key, 0))
+        received_qty = float(received.get(key, 0))
+        installed_qty = float(installed.get(key, 0))
+        gaps.append(
+            {
+                "product": key,
+                "planned": planned_qty,
+                "ordered": ordered_qty,
+                "received": received_qty,
+                "installed": installed_qty,
+                "deltaPlannedVsOrdered": round(planned_qty - ordered_qty, 4),
+                "deltaOrderedVsReceived": round(ordered_qty - received_qty, 4),
+                "deltaReceivedVsInstalled": round(received_qty - installed_qty, 4),
+            }
+        )
+
+    db.add(
+        WattuneedMaterialGap(
+            supplier_order_reference=supplier_order_reference,
+            client_id=client_id,
+            planned_json=json.dumps(planned, ensure_ascii=True),
+            ordered_json=json.dumps(ordered, ensure_ascii=True),
+            received_json=json.dumps(received, ensure_ascii=True),
+            installed_json=json.dumps(installed, ensure_ascii=True),
+            gaps_json=json.dumps(gaps, ensure_ascii=True),
+        )
+    )
+    return {
+        "planned": planned,
+        "ordered": ordered,
+        "received": received,
+        "installed": installed,
+        "gaps": gaps,
+    }
+
+
 def import_wattuneed_preview_v1(db: Session, user_id: str, run_id: str | None, decisions: list[dict[str, Any]]) -> dict[str, Any]:
     run = None
     if run_id:
@@ -1313,13 +1633,18 @@ def import_wattuneed_preview_v1(db: Session, user_id: str, run_id: str | None, d
         proposed_client_id = row.get("proposedClientId") if isinstance(row, dict) else None
         proposed_project_id = row.get("proposedProjectId") if isinstance(row, dict) else None
         score = int(row.get("score") or 0) if isinstance(row, dict) else 0
-        recommendation = str(row.get("recommendation") or "manual-review") if isinstance(row, dict) else "manual-review"
+        recommendation = str(row.get("recommendation") or "propose-existing") if isinstance(row, dict) else "propose-existing"
+        match_state = str(row.get("matchState") or MatchEngine.decision_from_score(score).get("matchState") or "UNMATCHED")
+        differences = row.get("differences") if isinstance(row, dict) else []
+        reasons = row.get("reasons") if isinstance(row, dict) else []
 
         client_id = None
         project_id = None
 
         chosen_client_id = str(decision.get("clientId") or "").strip()
-        if chosen_client_id:
+        if action in {"ignore", "ignorer"}:
+            unresolved += 1
+        elif chosen_client_id:
             client_id = chosen_client_id
             project = db.execute(select(Projet).where(Projet.client_id == client_id).limit(1)).scalar_one_or_none()
             project_id = project.id if project else None
@@ -1329,7 +1654,7 @@ def import_wattuneed_preview_v1(db: Session, user_id: str, run_id: str | None, d
             client_id = client.id
             project_id = project.id if project else None
             created_clients += 1
-        elif score >= 85 and proposed_client_id and action not in {"ignore", "ignorer"}:
+        elif score >= 95 and proposed_client_id and action not in {"ignore", "ignorer"}:
             client_id = proposed_client_id
             project_id = proposed_project_id
             matched_clients += 1
@@ -1347,6 +1672,7 @@ def import_wattuneed_preview_v1(db: Session, user_id: str, run_id: str | None, d
         totals = order.get("totals") or {}
 
         if existing:
+            previous_client_id = existing.client_id
             existing.status = str(order.get("status") or existing.status)
             existing.subtotal_excl_tax = totals.get("subtotalExclTax")
             existing.tax_amount = totals.get("taxAmount")
@@ -1359,9 +1685,9 @@ def import_wattuneed_preview_v1(db: Session, user_id: str, run_id: str | None, d
             existing.match_score = score
             existing.match_status = (
                 SupplierMatchStatus.AUTO
-                if score >= 85
+                if score >= 95
                 else SupplierMatchStatus.REVIEW
-                if score >= 60
+                if score >= 80
                 else SupplierMatchStatus.UNMATCHED
             )
             existing.client_id = client_id
@@ -1373,6 +1699,7 @@ def import_wattuneed_preview_v1(db: Session, user_id: str, run_id: str | None, d
             # Replace item snapshot on each sync to keep a fresh material detail list.
             db.execute(delete(SupplierOrderItem).where(SupplierOrderItem.supplier_order_id == supplier_order.id))
         else:
+            previous_client_id = None
             supplier_order = SupplierOrder(
                 supplier="wattuneed",
                 supplier_order_id=str(order.get("supplierOrderId") or ""),
@@ -1392,9 +1719,9 @@ def import_wattuneed_preview_v1(db: Session, user_id: str, run_id: str | None, d
                 match_score=score,
                 match_status=(
                     SupplierMatchStatus.AUTO
-                    if score >= 85
+                    if score >= 95
                     else SupplierMatchStatus.REVIEW
-                    if score >= 60
+                    if score >= 80
                     else SupplierMatchStatus.UNMATCHED
                 ),
                 imported_at=_utc_now(),
@@ -1439,6 +1766,37 @@ def import_wattuneed_preview_v1(db: Session, user_id: str, run_id: str | None, d
                     local_path_or_storage_id=str(doc.get("localPath") or doc.get("localDocumentId") or doc.get("supplierUrl") or ""),
                 )
             )
+
+        if client_id:
+            selected_client = db.execute(select(Client).where(Client.id == client_id).limit(1)).scalar_one_or_none()
+            selected_project = db.execute(select(Projet).where(Projet.client_id == client_id).limit(1)).scalar_one_or_none()
+            if selected_client:
+                _learn_from_validated_match(db, order, selected_client, selected_project)
+
+        material_gap = _compute_material_gap_for_association(
+            db,
+            supplier_order_reference=reference,
+            order=order,
+            client_id=client_id,
+            order_status=str(order.get("status") or ""),
+        )
+
+        db.add(
+            WattuneedMatchDecisionLog(
+                run_id=run.id,
+                supplier_order_reference=reference,
+                actor_user=user_id,
+                action=action,
+                old_client_id=previous_client_id,
+                new_client_id=client_id,
+                client_id=client_id,
+                score=score,
+                match_state=match_state,
+                reason_text=(reasons[0] if reasons else recommendation),
+                reasons_json=json.dumps(reasons or [], ensure_ascii=True),
+                differences_json=json.dumps((differences or []) + [{"field": "material_gap", "value": material_gap}], ensure_ascii=True),
+            )
+        )
 
     run.completed_at = _utc_now()
     run.created_order_count = imported_orders
@@ -1562,6 +1920,168 @@ def get_wattuneed_orders_v1(db: Session, user_id: str) -> dict[str, Any]:
         )
 
     return {"rows": rows}
+
+
+def get_wattuneed_match_details_v1(db: Session, user_id: str, supplier_order_reference: str) -> dict[str, Any]:
+    reference = str(supplier_order_reference or "").strip()
+    if not reference:
+        raise ValueError("Reference commande obligatoire.")
+
+    latest_run = _find_latest_preview_run(db, user_id)
+    if latest_run is None or not latest_run.preview_payload_json:
+        raise LookupError("Aucun apercu Wattuneed disponible pour expliquer le rapprochement.")
+
+    payload = json.loads(latest_run.preview_payload_json)
+    rows = payload.get("orders") if isinstance(payload, dict) else []
+    if not isinstance(rows, list):
+        raise RuntimeError("Apercu Wattuneed invalide.")
+
+    target = None
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        source_order = row.get("order") if isinstance(row.get("order"), dict) else {}
+        if str(source_order.get("supplierOrderReference") or "") == reference:
+            target = row
+            break
+
+    if target is None:
+        raise LookupError("Commande introuvable dans le dernier apercu.")
+
+    gaps = db.execute(
+        select(WattuneedMaterialGap)
+        .where(WattuneedMaterialGap.supplier_order_reference == reference)
+        .order_by(WattuneedMaterialGap.created_at.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+
+    score = int(target.get("score") or 0)
+    decision = MatchEngine.decision_from_score(score)
+    candidates = target.get("candidates") if isinstance(target.get("candidates"), list) else []
+    best = candidates[0] if candidates else None
+
+    return {
+        "supplierOrderReference": reference,
+        "score": score,
+        "scoreBand": target.get("scoreBand") or decision.get("scoreBand"),
+        "matchState": target.get("matchState") or decision.get("matchState"),
+        "whyNotAssociated": "; ".join(target.get("reasons") or ["Score insuffisant ou validation manuelle requise."]),
+        "bestCandidate": best,
+        "similarClients": candidates,
+        "differences": target.get("differences") or [],
+        "materialGap": json.loads(gaps.gaps_json or "[]") if gaps else [],
+        "rules": {
+            "allowAutoAttach": bool(decision.get("allowAutoAttach")),
+            "requiresProposal": bool(decision.get("requiresProposal")),
+            "suggestCreateClient": bool(decision.get("suggestCreateClient")),
+        },
+    }
+
+
+def get_wattuneed_reconciliation_center_v1(db: Session, user_id: str) -> dict[str, Any]:
+    latest_run = _find_latest_preview_run(db, user_id)
+    if latest_run is None or not latest_run.preview_payload_json:
+        return {
+            "rows": [],
+            "dashboard": {
+                "recognized": 0,
+                "toReview": 0,
+                "unrecognized": 0,
+                "recognitionRate": 0.0,
+                "target95": False,
+            },
+        }
+
+    payload = json.loads(latest_run.preview_payload_json)
+    orders = payload.get("orders") if isinstance(payload, dict) else []
+    if not isinstance(orders, list):
+        orders = []
+
+    rows: list[dict[str, Any]] = []
+    recognized = 0
+    to_review = 0
+    unrecognized = 0
+
+    for item in orders:
+        if not isinstance(item, dict):
+            continue
+        source_order = item.get("order") if isinstance(item.get("order"), dict) else None
+        if not source_order:
+            continue
+
+        state = str(item.get("matchState") or MatchEngine.decision_from_score(int(item.get("score") or 0)).get("matchState") or "UNMATCHED")
+        if state == "MATCHED":
+            recognized += 1
+        elif state in {"PROBABLE", "A_VERIFIER"}:
+            to_review += 1
+        else:
+            unrecognized += 1
+
+        # Centre page shows unresolved states only.
+        if state not in {"UNMATCHED", "A_VERIFIER", "PROBABLE"}:
+            continue
+
+        row = _to_preview_row_v1(
+            source_order,
+            str(item.get("proposedClientLabel") or "Aucun"),
+            item.get("proposedClientId"),
+            int(item.get("score") or 0),
+            str(item.get("recommendation") or "create"),
+            match_state=state,
+            score_band=str(item.get("scoreBand") or MatchEngine.decision_from_score(int(item.get("score") or 0)).get("scoreBand") or "<70%"),
+            differences=item.get("differences") if isinstance(item.get("differences"), list) else [],
+            candidates=item.get("candidates") if isinstance(item.get("candidates"), list) else [],
+            reasons=item.get("reasons") if isinstance(item.get("reasons"), list) else [],
+        )
+
+        if row.get("proposedClientId"):
+            client = db.execute(select(Client).where(Client.id == row.get("proposedClientId")).limit(1)).scalar_one_or_none()
+            if client:
+                row["proposedClientLabel"] = " ".join(part for part in [client.prenom or "", client.nom or ""] if part).strip() or client.nom
+        rows.append(row)
+
+    total = len(orders)
+    recognition_rate = round((recognized / total * 100) if total else 0.0, 2)
+
+    return {
+        "rows": rows,
+        "dashboard": {
+            "recognized": recognized,
+            "toReview": to_review,
+            "unrecognized": unrecognized,
+            "recognitionRate": recognition_rate,
+            "target95": bool((recognized / total) >= 0.95) if total else False,
+        },
+    }
+
+
+def get_wattuneed_reconciliation_journal_v1(db: Session, user_id: str, limit: int = 100) -> dict[str, Any]:
+    rows = db.execute(
+        select(WattuneedMatchDecisionLog)
+        .order_by(WattuneedMatchDecisionLog.created_at.desc())
+        .limit(max(1, min(500, int(limit or 100))))
+    ).scalars().all()
+
+    payload = []
+    for row in rows:
+        payload.append(
+            {
+                "date": _to_iso(row.created_at),
+                "utilisateur": row.actor_user,
+                "reference": row.supplier_order_reference,
+                "ancienneAssociation": row.old_client_id,
+                "nouvelleAssociation": row.new_client_id,
+                "raison": row.reason_text or "; ".join(json.loads(row.reasons_json or "[]")[:2]) if row.reasons_json else "",
+                "action": row.action,
+                "score": row.score,
+                "etat": row.match_state,
+            }
+        )
+
+    return {
+        "rows": payload,
+        "count": len(payload),
+    }
 
 
 def disconnect_wattuneed_v1(db: Session, user_id: str) -> dict[str, Any]:

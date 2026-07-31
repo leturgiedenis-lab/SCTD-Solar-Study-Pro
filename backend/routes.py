@@ -22,6 +22,19 @@ from backend.crm.clients_service_v1 import (
     update_crm_client_profile_v1,
     update_crm_client_status_v1,
 )
+from backend.crm.workflow_v4_service import (
+    capture_permission_snapshot_v4,
+    create_invoice_placeholder_v4,
+    create_payment_link_v4,
+    get_backup_status_v4,
+    get_client_timeline_v4,
+    get_direction_dashboard_v4,
+    get_reports_overview_v4,
+    get_security_journal_v4,
+    list_reminders_v4,
+    register_backup_snapshot_v4,
+    trigger_signed_quote_workflow_v4,
+)
 from backend.crm.imported_data_repair import (
     billing_overview,
     maintenance_runs_history,
@@ -47,7 +60,10 @@ from backend.excel_online import (
 from backend.integrations.wattuneed import (
     connect_wattuneed_account_v1,
     disconnect_wattuneed_v1,
+    get_wattuneed_match_details_v1,
     get_wattuneed_orders_v1,
+    get_wattuneed_reconciliation_center_v1,
+    get_wattuneed_reconciliation_journal_v1,
     get_wattuneed_status_v1,
     import_wattuneed_preview_v1,
     sync_wattuneed_orders_v1,
@@ -103,9 +119,28 @@ from backend.schemas import (
     CrmClientProfileUpdateRequest,
     CrmClientSavCreateRequest,
     CrmClientStatusUpdateRequest,
+    CrmV4BackupRegisterRequest,
+    CrmV4BackupRegisterResponse,
+    CrmV4BackupStatusResponse,
+    CrmV4CreateInvoiceRequest,
+    CrmV4CreateInvoiceResponse,
+    CrmV4CreatePaymentLinkRequest,
+    CrmV4CreatePaymentLinkResponse,
+    CrmV4DirectionDashboardResponse,
+    CrmV4PermissionSnapshotRequest,
+    CrmV4PermissionSnapshotResponse,
+    CrmV4RemindersResponse,
+    CrmV4ReportResponse,
+    CrmV4SecurityJournalResponse,
+    CrmV4TimelineResponse,
+    CrmV4TriggerWorkflowRequest,
+    CrmV4TriggerWorkflowResponse,
     WattuneedImportRequest,
     WattuneedImportResultRead,
+    WattuneedMatchDetailsRead,
     WattuneedOrdersListRead,
+    WattuneedReconciliationCenterRead,
+    WattuneedReconciliationJournalRead,
     WattuneedStatusRead,
     WattuneedSyncRequest,
     WattuneedSyncSummaryRead,
@@ -384,6 +419,182 @@ def delete_crm_client_route(
         return delete_crm_client_v1(db, client_id)
     except LookupError as error:
         raise HTTPException(status_code=404, detail=str(error)) from None
+
+
+@router.post(
+    "/crm/workflow/v4/clients/{client_id}/trigger-signed-quote",
+    response_model=CrmV4TriggerWorkflowResponse,
+    tags=["crm-workflow-v4"],
+)
+def trigger_signed_quote_workflow_route(
+    client_id: str,
+    request: CrmV4TriggerWorkflowRequest,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> CrmV4TriggerWorkflowResponse:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    try:
+        payload = trigger_signed_quote_workflow_v4(
+            db,
+            client_id=client_id,
+            user_name=request.userName,
+            source="CRM_V4_MANUAL",
+        )
+        return CrmV4TriggerWorkflowResponse(**payload)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+
+
+@router.get(
+    "/crm/workflow/v4/clients/{client_id}/timeline",
+    response_model=CrmV4TimelineResponse,
+    tags=["crm-workflow-v4"],
+)
+def crm_timeline_v4_route(
+    client_id: str,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> CrmV4TimelineResponse:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    try:
+        payload = get_client_timeline_v4(db, client_id)
+        return CrmV4TimelineResponse(**payload)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+
+
+@router.get("/crm/workflow/v4/reminders", response_model=CrmV4RemindersResponse, tags=["crm-workflow-v4"])
+def crm_reminders_v4_route(
+    client_id: str | None = Query(default=None),
+    status_filter: str | None = Query(default=None),
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> CrmV4RemindersResponse:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    payload = list_reminders_v4(db, client_id=client_id, status=status_filter)
+    return CrmV4RemindersResponse(**payload)
+
+
+@router.post(
+    "/crm/workflow/v4/clients/{client_id}/payment-link",
+    response_model=CrmV4CreatePaymentLinkResponse,
+    tags=["crm-workflow-v4"],
+)
+def crm_payment_link_v4_route(
+    client_id: str,
+    request: CrmV4CreatePaymentLinkRequest,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> CrmV4CreatePaymentLinkResponse:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    try:
+        payload = create_payment_link_v4(
+            db,
+            client_id=client_id,
+            amount=request.amount,
+            channel=request.channel,
+            payment_id=request.paymentId,
+        )
+        return CrmV4CreatePaymentLinkResponse(**payload)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+
+
+@router.post(
+    "/crm/workflow/v4/clients/{client_id}/invoice-placeholder",
+    response_model=CrmV4CreateInvoiceResponse,
+    tags=["crm-workflow-v4"],
+)
+def crm_invoice_placeholder_v4_route(
+    client_id: str,
+    request: CrmV4CreateInvoiceRequest,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> CrmV4CreateInvoiceResponse:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    try:
+        payload = create_invoice_placeholder_v4(
+            db,
+            client_id=client_id,
+            invoice_type=request.invoiceType,
+            amount_ttc=request.amountTtc,
+            amount_ht=request.amountHt,
+        )
+        return CrmV4CreateInvoiceResponse(**payload)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+
+
+@router.get("/crm/workflow/v4/dashboard/direction", response_model=CrmV4DirectionDashboardResponse, tags=["crm-workflow-v4"])
+def crm_direction_dashboard_v4_route(
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> CrmV4DirectionDashboardResponse:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    payload = get_direction_dashboard_v4(db)
+    return CrmV4DirectionDashboardResponse(**payload)
+
+
+@router.get("/crm/workflow/v4/reports/{report_type}", response_model=CrmV4ReportResponse, tags=["crm-workflow-v4"])
+def crm_reports_v4_route(
+    report_type: str,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> CrmV4ReportResponse:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    try:
+        payload = get_reports_overview_v4(db, report_type)
+        return CrmV4ReportResponse(**payload)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
+
+
+@router.post("/crm/workflow/v4/security/permission-snapshot", response_model=CrmV4PermissionSnapshotResponse, tags=["crm-workflow-v4"])
+def crm_permission_snapshot_v4_route(
+    request: CrmV4PermissionSnapshotRequest,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> CrmV4PermissionSnapshotResponse:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    payload = capture_permission_snapshot_v4(db, actor=request.actor, permissions=request.permissions)
+    return CrmV4PermissionSnapshotResponse(**payload)
+
+
+@router.get("/crm/workflow/v4/security/journal", response_model=CrmV4SecurityJournalResponse, tags=["crm-workflow-v4"])
+def crm_security_journal_v4_route(
+    limit: int = Query(default=50, ge=1, le=200),
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> CrmV4SecurityJournalResponse:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    payload = get_security_journal_v4(db, limit=limit)
+    return CrmV4SecurityJournalResponse(**payload)
+
+
+@router.post("/crm/workflow/v4/security/backup", response_model=CrmV4BackupRegisterResponse, tags=["crm-workflow-v4"])
+def crm_backup_register_v4_route(
+    request: CrmV4BackupRegisterRequest,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> CrmV4BackupRegisterResponse:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    payload = register_backup_snapshot_v4(
+        db,
+        created_by=request.createdBy,
+        file_path=request.filePath,
+        file_size_bytes=request.fileSizeBytes,
+    )
+    return CrmV4BackupRegisterResponse(**payload)
+
+
+@router.get("/crm/workflow/v4/security/backup", response_model=CrmV4BackupStatusResponse, tags=["crm-workflow-v4"])
+def crm_backup_status_v4_route(
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> CrmV4BackupStatusResponse:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    payload = get_backup_status_v4(db)
+    return CrmV4BackupStatusResponse(**payload)
 
 
 @router.get("/crm/billing/overview", response_model=CrmBillingOverviewResponse, tags=["crm-billing"])
@@ -924,6 +1135,44 @@ def wattuneed_orders(
     try:
         payload = get_wattuneed_orders_v1(db, user_id=user_id)
         return WattuneedOrdersListRead(**payload)
+    except Exception as error:
+        _raise_mapped_email_error(error)
+
+
+@router.get("/integrations/wattuneed/match-details", response_model=WattuneedMatchDetailsRead, tags=["wattuneed"])
+def wattuneed_match_details(
+    supplier_order_reference: str = Query(min_length=1, alias="supplierOrderReference"),
+    db: Session = Depends(get_db),
+    user_id: str = Depends(_wattuneed_user_and_permission),
+) -> WattuneedMatchDetailsRead:
+    try:
+        payload = get_wattuneed_match_details_v1(db, user_id=user_id, supplier_order_reference=supplier_order_reference)
+        return WattuneedMatchDetailsRead(**payload)
+    except Exception as error:
+        _raise_mapped_email_error(error)
+
+
+@router.get("/integrations/wattuneed/reconciliation-center", response_model=WattuneedReconciliationCenterRead, tags=["wattuneed"])
+def wattuneed_reconciliation_center(
+    db: Session = Depends(get_db),
+    user_id: str = Depends(_wattuneed_user_and_permission),
+) -> WattuneedReconciliationCenterRead:
+    try:
+        payload = get_wattuneed_reconciliation_center_v1(db, user_id=user_id)
+        return WattuneedReconciliationCenterRead(**payload)
+    except Exception as error:
+        _raise_mapped_email_error(error)
+
+
+@router.get("/integrations/wattuneed/reconciliation-journal", response_model=WattuneedReconciliationJournalRead, tags=["wattuneed"])
+def wattuneed_reconciliation_journal(
+    limit: int = Query(default=100, ge=1, le=500),
+    db: Session = Depends(get_db),
+    user_id: str = Depends(_wattuneed_user_and_permission),
+) -> WattuneedReconciliationJournalRead:
+    try:
+        payload = get_wattuneed_reconciliation_journal_v1(db, user_id=user_id, limit=limit)
+        return WattuneedReconciliationJournalRead(**payload)
     except Exception as error:
         _raise_mapped_email_error(error)
 

@@ -474,6 +474,56 @@ class WattuneedSyncRun(Base):
 	preview_payload_json: Mapped[Optional[str]] = mapped_column(Text)
 
 
+class WattuneedMatchLearningRule(Base):
+	__tablename__ = "wattuneed_match_learning_rules"
+	__table_args__ = (
+		UniqueConstraint("field_key", "order_value_norm", "client_value_norm", name="uq_wtn_match_learning_triplet"),
+	)
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	field_key: Mapped[str] = mapped_column(String(60), nullable=False)
+	order_value_norm: Mapped[str] = mapped_column(String(240), nullable=False)
+	client_value_norm: Mapped[str] = mapped_column(String(240), nullable=False)
+	success_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+	failure_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+	last_used_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+	created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+	updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+
+class WattuneedMatchDecisionLog(Base):
+	__tablename__ = "wattuneed_match_decision_logs"
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	run_id: Mapped[Optional[str]] = mapped_column(ForeignKey("wattuneed_sync_runs.id"))
+	supplier_order_reference: Mapped[str] = mapped_column(String(140), nullable=False)
+	actor_user: Mapped[str] = mapped_column(String(120), default="local-user", nullable=False)
+	action: Mapped[str] = mapped_column(String(40), nullable=False)
+	old_client_id: Mapped[Optional[str]] = mapped_column(ForeignKey("clients.id"))
+	new_client_id: Mapped[Optional[str]] = mapped_column(ForeignKey("clients.id"))
+	client_id: Mapped[Optional[str]] = mapped_column(ForeignKey("clients.id"))
+	score: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+	match_state: Mapped[str] = mapped_column(String(40), nullable=False)
+	reason_text: Mapped[Optional[str]] = mapped_column(String(500))
+	reasons_json: Mapped[Optional[str]] = mapped_column(Text)
+	differences_json: Mapped[Optional[str]] = mapped_column(Text)
+	created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class WattuneedMaterialGap(Base):
+	__tablename__ = "wattuneed_material_gaps"
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	supplier_order_reference: Mapped[str] = mapped_column(String(140), nullable=False)
+	client_id: Mapped[Optional[str]] = mapped_column(ForeignKey("clients.id"))
+	planned_json: Mapped[Optional[str]] = mapped_column(Text)
+	ordered_json: Mapped[Optional[str]] = mapped_column(Text)
+	received_json: Mapped[Optional[str]] = mapped_column(Text)
+	installed_json: Mapped[Optional[str]] = mapped_column(Text)
+	gaps_json: Mapped[Optional[str]] = mapped_column(Text)
+	created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
 class CrmClientWorkflowStatus(StrEnum):
 	PROSPECT = "Prospect"
 	STUDY_IN_PROGRESS = "Étude en cours"
@@ -651,6 +701,88 @@ class CrmClientHistoryEvent(Base):
 	source: Mapped[Optional[str]] = mapped_column(String(120))
 
 
+class CrmWorkflowEventV4(Base):
+	__tablename__ = "crm_workflow_events_v4"
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	client_id: Mapped[str] = mapped_column(ForeignKey("clients.id"), nullable=False)
+	stage_label: Mapped[str] = mapped_column(String(80), nullable=False)
+	occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+	metadata_json: Mapped[Optional[str]] = mapped_column(Text)
+	auto_generated: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+	source: Mapped[Optional[str]] = mapped_column(String(120))
+	user_name: Mapped[str] = mapped_column(String(160), default="system", nullable=False)
+
+
+class CrmClientInvoiceV4(Base):
+	__tablename__ = "crm_client_invoices_v4"
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	client_id: Mapped[str] = mapped_column(ForeignKey("clients.id"), nullable=False)
+	invoice_type: Mapped[str] = mapped_column(String(40), nullable=False)
+	reference: Mapped[str] = mapped_column(String(120), nullable=False)
+	issue_date: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+	due_date: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+	amount_ht: Mapped[float] = mapped_column(default=0, nullable=False)
+	vat_json: Mapped[Optional[str]] = mapped_column(Text)
+	amount_ttc: Mapped[float] = mapped_column(default=0, nullable=False)
+	status: Mapped[str] = mapped_column(String(40), default="DRAFT", nullable=False)
+	notes: Mapped[Optional[str]] = mapped_column(Text)
+	created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+	updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+
+class CrmPaymentLinkV4(Base):
+	__tablename__ = "crm_payment_links_v4"
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	client_id: Mapped[str] = mapped_column(ForeignKey("clients.id"), nullable=False)
+	payment_id: Mapped[Optional[str]] = mapped_column(ForeignKey("crm_client_payments.id"))
+	channel: Mapped[str] = mapped_column(String(40), nullable=False)
+	link_url: Mapped[Optional[str]] = mapped_column(String(600))
+	qr_code_payload: Mapped[Optional[str]] = mapped_column(Text)
+	amount: Mapped[float] = mapped_column(default=0, nullable=False)
+	status: Mapped[str] = mapped_column(String(40), default="ACTIVE", nullable=False)
+	expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+	created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class CrmReminderV4(Base):
+	__tablename__ = "crm_reminders_v4"
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	client_id: Mapped[str] = mapped_column(ForeignKey("clients.id"), nullable=False)
+	reminder_type: Mapped[str] = mapped_column(String(40), nullable=False)
+	status: Mapped[str] = mapped_column(String(40), default="PENDING", nullable=False)
+	due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+	payload_json: Mapped[Optional[str]] = mapped_column(Text)
+	created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+	updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+
+class CrmSecurityLogV4(Base):
+	__tablename__ = "crm_security_logs_v4"
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	action: Mapped[str] = mapped_column(String(80), nullable=False)
+	actor: Mapped[str] = mapped_column(String(160), nullable=False)
+	permissions: Mapped[Optional[str]] = mapped_column(Text)
+	target_type: Mapped[Optional[str]] = mapped_column(String(80))
+	target_id: Mapped[Optional[str]] = mapped_column(String(80))
+	details_json: Mapped[Optional[str]] = mapped_column(Text)
+	created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class CrmBackupSnapshotV4(Base):
+	__tablename__ = "crm_backup_snapshots_v4"
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	created_by: Mapped[str] = mapped_column(String(160), nullable=False)
+	file_path: Mapped[str] = mapped_column(String(700), nullable=False)
+	file_size_bytes: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+	created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
 __all__ = [
 	"AdresseSite",
 	"AddressStatus",
@@ -671,6 +803,9 @@ __all__ = [
 	"SupplierOrderItem",
 	"SupplierMatchStatus",
 	"SupplierRunStatus",
+	"WattuneedMatchLearningRule",
+	"WattuneedMatchDecisionLog",
+	"WattuneedMaterialGap",
 	"WattuneedSession",
 	"WattuneedSyncRun",
 	"CrmClientWorkflowStatus",
@@ -685,5 +820,11 @@ __all__ = [
 	"CrmClientSavTicket",
 	"CrmClientDocument",
 	"CrmClientHistoryEvent",
+	"CrmWorkflowEventV4",
+	"CrmClientInvoiceV4",
+	"CrmPaymentLinkV4",
+	"CrmReminderV4",
+	"CrmSecurityLogV4",
+	"CrmBackupSnapshotV4",
 	"StudyStatus",
 ]

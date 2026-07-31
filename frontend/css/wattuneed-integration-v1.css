@@ -38,3 +38,112 @@
   align-items: center;
   flex-wrap: wrap;
 }
+
+.wattuneed-validation-grid {
+  display: grid;
+  gap: 0.7rem;
+}
+
+.wattuneed-center-dashboard {
+  border: 1px solid #d7dee6;
+  border-radius: 12px;
+  background: #fafcfe;
+  padding: 0.75rem;
+  margin-top: 0.6rem;
+}
+
+.wattuneed-center-dashboard p {
+  margin: 0.2rem 0;
+}
+
+.wattuneed-center-table-wrap {
+  margin-top: 0.75rem;
+}
+
+.wattuneed-center-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  min-width: 280px;
+}
+
+.wattuneed-center-details-row {
+  background: #fbfdff;
+}
+
+.wattuneed-center-details-row details {
+  padding: 0.5rem 0.2rem;
+}
+
+.wattuneed-ai-questions {
+  margin-top: 0.45rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.wattuneed-journal {
+  margin-top: 0.8rem;
+}
+
+.wattuneed-validation-card {
+  border: 1px solid #d7e0e8;
+  border-radius: 12px;
+  background: #ffffff;
+  padding: 0.75rem;
+}
+
+.wattuneed-validation-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.6rem;
+}
+
+.wattuneed-validation-header h5 {
+  margin: 0;
+}
+
+.wattuneed-validation-header p {
+  margin: 0.2rem 0 0;
+  color: #425364;
+}
+
+.wattuneed-differences {
+  margin-top: 0.55rem;
+}
+
+.wattuneed-quick-actions {
+  margin-top: 0.6rem;
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.wattuneed-ai-box {
+  margin-top: 0.7rem;
+  border: 1px solid #dce4ec;
+  border-radius: 10px;
+  background: #f8fbff;
+  padding: 0.65rem;
+}
+
+.wattuneed-ai-box h5 {
+  margin: 0;
+}
+
+.wattuneed-ai-box p {
+  margin: 0.45rem 0;
+}
+
+.wattuneed-diff-table,
+.wattuneed-gap-table {
+  margin-top: 0.45rem;
+}
+
+@media (max-width: 840px) {
+  .wattuneed-validation-header {
+    flex-direction: column;
+  }
+}

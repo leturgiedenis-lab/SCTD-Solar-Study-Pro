@@ -3,6 +3,9 @@
 from backend.integrations.wattuneed.service_v1 import (
     connect_wattuneed_account_v1,
     disconnect_wattuneed_v1,
+    get_wattuneed_reconciliation_center_v1,
+    get_wattuneed_reconciliation_journal_v1,
+    get_wattuneed_match_details_v1,
     get_wattuneed_orders_v1,
     get_wattuneed_status_v1,
     import_wattuneed_preview_v1,
@@ -12,6 +15,9 @@ from backend.integrations.wattuneed.service_v1 import (
 __all__ = [
     "connect_wattuneed_account_v1",
     "disconnect_wattuneed_v1",
+    "get_wattuneed_reconciliation_center_v1",
+    "get_wattuneed_reconciliation_journal_v1",
+    "get_wattuneed_match_details_v1",
     "get_wattuneed_orders_v1",
     "get_wattuneed_status_v1",
     "import_wattuneed_preview_v1",

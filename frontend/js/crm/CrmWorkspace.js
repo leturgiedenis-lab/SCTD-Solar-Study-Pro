@@ -3,6 +3,7 @@ import { createCrmClientsPageV1 } from "./clients/CrmClientsPageV1.js?cb=2026073
 
 const CRM_MODULES = [
   { id: "clients", title: "Clients", subtitle: "Suivi des dossiers clients", icon: "👥" },
+  { id: "reconciliation", title: "Centre de rapprochement", subtitle: "Validation des commandes Wattuneed", icon: "🧭" },
   { id: "billing", title: "Facturation", subtitle: "Factures, paiements et verification", icon: "🧾" },
   { id: "quotes", title: "Devis", subtitle: "Tableau des devis", icon: "📄" },
   { id: "invoices", title: "Factures", subtitle: "Tableau des factures", icon: "💶" },
@@ -1567,6 +1568,18 @@ export function createCrmWorkspace(options = {}) {
   let wattuneedOrders = { rows: [] };
   let wattuneedPreview = {};
   let wattuneedDecisions = {};
+  let wattuneedMatchDetailsByRef = {};
+  let wattuneedCenter = {
+    rows: [],
+    dashboard: {
+      recognized: 0,
+      toReview: 0,
+      unrecognized: 0,
+      recognitionRate: 0,
+      target95: false
+    }
+  };
+  let wattuneedJournal = { rows: [], count: 0 };
   let wattuneedLimit = 50;
   let wattuneedMessage = "";
   let wattuneedError = false;
@@ -1595,6 +1608,7 @@ export function createCrmWorkspace(options = {}) {
     wattuneedPreview = {};
     wattuneedDecisions = {};
     wattuneedOrders = { rows: [] };
+    wattuneedMatchDetailsByRef = {};
     setWattuneedFeedback("Apercu Wattuneed reinitialise.");
     render();
   }
@@ -1636,6 +1650,31 @@ export function createCrmWorkspace(options = {}) {
     }
   }
 
+  async function loadWattuneedReconciliationCenter() {
+    try {
+      wattuneedCenter = await crmApi("/api/integrations/wattuneed/reconciliation-center");
+    } catch {
+      wattuneedCenter = {
+        rows: [],
+        dashboard: {
+          recognized: 0,
+          toReview: 0,
+          unrecognized: 0,
+          recognitionRate: 0,
+          target95: false
+        }
+      };
+    }
+  }
+
+  async function loadWattuneedJournal() {
+    try {
+      wattuneedJournal = await crmApi("/api/integrations/wattuneed/reconciliation-journal?limit=120");
+    } catch {
+      wattuneedJournal = { rows: [], count: 0 };
+    }
+  }
+
   async function runWattuneedAction(actionFn, successMessage) {
     wattuneedLoading = true;
     setWattuneedFeedback("");
@@ -1647,6 +1686,8 @@ export function createCrmWorkspace(options = {}) {
       }
       await loadWattuneedStatus();
       await loadWattuneedOrders();
+      await loadWattuneedReconciliationCenter();
+      await loadWattuneedJournal();
       return payload;
     } catch (error) {
       setWattuneedFeedback(error instanceof Error ? error.message : "Erreur integration Wattuneed.", true);
@@ -2168,6 +2209,9 @@ export function createCrmWorkspace(options = {}) {
       let badge = null;
       if (moduleItem.id === "clients") {
         counter = `${Number(dashboardState.stats.clientsTotal || 0)} client(s)`;
+      } else if (moduleItem.id === "reconciliation") {
+        const centerDash = wattuneedCenter?.dashboard || {};
+        counter = `A verifier: ${Number(centerDash.toReview || 0)} | Non reconnus: ${Number(centerDash.unrecognized || 0)} | Taux: ${Number(centerDash.recognitionRate || 0)}%`;
       } else if (moduleItem.id === "billing") {
         const billingOverview = dashboardState.stats.billingOverview || null;
         const billingCounts = getFacturationDisplayData(billingOverview).counts;
@@ -2230,6 +2274,126 @@ export function createCrmWorkspace(options = {}) {
         readLocalDataset: () => dataset
       });
       clientsPageV1.mount();
+    } else if (activeModule === "reconciliation") {
+      renderWattuneedIntegrationV1(
+        content,
+        {
+          loading: wattuneedLoading,
+          status: wattuneedStatus,
+          preview: wattuneedPreview,
+          orders: wattuneedOrders,
+          centerRows: Array.isArray(wattuneedCenter?.rows) ? wattuneedCenter.rows : [],
+          centerDashboard: wattuneedCenter?.dashboard || {},
+          journalRows: Array.isArray(wattuneedJournal?.rows) ? wattuneedJournal.rows : [],
+          matchDetailsByRef: wattuneedMatchDetailsByRef,
+          message: wattuneedMessage,
+          error: wattuneedError,
+          limit: wattuneedLimit
+        },
+        {
+          setLimit(value) {
+            wattuneedLimit = Math.max(1, Math.min(50, Number(value || 50)));
+            render();
+          },
+          getDecision(reference) {
+            return wattuneedDecisions[reference] || null;
+          },
+          setDecision(reference, decision) {
+            wattuneedDecisions[reference] = decision;
+            setWattuneedFeedback(`Decision enregistree pour ${reference}. Cliquez sur \"Executer validations\" pour appliquer.`);
+            render();
+          },
+          async openMatchDetails(reference) {
+            const ref = safeText(reference, "");
+            if (!ref) {
+              return;
+            }
+            const payload = await runWattuneedAction(
+              () => crmApi(`/api/integrations/wattuneed/match-details?supplierOrderReference=${encodeURIComponent(ref)}`),
+              "Details de rapprochement charges."
+            );
+            if (payload) {
+              wattuneedMatchDetailsByRef[ref] = payload;
+              render();
+            }
+          },
+          async refreshCenter() {
+            await runWattuneedAction(
+              async () => {
+                await loadWattuneedReconciliationCenter();
+                await loadWattuneedJournal();
+                return { ok: true };
+              },
+              "Centre de rapprochement rafraichi."
+            );
+          },
+          async connect() {
+            const payload = await runWattuneedAction(
+              () => crmApi("/api/integrations/wattuneed/connect", { method: "POST", timeoutMs: 360000 }),
+              "Connexion Wattuneed terminee."
+            );
+            if (payload) {
+              wattuneedStatus = payload;
+            }
+          },
+          async syncPreview() {
+            const payload = await runWattuneedAction(
+              () =>
+                crmApi("/api/integrations/wattuneed/sync", {
+                  method: "POST",
+                  body: {
+                    limit: wattuneedLimit,
+                    dryRun: true
+                  },
+                  timeoutMs: 180000
+                }),
+              "Apercu de synchronisation genere."
+            );
+            if (payload) {
+              wattuneedPreview = payload;
+              wattuneedDecisions = {};
+              wattuneedMatchDetailsByRef = {};
+              await loadWattuneedReconciliationCenter();
+              await loadWattuneedJournal();
+              render();
+            }
+          },
+          async importPreview() {
+            if (!wattuneedPreview.runId) {
+              return;
+            }
+            const decisions = Object.values(wattuneedDecisions);
+            const payload = await runWattuneedAction(
+              () =>
+                crmApi("/api/integrations/wattuneed/import", {
+                  method: "POST",
+                  body: {
+                    runId: wattuneedPreview.runId,
+                    decisions
+                  },
+                  timeoutMs: 180000
+                }),
+              "Import Wattuneed termine."
+            );
+            if (payload) {
+              setWattuneedFeedback(
+                `Import termine: ${Number(payload.importedOrders || 0)} creee(s), ${Number(payload.updatedOrders || 0)} maj, ${Number(payload.createdClients || 0)} client(s) crees.`
+              );
+              await loadWattuneedReconciliationCenter();
+              await loadWattuneedJournal();
+            }
+          },
+          async disconnect() {
+            const payload = await runWattuneedAction(
+              () => crmApi("/api/integrations/wattuneed/disconnect", { method: "POST" }),
+              "Session Wattuneed deconnectee."
+            );
+            if (payload) {
+              wattuneedStatus = payload;
+            }
+          }
+        }
+      );
     } else if (activeModule === "billing") {
       renderBillingModule(content, dataset, dashboardState);
     } else if (activeModule === "quotes") {
@@ -2253,6 +2417,7 @@ export function createCrmWorkspace(options = {}) {
           status: wattuneedStatus,
           preview: wattuneedPreview,
           orders: wattuneedOrders,
+          matchDetailsByRef: wattuneedMatchDetailsByRef,
           message: wattuneedMessage,
           error: wattuneedError,
           limit: wattuneedLimit
@@ -2269,6 +2434,20 @@ export function createCrmWorkspace(options = {}) {
             wattuneedDecisions[reference] = decision;
             setWattuneedFeedback(`Decision enregistree pour ${reference}. Cliquez sur \"Importer apres validation\" pour executer la creation de fiche.`);
             render();
+          },
+          async openMatchDetails(reference) {
+            const ref = safeText(reference, "");
+            if (!ref) {
+              return;
+            }
+            const payload = await runWattuneedAction(
+              () => crmApi(`/api/integrations/wattuneed/match-details?supplierOrderReference=${encodeURIComponent(ref)}`),
+              "Details de rapprochement charges."
+            );
+            if (payload) {
+              wattuneedMatchDetailsByRef[ref] = payload;
+              render();
+            }
           },
           setGlobalDecision(action) {
             setWattuneedGlobalDecision(action);
@@ -2301,6 +2480,7 @@ export function createCrmWorkspace(options = {}) {
             if (payload) {
               wattuneedPreview = payload;
               wattuneedDecisions = {};
+              wattuneedMatchDetailsByRef = {};
               render();
             }
           },
@@ -2525,6 +2705,8 @@ export function createCrmWorkspace(options = {}) {
       loadDashboardStats();
       loadWattuneedStatus();
       loadWattuneedOrders();
+      loadWattuneedReconciliationCenter();
+      loadWattuneedJournal();
       loadMaintenanceHistory();
     },
     refresh() {
@@ -2535,6 +2717,8 @@ export function createCrmWorkspace(options = {}) {
       loadDashboardStats();
       loadWattuneedStatus();
       loadWattuneedOrders();
+      loadWattuneedReconciliationCenter();
+      loadWattuneedJournal();
       loadMaintenanceHistory();
     },
     openModule(moduleId) {

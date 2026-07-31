@@ -1,107 +1,374 @@
-function safeText(value, fallback = "") {
+﻿function safeText(value, fallback = "") {
   const text = String(value ?? "").trim();
   return text || fallback;
 }
 
 function formatDateTimeFr(value) {
-  if (!value) {
-    return "-";
-  }
+  if (!value) return "-";
   const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) {
-    return "-";
-  }
+  if (Number.isNaN(parsed.getTime())) return safeText(value, "-");
   return parsed.toLocaleString("fr-FR");
 }
 
 function decisionLabel(action) {
-  if (action === "create") {
-    return "Creer une fiche";
-  }
-  if (action === "ignore") {
-    return "Ignorer";
-  }
-  return "Confirmer";
+  if (action === "create") return "Creer nouveau client";
+  if (action === "ignore") return "Ignorer";
+  return "Associer";
 }
 
-function appendPreviewList(container, title, rows, actions) {
+function getVisibleRows(state) {
+  const source = Array.isArray(state.centerRows) ? state.centerRows : [];
+  return source.filter((row) => ["UNMATCHED", "A_VERIFIER", "PROBABLE"].includes(String(row.matchState || row.matchStatus || "").toUpperCase()));
+}
+
+function getDecisionForRow(actions, row) {
+  const reference = safeText(row.supplierOrderReference, "");
+  const existing = actions.getDecision(reference);
+  if (existing) return existing;
+  if (Number(row.score || 0) >= 95) {
+    return { supplierOrderReference: reference, action: "confirm", clientId: row.proposedClientId || null };
+  }
+  if (Number(row.score || 0) >= 80) {
+    return { supplierOrderReference: reference, action: "confirm", clientId: row.proposedClientId || null };
+  }
+  return { supplierOrderReference: reference, action: "create", clientId: null };
+}
+
+function renderDifferences(container, row) {
+  const diffs = Array.isArray(row?.differences) ? row.differences : [];
+  if (!diffs.length) {
+    const empty = document.createElement("p");
+    empty.textContent = "Aucune difference detaillee.";
+    container.appendChild(empty);
+    return;
+  }
+
+  const table = document.createElement("table");
+  table.className = "crm-table wattuneed-diff-table";
+  table.innerHTML = "<thead><tr><th>Champ</th><th>Commande</th><th>Client</th></tr></thead>";
+  const tbody = document.createElement("tbody");
+
+  const allowed = ["name", "full_name", "first_name", "last_name", "address", "phone", "email", "amount", "power", "battery"];
+  diffs.forEach((line) => {
+    const field = String(line?.field || "").toLowerCase();
+    if (!allowed.some((token) => field.includes(token))) return;
+
+    const tr = document.createElement("tr");
+    [
+      String(line?.field || "").replaceAll("_", " "),
+      safeText(line?.orderValue, "-"),
+      safeText(line?.clientValue, "-")
+    ].forEach((value) => {
+      const td = document.createElement("td");
+      td.textContent = String(value);
+      tr.appendChild(td);
+    });
+    tbody.appendChild(tr);
+  });
+
+  table.appendChild(tbody);
+  container.appendChild(table);
+}
+
+function renderAiPanel(container, detailsPayload) {
+  if (!detailsPayload) return;
+
+  const panel = document.createElement("div");
+  panel.className = "wattuneed-ai-box";
+
+  const h5 = document.createElement("h5");
+  h5.textContent = "IA";
+  panel.appendChild(h5);
+
+  const why = document.createElement("p");
+  why.textContent = `Pourquoi cette commande n'est pas reconnue ? ${safeText(detailsPayload.whyNotAssociated, "Score insuffisant ou champs divergents")}`;
+  panel.appendChild(why);
+
+  const best = detailsPayload.bestCandidate || null;
+  const bestLine = document.createElement("p");
+  bestLine.textContent = best
+    ? `Quel est le meilleur client ? ${safeText(best.clientLabel, "Client")} (${Number(best.score || 0)}%)`
+    : "Quel est le meilleur client ? Aucun candidat";
+  panel.appendChild(bestLine);
+
+  const diffLine = document.createElement("p");
+  diffLine.textContent = `Quels champs different ? ${Array.isArray(detailsPayload.differences) ? detailsPayload.differences.length : 0} champ(s)`;
+  panel.appendChild(diffLine);
+
+  const gaps = Array.isArray(detailsPayload.materialGap) ? detailsPayload.materialGap : [];
+  if (gaps.length) {
+    const title = document.createElement("p");
+    title.textContent = "Comparaison materiel (Prevu / Commande / Recu / Pose):";
+    panel.appendChild(title);
+
+    const table = document.createElement("table");
+    table.className = "crm-table wattuneed-gap-table";
+    table.innerHTML = "<thead><tr><th>Produit</th><th>Prevu</th><th>Commande</th><th>Recu</th><th>Pose</th><th>Ecart</th></tr></thead>";
+    const tbody = document.createElement("tbody");
+
+    gaps.slice(0, 12).forEach((line) => {
+      const tr = document.createElement("tr");
+      [
+        safeText(line.product, "-"),
+        Number(line.planned || 0),
+        Number(line.ordered || 0),
+        Number(line.received || 0),
+        Number(line.installed || 0),
+        Number(line.deltaPlannedVsOrdered || 0)
+      ].forEach((value) => {
+        const td = document.createElement("td");
+        td.textContent = String(value);
+        tr.appendChild(td);
+      });
+      tbody.appendChild(tr);
+    });
+
+    table.appendChild(tbody);
+    panel.appendChild(table);
+  }
+
+  container.appendChild(panel);
+}
+
+function renderDashboard(wrapper, state) {
+  const d = state.centerDashboard || {};
+  const box = document.createElement("div");
+  box.className = "wattuneed-center-dashboard";
+
+  [
+    `Commandes reconnues: ${Number(d.recognized || 0)}`,
+    `Commandes a verifier: ${Number(d.toReview || 0)}`,
+    `Commandes non reconnues: ${Number(d.unrecognized || 0)}`,
+    `Taux de reconnaissance: ${Number(d.recognitionRate || 0)}%`,
+    `Objectif >95%: ${d.target95 ? "ATTEINT" : "EN COURS"}`
+  ].forEach((line) => {
+    const p = document.createElement("p");
+    p.textContent = line;
+    box.appendChild(p);
+  });
+
+  wrapper.appendChild(box);
+}
+
+function renderCenterTable(wrapper, state, actions) {
+  const rows = getVisibleRows(state);
   const section = document.createElement("section");
-  section.className = "wattuneed-preview-block";
+  section.className = "wattuneed-center-table-wrap";
 
   const h4 = document.createElement("h4");
-  h4.textContent = `${title} (${rows.length})`;
+  h4.textContent = `Centre de rapprochement (${rows.length})`;
   section.appendChild(h4);
 
   if (!rows.length) {
     const empty = document.createElement("p");
-    empty.textContent = "Aucune ligne.";
+    empty.textContent = "Aucune commande UNMATCHED / A_VERIFIER / PROBABLE.";
     section.appendChild(empty);
-    container.appendChild(section);
+    wrapper.appendChild(section);
     return;
   }
 
+  const table = document.createElement("table");
+  table.className = "crm-table wattuneed-center-table";
+  table.innerHTML = "<thead><tr><th>Reference</th><th>Date</th><th>Fournisseur</th><th>Montant</th><th>Etat livraison</th><th>Etat paiement</th><th>Nb articles</th><th>Suggestions</th><th>Actions</th></tr></thead>";
+  const tbody = document.createElement("tbody");
+
   rows.forEach((row) => {
-    const card = document.createElement("article");
-    card.className = "wattuneed-preview-row";
+    const tr = document.createElement("tr");
 
-    const summary = document.createElement("h5");
-    summary.textContent = `${safeText(row.supplierOrderReference, "-")} | ${safeText(row.recipientLabel, "-")} | score ${Number(row.score || 0)}`;
-    card.appendChild(summary);
+    const suggestions = Array.isArray(row.suggestions) ? row.suggestions.slice(0, 3) : [];
+    const suggestionsLabel = suggestions.length
+      ? suggestions.map((s, idx) => `${idx + 1}. ${safeText(s.clientLabel, "Client")} (${Number(s.score || 0)}%)`).join(" | ")
+      : "Aucune suggestion";
 
-    const info = document.createElement("p");
-    info.textContent = `${safeText(row.addressLabel, "-")} | ${safeText(row.materialSummary, "-")} | ${row.totalInclTax ?? "-"} EUR`;
-    card.appendChild(info);
-
-    const proposed = document.createElement("p");
-    proposed.textContent = `Client propose: ${safeText(row.proposedClientLabel, "Aucun")} | Statut: ${safeText(row.customerCreationRecommendation, "manual-review")}`;
-    card.appendChild(proposed);
-
-    const actionRow = document.createElement("div");
-    actionRow.className = "wattuneed-row-actions";
-
-    const select = document.createElement("select");
-    select.className = "crm-search-input";
     [
-      { value: "confirm", label: "Confirmer" },
-      { value: "create", label: "Creer une fiche" },
-      { value: "ignore", label: "Ignorer" }
-    ].forEach((opt) => {
-      const option = document.createElement("option");
-      option.value = opt.value;
-      option.textContent = opt.label;
-      select.appendChild(option);
+      safeText(row.supplierOrderReference, "-"),
+      formatDateTimeFr(row.orderDate),
+      safeText(row.supplierName, "Wattuneed"),
+      row.totalInclTax ?? "-",
+      safeText(row.deliveryState, "-"),
+      safeText(row.paymentState, "-"),
+      Number(row.itemsCount || 0),
+      suggestionsLabel
+    ].forEach((value) => {
+      const td = document.createElement("td");
+      td.textContent = String(value);
+      tr.appendChild(td);
     });
 
-    const existingDecision = actions.getDecision(row.supplierOrderReference);
-    select.value = existingDecision?.action || "confirm";
+    const actionTd = document.createElement("td");
+    actionTd.className = "wattuneed-center-actions";
+    const reference = safeText(row.supplierOrderReference, "");
+    const decision = getDecisionForRow(actions, row);
 
-    const apply = document.createElement("button");
-    apply.type = "button";
-    apply.className = "secondary-action";
-    apply.textContent = "Enregistrer choix";
-    apply.addEventListener("click", () => {
-      actions.setDecision(row.supplierOrderReference, {
-        supplierOrderReference: row.supplierOrderReference,
-        action: select.value,
+    const btnAssociate = document.createElement("button");
+    btnAssociate.type = "button";
+    btnAssociate.className = "primary-action";
+    btnAssociate.textContent = "Associer";
+    btnAssociate.addEventListener("click", () => {
+      actions.setDecision(reference, {
+        supplierOrderReference: reference,
+        action: "confirm",
         clientId: row.proposedClientId || null
       });
     });
 
-    const saved = document.createElement("small");
-    saved.className = "crm-module-counter";
-    const currentDecision = actions.getDecision(row.supplierOrderReference);
-    saved.textContent = currentDecision
-      ? `Decision enregistree: ${decisionLabel(currentDecision.action)}`
-      : "Decision actuelle: Confirmer";
+    const btnCreate = document.createElement("button");
+    btnCreate.type = "button";
+    btnCreate.className = "secondary-action";
+    btnCreate.textContent = "Creer nouveau client";
+    btnCreate.addEventListener("click", () => {
+      actions.setDecision(reference, {
+        supplierOrderReference: reference,
+        action: "create",
+        clientId: null
+      });
+    });
 
-    actionRow.appendChild(select);
-    actionRow.appendChild(apply);
-    actionRow.appendChild(saved);
-    card.appendChild(actionRow);
-    section.appendChild(card);
+    const btnIgnore = document.createElement("button");
+    btnIgnore.type = "button";
+    btnIgnore.className = "secondary-action";
+    btnIgnore.textContent = "Ignorer";
+    btnIgnore.addEventListener("click", () => {
+      actions.setDecision(reference, {
+        supplierOrderReference: reference,
+        action: "ignore",
+        clientId: null
+      });
+    });
+
+    const btnOrder = document.createElement("button");
+    btnOrder.type = "button";
+    btnOrder.className = "secondary-action";
+    btnOrder.textContent = "Voir commande";
+    btnOrder.addEventListener("click", () => {
+      actions.openMatchDetails(reference);
+    });
+
+    const btnClient = document.createElement("button");
+    btnClient.type = "button";
+    btnClient.className = "secondary-action";
+    btnClient.textContent = "Voir client";
+    btnClient.addEventListener("click", () => {
+      if (row.proposedClientId) {
+        actions.openMatchDetails(reference);
+      }
+    });
+
+    actionTd.appendChild(btnAssociate);
+    actionTd.appendChild(btnCreate);
+    actionTd.appendChild(btnIgnore);
+    actionTd.appendChild(btnOrder);
+    actionTd.appendChild(btnClient);
+
+    if (Number(row.score || 0) >= 95) {
+      const autoBtn = document.createElement("button");
+      autoBtn.type = "button";
+      autoBtn.className = "primary-action";
+      autoBtn.textContent = "Associer automatiquement";
+      autoBtn.addEventListener("click", () => {
+        actions.setDecision(reference, {
+          supplierOrderReference: reference,
+          action: "confirm",
+          clientId: row.proposedClientId || null
+        });
+      });
+      actionTd.appendChild(autoBtn);
+    } else {
+      const note = document.createElement("small");
+      note.className = "crm-module-counter";
+      note.textContent = "Validation utilisateur obligatoire";
+      actionTd.appendChild(note);
+    }
+
+    const current = document.createElement("small");
+    current.className = "crm-module-counter";
+    current.textContent = `Decision: ${decisionLabel(decision.action)}`;
+    actionTd.appendChild(current);
+
+    tr.appendChild(actionTd);
+    tbody.appendChild(tr);
+
+    const detailsTr = document.createElement("tr");
+    detailsTr.className = "wattuneed-center-details-row";
+    const detailsTd = document.createElement("td");
+    detailsTd.colSpan = 9;
+
+    const details = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = `Details ${reference}: differences + IA`;
+    details.appendChild(summary);
+
+    renderDifferences(details, row);
+    renderAiPanel(details, state.matchDetailsByRef?.[reference]);
+
+    const aiButtons = document.createElement("div");
+    aiButtons.className = "wattuneed-ai-questions";
+    [
+      "Pourquoi cette commande n'est pas reconnue ?",
+      "Quel est le meilleur client ?",
+      "Quels champs different ?"
+    ].forEach((label) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "secondary-action";
+      btn.textContent = label;
+      btn.addEventListener("click", () => actions.openMatchDetails(reference));
+      aiButtons.appendChild(btn);
+    });
+    details.appendChild(aiButtons);
+
+    detailsTd.appendChild(details);
+    detailsTr.appendChild(detailsTd);
+    tbody.appendChild(detailsTr);
   });
 
-  container.appendChild(section);
+  table.appendChild(tbody);
+  section.appendChild(table);
+  wrapper.appendChild(section);
+}
+
+function renderJournal(wrapper, state) {
+  const journalRows = Array.isArray(state.journalRows) ? state.journalRows : [];
+  const section = document.createElement("section");
+  section.className = "wattuneed-journal";
+
+  const h4 = document.createElement("h4");
+  h4.textContent = `Journal (${journalRows.length})`;
+  section.appendChild(h4);
+
+  if (!journalRows.length) {
+    const empty = document.createElement("p");
+    empty.textContent = "Aucun evenement de journal.";
+    section.appendChild(empty);
+    wrapper.appendChild(section);
+    return;
+  }
+
+  const table = document.createElement("table");
+  table.className = "crm-table";
+  table.innerHTML = "<thead><tr><th>Date</th><th>Utilisateur</th><th>Reference</th><th>Ancienne association</th><th>Nouvelle association</th><th>Raison</th></tr></thead>";
+
+  const tbody = document.createElement("tbody");
+  journalRows.forEach((row) => {
+    const tr = document.createElement("tr");
+    [
+      formatDateTimeFr(row.date),
+      safeText(row.utilisateur, "-") ,
+      safeText(row.reference, "-"),
+      safeText(row.ancienneAssociation, "-"),
+      safeText(row.nouvelleAssociation, "-"),
+      safeText(row.raison, "-")
+    ].forEach((value) => {
+      const td = document.createElement("td");
+      td.textContent = String(value);
+      tr.appendChild(td);
+    });
+    tbody.appendChild(tr);
+  });
+
+  table.appendChild(tbody);
+  section.appendChild(table);
+  wrapper.appendChild(section);
 }
 
 export function renderWattuneedIntegrationV1(container, state, actions) {
@@ -109,7 +376,7 @@ export function renderWattuneedIntegrationV1(container, state, actions) {
   wrapper.className = "crm-module-view wattuneed-integration";
 
   const title = document.createElement("h3");
-  title.textContent = "Fournisseurs > Wattuneed";
+  title.textContent = "Centre de rapprochement";
   wrapper.appendChild(title);
 
   const status = document.createElement("div");
@@ -117,9 +384,8 @@ export function renderWattuneedIntegrationV1(container, state, actions) {
   [
     `Connexion: ${state.status.connected ? "Connecte" : "Deconnecte"}`,
     `Compte: ${safeText(state.status.accountLabel, "-")}`,
-    `Derniere synchronisation: ${formatDateTimeFr(state.status.lastSuccessfulSyncAt)}`,
-    `Session expire: ${formatDateTimeFr(state.status.sessionExpiresAt)}`,
-    `Commandes importees: ${Array.isArray(state.orders.rows) ? state.orders.rows.length : 0}`
+    `Derniere synchro: ${formatDateTimeFr(state.status.lastSuccessfulSyncAt)}`,
+    `Commandes visibles: ${getVisibleRows(state).length}`
   ].forEach((line) => {
     const p = document.createElement("p");
     p.textContent = line;
@@ -141,7 +407,7 @@ export function renderWattuneedIntegrationV1(container, state, actions) {
   connectBtn.type = "button";
   connectBtn.className = "primary-action";
   connectBtn.disabled = state.loading;
-  connectBtn.textContent = state.status.connected ? "Reconnecter" : "Connecter le compte";
+  connectBtn.textContent = state.status.connected ? "Reconnecter" : "Connecter";
   connectBtn.addEventListener("click", () => actions.connect());
   controls.appendChild(connectBtn);
 
@@ -154,53 +420,29 @@ export function renderWattuneedIntegrationV1(container, state, actions) {
   limitInput.addEventListener("change", () => actions.setLimit(Number(limitInput.value || 50)));
   controls.appendChild(limitInput);
 
-  const previewBtn = document.createElement("button");
-  previewBtn.type = "button";
-  previewBtn.className = "primary-action";
-  previewBtn.disabled = state.loading;
-  previewBtn.textContent = "Apercu avant import";
-  previewBtn.addEventListener("click", () => actions.syncPreview());
-  controls.appendChild(previewBtn);
+  const analyzeBtn = document.createElement("button");
+  analyzeBtn.type = "button";
+  analyzeBtn.className = "primary-action";
+  analyzeBtn.disabled = state.loading;
+  analyzeBtn.textContent = "Importer / analyser";
+  analyzeBtn.addEventListener("click", () => actions.syncPreview());
+  controls.appendChild(analyzeBtn);
 
-  const globalDecisionSelect = document.createElement("select");
-  globalDecisionSelect.className = "crm-search-input";
-  [
-    { value: "confirm", label: "Appliquer a tous: Confirmer" },
-    { value: "create", label: "Appliquer a tous: Creer une fiche" },
-    { value: "ignore", label: "Appliquer a tous: Ignorer" }
-  ].forEach((opt) => {
-    const option = document.createElement("option");
-    option.value = opt.value;
-    option.textContent = opt.label;
-    globalDecisionSelect.appendChild(option);
-  });
-  controls.appendChild(globalDecisionSelect);
+  const executeBtn = document.createElement("button");
+  executeBtn.type = "button";
+  executeBtn.className = "secondary-action";
+  executeBtn.disabled = state.loading || !state.preview.runId;
+  executeBtn.textContent = "Executer validations";
+  executeBtn.addEventListener("click", () => actions.importPreview());
+  controls.appendChild(executeBtn);
 
-  const applyAllBtn = document.createElement("button");
-  applyAllBtn.type = "button";
-  applyAllBtn.className = "secondary-action";
-  applyAllBtn.disabled = state.loading || !state.preview.runId;
-  applyAllBtn.textContent = "Appliquer a tous";
-  applyAllBtn.addEventListener("click", () =>
-    actions.setGlobalDecision(globalDecisionSelect.value)
-  );
-  controls.appendChild(applyAllBtn);
-
-  const resetBtn = document.createElement("button");
-  resetBtn.type = "button";
-  resetBtn.className = "secondary-action";
-  resetBtn.disabled = state.loading && !state.preview.runId;
-  resetBtn.textContent = "Reinitialiser la liste";
-  resetBtn.addEventListener("click", () => actions.resetPreview());
-  controls.appendChild(resetBtn);
-
-  const importBtn = document.createElement("button");
-  importBtn.type = "button";
-  importBtn.className = "secondary-action";
-  importBtn.disabled = state.loading || !state.preview.runId;
-  importBtn.textContent = "Executer: Importer apres validation";
-  importBtn.addEventListener("click", () => actions.importPreview());
-  controls.appendChild(importBtn);
+  const refreshBtn = document.createElement("button");
+  refreshBtn.type = "button";
+  refreshBtn.className = "secondary-action";
+  refreshBtn.disabled = state.loading;
+  refreshBtn.textContent = "Rafraichir centre";
+  refreshBtn.addEventListener("click", () => actions.refreshCenter());
+  controls.appendChild(refreshBtn);
 
   const disconnectBtn = document.createElement("button");
   disconnectBtn.type = "button";
@@ -212,60 +454,9 @@ export function renderWattuneedIntegrationV1(container, state, actions) {
 
   wrapper.appendChild(controls);
 
-  if (state.preview.runId) {
-    const summary = document.createElement("div");
-    summary.className = "wattuneed-sync-summary";
-    summary.innerHTML = [
-      `SYNCHRONISATION WATTUNEED`,
-      `Commandes analysees: ${Number(state.preview.commandesAnalysees || 0)}`,
-      `Nouvelles commandes: ${Number(state.preview.nouvellesCommandes || 0)}`,
-      `Commandes deja presentes: ${Number(state.preview.commandesDejaPresentes || 0)}`,
-      `Clients associes automatiquement: ${Number(state.preview.clientsAssociesAutomatiquement || 0)}`,
-      `Associations a verifier: ${Number(state.preview.associationsAVerifier || 0)}`,
-      `Nouvelles fiches proposees: ${Number(state.preview.nouvellesFichesProposees || 0)}`,
-      `Commandes sans client identifiable: ${Number(state.preview.commandesSansClientIdentifiable || 0)}`,
-      `Erreurs: ${Number(state.preview.erreurs || 0)}`
-    ].map((line) => `<p>${line}</p>`).join("");
-    wrapper.appendChild(summary);
-
-    appendPreviewList(wrapper, "1. ASSOCIATIONS CERTAINES", state.preview.associationsCertaines || [], actions);
-    appendPreviewList(wrapper, "2. ASSOCIATIONS A VERIFIER", state.preview.associationsAVerifierList || [], actions);
-    appendPreviewList(wrapper, "3. NOUVEAUX CLIENTS PROPOSES", state.preview.nouveauxClientsProposes || [], actions);
-    appendPreviewList(wrapper, "4. COMMANDES NON RAPPROCHEES", state.preview.commandesNonRapprochees || [], actions);
-  } else {
-    const hint = document.createElement("p");
-    hint.className = "crm-warning-line";
-    hint.textContent = "Les options ligne par ligne s'affichent apres un clic sur \"Apercu avant import\".";
-    wrapper.appendChild(hint);
-  }
-
-  const table = document.createElement("table");
-  table.className = "crm-table";
-  table.innerHTML = "<thead><tr><th>Commande</th><th>Date</th><th>Client</th><th>Materiel</th><th>Detail materiel</th><th>Montant</th><th>Statut</th><th>Correspondance</th></tr></thead>";
-  const tbody = document.createElement("tbody");
-  const rows = Array.isArray(state.orders.rows) ? state.orders.rows : [];
-  rows.forEach((row) => {
-    const tr = document.createElement("tr");
-    const materialDetails = Array.isArray(row.materialDetails) ? row.materialDetails : [];
-    const materialDetailLabel = materialDetails.length ? materialDetails.slice(0, 8).join(" | ") : "-";
-    [
-      safeText(row.supplierOrderReference, "-"),
-      formatDateTimeFr(row.orderDate),
-      safeText(row.clientLabel, "-"),
-      safeText(row.materialSummary, "-"),
-      materialDetailLabel,
-      row.totalInclTax ?? "-",
-      safeText(row.status, "-"),
-      safeText(row.matchStatus, "-")
-    ].forEach((value) => {
-      const td = document.createElement("td");
-      td.textContent = String(value);
-      tr.appendChild(td);
-    });
-    tbody.appendChild(tr);
-  });
-  table.appendChild(tbody);
-  wrapper.appendChild(table);
+  renderDashboard(wrapper, state);
+  renderCenterTable(wrapper, state, actions);
+  renderJournal(wrapper, state);
 
   container.appendChild(wrapper);
 }

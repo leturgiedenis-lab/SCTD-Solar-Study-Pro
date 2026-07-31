@@ -206,15 +206,26 @@ class WattuneedImportRequest(BaseModel):
 
 class WattuneedPreviewRow(BaseModel):
     supplierOrderReference: str
+    supplierName: str = "Wattuneed"
+    orderDate: Optional[str] = None
     recipientLabel: str
     addressLabel: str
     totalInclTax: Optional[float]
     proposedClientLabel: str
     proposedClientId: Optional[str]
     score: int
+    scoreBand: str = "<70%"
     customerCreationRecommendation: str
     matchStatus: str
+    matchState: str = "UNMATCHED"
+    deliveryState: str = "En attente"
+    paymentState: str = "Inconnu"
+    itemsCount: int = 0
     materialSummary: str
+    differences: list[dict] = Field(default_factory=list)
+    candidates: list[dict] = Field(default_factory=list)
+    suggestions: list[dict] = Field(default_factory=list)
+    aiWhyUnmatched: str = ""
 
 
 class WattuneedSyncSummaryRead(BaseModel):
@@ -228,6 +239,8 @@ class WattuneedSyncSummaryRead(BaseModel):
     associationsAVerifier: int
     nouvellesFichesProposees: int
     commandesSansClientIdentifiable: int
+    tauxReconnaissanceAuto: float = 0
+    objectif95Atteint: bool = False
     erreurs: int
     associationsCertaines: list[WattuneedPreviewRow]
     associationsAVerifierList: list[WattuneedPreviewRow]
@@ -260,6 +273,37 @@ class WattuneedOrderListRowRead(BaseModel):
 
 class WattuneedOrdersListRead(BaseModel):
     rows: list[WattuneedOrderListRowRead]
+
+
+class WattuneedReconciliationDashboardRead(BaseModel):
+    recognized: int = 0
+    toReview: int = 0
+    unrecognized: int = 0
+    recognitionRate: float = 0
+    target95: bool = False
+
+
+class WattuneedReconciliationCenterRead(BaseModel):
+    rows: list[WattuneedPreviewRow] = Field(default_factory=list)
+    dashboard: WattuneedReconciliationDashboardRead
+
+
+class WattuneedReconciliationJournalRead(BaseModel):
+    rows: list[dict] = Field(default_factory=list)
+    count: int = 0
+
+
+class WattuneedMatchDetailsRead(BaseModel):
+    supplierOrderReference: str
+    score: int
+    scoreBand: str
+    matchState: str
+    whyNotAssociated: str
+    bestCandidate: Optional[dict] = None
+    similarClients: list[dict] = Field(default_factory=list)
+    differences: list[dict] = Field(default_factory=list)
+    materialGap: list[dict] = Field(default_factory=list)
+    rules: dict = Field(default_factory=dict)
 
 
 class CrmClientMoneyTotalsV1(BaseModel):
@@ -713,3 +757,122 @@ class CrmMaintenanceRepairResponse(BaseModel):
 
 class CrmMaintenanceRunsHistoryResponse(BaseModel):
     runs: list[dict] = Field(default_factory=list)
+
+
+class CrmV4TriggerWorkflowRequest(BaseModel):
+    userName: str = "Utilisateur"
+
+
+class CrmV4TriggerWorkflowResponse(BaseModel):
+    clientId: str
+    workflowStatus: str
+    createdSupplierOrderId: Optional[str] = None
+    createdPlanningId: Optional[str] = None
+    createdPaymentIds: list[str] = Field(default_factory=list)
+    createdReminders: int = 0
+
+
+class CrmV4TimelineEventRead(BaseModel):
+    type: str
+    at: Optional[str] = None
+    label: str
+    source: str
+    user: str
+    metadata: dict = Field(default_factory=dict)
+
+
+class CrmV4TimelineResponse(BaseModel):
+    clientId: str
+    events: list[CrmV4TimelineEventRead] = Field(default_factory=list)
+    count: int = 0
+
+
+class CrmV4ReminderRead(BaseModel):
+    id: str
+    clientId: str
+    type: str
+    status: str
+    dueAt: Optional[str] = None
+    overdue: bool = False
+    payload: dict = Field(default_factory=dict)
+
+
+class CrmV4RemindersResponse(BaseModel):
+    rows: list[CrmV4ReminderRead] = Field(default_factory=list)
+    count: int = 0
+    overdue: int = 0
+
+
+class CrmV4CreatePaymentLinkRequest(BaseModel):
+    amount: float = 0
+    channel: str = "stripe"
+    paymentId: Optional[str] = None
+
+
+class CrmV4CreatePaymentLinkResponse(BaseModel):
+    paymentLinkId: str
+    linkUrl: str
+    qrCodePayload: str
+    amount: float
+    expiresAt: Optional[str] = None
+    status: str
+
+
+class CrmV4CreateInvoiceRequest(BaseModel):
+    invoiceType: str = "ACOMPTE"
+    amountTtc: float = 0
+    amountHt: float = 0
+
+
+class CrmV4CreateInvoiceResponse(BaseModel):
+    invoiceId: str
+    reference: str
+    status: str
+    dueDate: Optional[str] = None
+    pdfEngine: str
+
+
+class CrmV4DirectionDashboardResponse(BaseModel):
+    kpis: dict = Field(default_factory=dict)
+    counts: dict = Field(default_factory=dict)
+
+
+class CrmV4ReportResponse(BaseModel):
+    reportType: str
+    generatedAt: Optional[str] = None
+    metrics: dict = Field(default_factory=dict)
+    export: dict = Field(default_factory=dict)
+
+
+class CrmV4PermissionSnapshotRequest(BaseModel):
+    actor: str = "Utilisateur"
+    permissions: list[str] = Field(default_factory=list)
+
+
+class CrmV4PermissionSnapshotResponse(BaseModel):
+    actor: str
+    permissions: list[str] = Field(default_factory=list)
+    capturedAt: Optional[str] = None
+
+
+class CrmV4SecurityJournalResponse(BaseModel):
+    rows: list[dict] = Field(default_factory=list)
+    count: int = 0
+
+
+class CrmV4BackupRegisterRequest(BaseModel):
+    createdBy: str = "Utilisateur"
+    filePath: str
+    fileSizeBytes: int = 0
+
+
+class CrmV4BackupRegisterResponse(BaseModel):
+    backupId: str
+    createdAt: Optional[str] = None
+    filePath: str
+    fileSizeBytes: int = 0
+
+
+class CrmV4BackupStatusResponse(BaseModel):
+    status: str
+    latest: Optional[dict] = None
