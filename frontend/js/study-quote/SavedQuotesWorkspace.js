@@ -1,0 +1,472 @@
+import { isQuoteVisibleInMainLists, quoteStatusLabelFromLifecycle } from "../shared/quoteStatus.js";
+
+function clearElement(element) {
+  while (element.firstChild) {
+    element.removeChild(element.firstChild);
+  }
+}
+
+function safeText(value, fallback = "-") {
+  const text = String(value ?? "").trim();
+  return text || fallback;
+}
+
+function safeNumber(value) {
+  const numeric = Number(value);
+  return Number.isFinite(numeric) ? numeric : 0;
+}
+
+function normalizeText(value) {
+  return String(value || "").toLowerCase().trim();
+}
+
+function formatMoneyFr(value) {
+  return new Intl.NumberFormat("fr-FR", {
+    style: "currency",
+    currency: "EUR",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  }).format(safeNumber(value));
+}
+
+function formatKwc(value) {
+  return `${safeNumber(value).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} kWc`;
+}
+
+function formatPanels(value) {
+  return `${Math.max(0, Math.round(safeNumber(value))).toLocaleString("fr-FR")}`;
+}
+
+function formatDateFr(value) {
+  if (!value) return "-";
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return safeText(value, "-");
+  return parsed.toLocaleDateString("fr-FR");
+}
+
+function statusLabel(status, quote) {
+  return quoteStatusLabelFromLifecycle(quote?.signed === true ? "signed" : status);
+}
+
+function buildQuoteSearchBlob(row) {
+  return [
+    row.quoteNumber,
+    row.clientLabel,
+    row.projectReference,
+    row.address,
+    row.statusLabel,
+    row.layoutLabel
+  ].map((value) => normalizeText(value)).join(" ");
+}
+
+function uniqueQuotes(quoteRows) {
+  const seen = new Set();
+  return quoteRows.filter((row) => {
+    const key = `${row.quoteId || "-"}:${row.quoteVersion || 0}`;
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
+}
+
+function normalizeQuoteRecord(rawQuote, context) {
+  const quoteVersion = Number(rawQuote?.quoteVersion || rawQuote?.version || 1);
+  const totals = rawQuote?.totals || {};
+  const summary = rawQuote?.summary || {};
+  const powerKwc = safeNumber(summary.powerKwc || rawQuote?.powerKwc);
+  const panelCount = safeNumber(summary.panelCount || rawQuote?.panelCount);
+  const withBattery = summary.withBattery === true
+    || Array.isArray(rawQuote?.items) && rawQuote.items.some((item) => normalizeText(item?.designation).includes("batter"));
+
+  return {
+    quoteId: rawQuote?.quoteId || rawQuote?.id || "",
+    quoteNumber: rawQuote?.quoteNumber || rawQuote?.reference || "DEV",
+    quoteVersion,
+    clientId: rawQuote?.clientId || context.clientId || "",
+    projectId: rawQuote?.projectId || context.projectId || "",
+    clientLabel: context.clientLabel,
+    projectReference: context.projectReference,
+    address: context.address,
+    date: rawQuote?.updatedAt || rawQuote?.validatedAt || rawQuote?.createdAt || null,
+    statusRaw: rawQuote?.status || "draft",
+    statusLabel: statusLabel(rawQuote?.status, rawQuote),
+    totalHt: safeNumber(totals.totalHt),
+    totalVat: safeNumber(totals.totalVat),
+    totalTtc: safeNumber(totals.totalTtc),
+    powerKwc,
+    panelCount,
+    layoutId: summary.layoutId || rawQuote?.layoutId || "",
+    layoutVersion: Number(summary.layoutVersion || rawQuote?.layoutVersion || 1),
+    withBattery,
+    dpLinked: context.dpLinked === true,
+    rawQuote,
+    history: context.history || []
+  };
+}
+
+export function createSavedQuotesWorkspace(options = {}) {
+  const pageRoot = options.pageRoot;
+  if (!pageRoot) {
+    throw new Error("SavedQuotesWorkspace: pageRoot missing");
+  }
+
+  const apiRequestJson = typeof options.apiRequestJson === "function"
+    ? options.apiRequestJson
+    : async () => ({ rows: [] });
+
+  const onOpenQuote = typeof options.onOpenQuote === "function" ? options.onOpenQuote : async () => {};
+  const onEditQuote = typeof options.onEditQuote === "function" ? options.onEditQuote : async () => {};
+  const onDuplicateQuote = typeof options.onDuplicateQuote === "function" ? options.onDuplicateQuote : async () => {};
+  const onUseQuoteForDp = typeof options.onUseQuoteForDp === "function" ? options.onUseQuoteForDp : async () => {};
+  const onDownloadQuote = typeof options.onDownloadQuote === "function" ? options.onDownloadQuote : async () => {};
+
+  const state = {
+    loading: true,
+    error: "",
+    rows: [],
+    filteredRows: [],
+    filters: {
+      client: "",
+      number: "",
+      address: "",
+      status: "all",
+      year: "all",
+      power: "all",
+      battery: "all",
+      validatedOnly: false,
+      dpLink: "all",
+      includeDrafts: false
+    }
+  };
+
+  function computeIndicators(rows) {
+    return {
+      total: rows.length,
+      drafts: rows.filter((row) => row.statusLabel === "Brouillon").length,
+      validated: rows.filter((row) => row.statusLabel === "Valide").length,
+      signed: rows.filter((row) => row.statusLabel === "Signe").length,
+      rejected: rows.filter((row) => row.statusLabel === "Refuse").length,
+      usedInDp: rows.filter((row) => row.dpLinked).length,
+      totalTtc: rows.reduce((sum, row) => sum + safeNumber(row.totalTtc), 0)
+    };
+  }
+
+  function filterRows() {
+    const clientQuery = normalizeText(state.filters.client);
+    const numberQuery = normalizeText(state.filters.number);
+    const addressQuery = normalizeText(state.filters.address);
+
+    state.filteredRows = state.rows.filter((row) => {
+      if (!isQuoteVisibleInMainLists(row.statusRaw, state.filters.includeDrafts === true)) return false;
+      if (clientQuery && !normalizeText(row.clientLabel).includes(clientQuery)) return false;
+      if (numberQuery && !normalizeText(row.quoteNumber).includes(numberQuery)) return false;
+      if (addressQuery && !normalizeText(row.address).includes(addressQuery)) return false;
+      if (state.filters.status !== "all" && normalizeText(row.statusLabel) !== normalizeText(state.filters.status)) return false;
+
+      const year = row.date ? new Date(row.date).getFullYear() : null;
+      if (state.filters.year !== "all" && String(year || "") !== String(state.filters.year)) return false;
+
+      if (state.filters.power !== "all") {
+        const targetPower = Number(state.filters.power);
+        if (!Number.isFinite(targetPower) || Math.abs(safeNumber(row.powerKwc) - targetPower) > 0.001) return false;
+      }
+
+      if (state.filters.battery === "with" && row.withBattery !== true) return false;
+      if (state.filters.battery === "without" && row.withBattery === true) return false;
+
+      if (state.filters.validatedOnly && row.statusLabel !== "Valide" && row.statusLabel !== "Signe") return false;
+
+      if (state.filters.dpLink === "linked" && row.dpLinked !== true) return false;
+      if (state.filters.dpLink === "unlinked" && row.dpLinked === true) return false;
+
+      return true;
+    });
+  }
+
+  async function loadRows() {
+    state.loading = true;
+    state.error = "";
+    render();
+
+    try {
+      const clientsPayload = await apiRequestJson("/api/crm/clients/v1?page=1&page_size=200&sort_by=updatedAt&sort_dir=desc");
+      const clientRows = Array.isArray(clientsPayload?.rows) ? clientsPayload.rows : [];
+      const quoteRows = [];
+
+      for (const clientRow of clientRows) {
+        if (!clientRow?.clientId) {
+          continue;
+        }
+        const folder = await apiRequestJson(`/api/crm/clients/v1/${encodeURIComponent(clientRow.clientId)}`);
+        const projectState = folder?.projectState && typeof folder.projectState === "object" ? folder.projectState : {};
+        const quotation = projectState?.quotation && typeof projectState.quotation === "object" ? projectState.quotation : {};
+        const savedQuotes = Array.isArray(quotation.savedQuotes) ? quotation.savedQuotes : [];
+        const mergedQuotes = savedQuotes.length
+          ? savedQuotes
+          : (quotation.quoteId ? [quotation] : []);
+
+        const normalized = uniqueQuotes(mergedQuotes).map((quote) => normalizeQuoteRecord(quote, {
+          clientId: folder?.clientId || clientRow.clientId,
+          projectId: folder?.projectId || quote?.projectId || "",
+          clientLabel: safeText(folder?.header?.fullName || clientRow.fullName || clientRow.clientReference, "Client"),
+          projectReference: safeText(folder?.projectReference || clientRow.projectReference || clientRow.clientReference, "-"),
+          address: safeText(folder?.header?.address || clientRow.fullAddress || clientRow.address, "-"),
+          dpLinked: Boolean(projectState?.dpMairieV1 && Object.keys(projectState.dpMairieV1).length),
+          history: savedQuotes
+        }));
+
+        quoteRows.push(...normalized);
+      }
+
+      state.rows = quoteRows.sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+      filterRows();
+      state.loading = false;
+      render();
+    } catch (error) {
+      state.loading = false;
+      state.error = error instanceof Error ? error.message : "Impossible de charger les devis enregistres.";
+      render();
+    }
+  }
+
+  function setFilter(key, value) {
+    state.filters[key] = value;
+    filterRows();
+    render();
+  }
+
+  function buildIndicatorCard(label, value) {
+    const card = document.createElement("article");
+    card.className = "saved-quotes-kpi-card";
+    const labelNode = document.createElement("span");
+    labelNode.className = "saved-quotes-kpi-label";
+    labelNode.textContent = label;
+    const valueNode = document.createElement("strong");
+    valueNode.className = "saved-quotes-kpi-value";
+    valueNode.textContent = value;
+    card.appendChild(labelNode);
+    card.appendChild(valueNode);
+    return card;
+  }
+
+  function createActionButton(label, className, handler) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = className;
+    button.textContent = label;
+    button.addEventListener("click", handler);
+    return button;
+  }
+
+  function buildTableRow(row) {
+    const tr = document.createElement("tr");
+
+    const columns = [
+      row.quoteNumber,
+      `V${row.quoteVersion}`,
+      row.clientLabel,
+      row.projectReference,
+      row.address,
+      formatDateFr(row.date),
+      row.statusLabel,
+      formatMoneyFr(row.totalHt),
+      formatMoneyFr(row.totalVat),
+      formatMoneyFr(row.totalTtc),
+      formatKwc(row.powerKwc),
+      formatPanels(row.panelCount),
+      `${safeText(row.layoutId, "-")} V${safeText(row.layoutVersion, 1)}`
+    ];
+
+    columns.forEach((value) => {
+      const td = document.createElement("td");
+      td.textContent = value;
+      tr.appendChild(td);
+    });
+
+    const actions = document.createElement("td");
+    actions.className = "saved-quotes-actions-cell";
+
+    actions.appendChild(createActionButton("Ouvrir", "secondary-action", async () => onOpenQuote(row)));
+    actions.appendChild(createActionButton("Modifier", "secondary-action", async () => onEditQuote(row)));
+    actions.appendChild(createActionButton("Dupliquer", "secondary-action", async () => onDuplicateQuote(row)));
+    actions.appendChild(createActionButton("Utiliser pour DP", "primary-action", async () => onUseQuoteForDp(row)));
+    actions.appendChild(createActionButton("Telecharger PDF", "secondary-action", async () => onDownloadQuote(row)));
+    actions.appendChild(createActionButton("Historique", "secondary-action", async () => {
+      const lines = (Array.isArray(row.history) ? row.history : [])
+        .sort((a, b) => Number(b?.quoteVersion || 0) - Number(a?.quoteVersion || 0))
+        .map((entry) => `${safeText(entry.quoteNumber, row.quoteNumber)} - V${safeText(entry.quoteVersion, 1)} - ${statusLabel(entry.status, entry)} - ${formatMoneyFr(entry?.totals?.totalTtc || 0)} - ${formatDateFr(entry.updatedAt || entry.createdAt)}`);
+      window.alert(lines.length ? lines.join("\n") : "Aucun historique disponible.");
+    }));
+
+    tr.appendChild(actions);
+    return tr;
+  }
+
+  function render() {
+    clearElement(pageRoot);
+
+    const shell = document.createElement("section");
+    shell.className = "saved-quotes-workspace";
+
+    const header = document.createElement("header");
+    header.className = "saved-quotes-header";
+    header.innerHTML = `
+      <h2>DEVIS ENREGISTRES</h2>
+      <p>Recherche, filtrage, ouverture, duplication, telechargement et liaison vers DP Mairie depuis les devis persistants backend.</p>
+    `;
+
+    const topActions = document.createElement("div");
+    topActions.className = "saved-quotes-top-actions";
+    topActions.appendChild(createActionButton("Actualiser", "secondary-action", loadRows));
+    header.appendChild(topActions);
+    shell.appendChild(header);
+
+    if (state.loading) {
+      const loading = document.createElement("p");
+      loading.className = "crm-warning-line";
+      loading.textContent = "Chargement des devis enregistres...";
+      shell.appendChild(loading);
+      pageRoot.appendChild(shell);
+      return;
+    }
+
+    if (state.error) {
+      const error = document.createElement("p");
+      error.className = "crm-warning-line";
+      error.textContent = `Erreur: ${state.error}`;
+      shell.appendChild(error);
+      pageRoot.appendChild(shell);
+      return;
+    }
+
+    const indicators = computeIndicators(state.rows);
+    const indicatorsGrid = document.createElement("div");
+    indicatorsGrid.className = "saved-quotes-kpi-grid";
+    indicatorsGrid.appendChild(buildIndicatorCard("Nombre total de devis", String(indicators.total)));
+    indicatorsGrid.appendChild(buildIndicatorCard("Brouillons", String(indicators.drafts)));
+    indicatorsGrid.appendChild(buildIndicatorCard("Valides", String(indicators.validated)));
+    indicatorsGrid.appendChild(buildIndicatorCard("Signes", String(indicators.signed)));
+    indicatorsGrid.appendChild(buildIndicatorCard("Refuses", String(indicators.rejected)));
+    indicatorsGrid.appendChild(buildIndicatorCard("Utilises dans une DP", String(indicators.usedInDp)));
+    indicatorsGrid.appendChild(buildIndicatorCard("Montant total TTC", formatMoneyFr(indicators.totalTtc)));
+    shell.appendChild(indicatorsGrid);
+
+    const filters = document.createElement("section");
+    filters.className = "saved-quotes-filters";
+
+    const years = Array.from(new Set(state.rows.map((row) => row.date ? new Date(row.date).getFullYear() : null).filter(Boolean))).sort((a, b) => b - a);
+
+    filters.innerHTML = `
+      <label><span>Recherche client</span><input id="saved-quotes-filter-client" type="text" value="${state.filters.client}"></label>
+      <label><span>Recherche numero de devis</span><input id="saved-quotes-filter-number" type="text" value="${state.filters.number}"></label>
+      <label><span>Recherche adresse</span><input id="saved-quotes-filter-address" type="text" value="${state.filters.address}"></label>
+      <label><span>Statut</span>
+        <select id="saved-quotes-filter-status">
+          <option value="all">Tous</option>
+          <option value="Brouillon" ${state.filters.status === "Brouillon" ? "selected" : ""}>Brouillons</option>
+          <option value="Valide" ${state.filters.status === "Valide" ? "selected" : ""}>Valides</option>
+          <option value="Signe" ${state.filters.status === "Signe" ? "selected" : ""}>Signes</option>
+          <option value="Refuse" ${state.filters.status === "Refuse" ? "selected" : ""}>Refuses</option>
+        </select>
+      </label>
+      <label><span>Annee</span>
+        <select id="saved-quotes-filter-year">
+          <option value="all">Toutes</option>
+          ${years.map((year) => `<option value="${year}" ${String(state.filters.year) === String(year) ? "selected" : ""}>${year}</option>`).join("")}
+        </select>
+      </label>
+      <label><span>Puissance</span>
+        <select id="saved-quotes-filter-power">
+          <option value="all">Toutes</option>
+          <option value="6" ${state.filters.power === "6" ? "selected" : ""}>6,00 kWc</option>
+          <option value="9" ${state.filters.power === "9" ? "selected" : ""}>9,00 kWc</option>
+        </select>
+      </label>
+      <label><span>Batterie</span>
+        <select id="saved-quotes-filter-battery">
+          <option value="all">Tous</option>
+          <option value="with" ${state.filters.battery === "with" ? "selected" : ""}>Avec batterie</option>
+          <option value="without" ${state.filters.battery === "without" ? "selected" : ""}>Sans batterie</option>
+        </select>
+      </label>
+      <label><span>Liaison DP</span>
+        <select id="saved-quotes-filter-dp-link">
+          <option value="all">Tous</option>
+          <option value="linked" ${state.filters.dpLink === "linked" ? "selected" : ""}>Lies a une DP</option>
+          <option value="unlinked" ${state.filters.dpLink === "unlinked" ? "selected" : ""}>Non lies a une DP</option>
+        </select>
+      </label>
+      <label class="saved-quotes-checkbox"><input id="saved-quotes-filter-validated-only" type="checkbox" ${state.filters.validatedOnly ? "checked" : ""}><span>Devis valides uniquement</span></label>
+      <label class="saved-quotes-checkbox"><input id="saved-quotes-filter-include-drafts" type="checkbox" ${state.filters.includeDrafts ? "checked" : ""}><span>Afficher aussi les brouillons</span></label>
+    `;
+
+    shell.appendChild(filters);
+
+    const tableWrap = document.createElement("div");
+    tableWrap.className = "saved-quotes-table-wrap";
+    const table = document.createElement("table");
+    table.className = "saved-quotes-table";
+    table.innerHTML = `
+      <thead>
+        <tr>
+          <th>Numero</th>
+          <th>Version</th>
+          <th>Client</th>
+          <th>Projet</th>
+          <th>Adresse chantier</th>
+          <th>Date</th>
+          <th>Statut</th>
+          <th>Montant HT</th>
+          <th>TVA</th>
+          <th>Montant TTC</th>
+          <th>Puissance</th>
+          <th>Panneaux</th>
+          <th>Calepinage</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    `;
+
+    const tbody = table.querySelector("tbody");
+    state.filteredRows.forEach((row) => {
+      tbody.appendChild(buildTableRow(row));
+    });
+
+    if (!state.filteredRows.length) {
+      const tr = document.createElement("tr");
+      const td = document.createElement("td");
+      td.colSpan = 14;
+      td.className = "saved-quotes-empty";
+      td.textContent = "Aucun devis ne correspond aux filtres.";
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+    }
+
+    tableWrap.appendChild(table);
+    shell.appendChild(tableWrap);
+    pageRoot.appendChild(shell);
+
+    pageRoot.querySelector("#saved-quotes-filter-client")?.addEventListener("input", (event) => setFilter("client", event.target.value));
+    pageRoot.querySelector("#saved-quotes-filter-number")?.addEventListener("input", (event) => setFilter("number", event.target.value));
+    pageRoot.querySelector("#saved-quotes-filter-address")?.addEventListener("input", (event) => setFilter("address", event.target.value));
+    pageRoot.querySelector("#saved-quotes-filter-status")?.addEventListener("change", (event) => setFilter("status", event.target.value));
+    pageRoot.querySelector("#saved-quotes-filter-year")?.addEventListener("change", (event) => setFilter("year", event.target.value));
+    pageRoot.querySelector("#saved-quotes-filter-power")?.addEventListener("change", (event) => setFilter("power", event.target.value));
+    pageRoot.querySelector("#saved-quotes-filter-battery")?.addEventListener("change", (event) => setFilter("battery", event.target.value));
+    pageRoot.querySelector("#saved-quotes-filter-dp-link")?.addEventListener("change", (event) => setFilter("dpLink", event.target.value));
+    pageRoot.querySelector("#saved-quotes-filter-validated-only")?.addEventListener("change", (event) => setFilter("validatedOnly", event.target.checked));
+    pageRoot.querySelector("#saved-quotes-filter-include-drafts")?.addEventListener("change", (event) => setFilter("includeDrafts", event.target.checked));
+  }
+
+  return {
+    mount() {
+      loadRows();
+    },
+    refresh() {
+      loadRows();
+    }
+  };
+}
