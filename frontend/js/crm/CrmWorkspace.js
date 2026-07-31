@@ -1569,6 +1569,8 @@ export function createCrmWorkspace(options = {}) {
   let wattuneedPreview = {};
   let wattuneedDecisions = {};
   let wattuneedMatchDetailsByRef = {};
+  let wattuneedOrderDetailsByRef = {};
+  let wattuneedActiveOrderRef = "";
   let wattuneedCenter = {
     rows: [],
     dashboard: {
@@ -1609,6 +1611,8 @@ export function createCrmWorkspace(options = {}) {
     wattuneedDecisions = {};
     wattuneedOrders = { rows: [] };
     wattuneedMatchDetailsByRef = {};
+    wattuneedOrderDetailsByRef = {};
+    wattuneedActiveOrderRef = "";
     setWattuneedFeedback("Apercu Wattuneed reinitialise.");
     render();
   }
@@ -2286,6 +2290,8 @@ export function createCrmWorkspace(options = {}) {
           centerDashboard: wattuneedCenter?.dashboard || {},
           journalRows: Array.isArray(wattuneedJournal?.rows) ? wattuneedJournal.rows : [],
           matchDetailsByRef: wattuneedMatchDetailsByRef,
+          orderDetailsByRef: wattuneedOrderDetailsByRef,
+          activeOrderDetailRef: wattuneedActiveOrderRef,
           message: wattuneedMessage,
           error: wattuneedError,
           limit: wattuneedLimit
@@ -2314,6 +2320,45 @@ export function createCrmWorkspace(options = {}) {
             );
             if (payload) {
               wattuneedMatchDetailsByRef[ref] = payload;
+              render();
+            }
+          },
+          async openOrderDetail(reference) {
+            const ref = safeText(reference, "");
+            if (!ref) return;
+            wattuneedActiveOrderRef = ref;
+            if (!wattuneedOrderDetailsByRef[ref]) {
+              const payload = await runWattuneedAction(
+                () => crmApi(`/api/integrations/wattuneed/order-detail?supplierOrderReference=${encodeURIComponent(ref)}`),
+                "Fiche commande fournisseur chargee."
+              );
+              if (payload) {
+                wattuneedOrderDetailsByRef[ref] = payload;
+              }
+            }
+            render();
+          },
+          closeOrderDetail() {
+            wattuneedActiveOrderRef = "";
+            render();
+          },
+          async refreshOrderDetail(reference) {
+            const ref = safeText(reference, "");
+            if (!ref) return;
+            const payload = await runWattuneedAction(
+              () => crmApi("/api/integrations/wattuneed/order-detail/refresh", {
+                method: "POST",
+                body: {
+                  supplierOrderReference: ref,
+                  actorUser: "crm-ui"
+                },
+                timeoutMs: 180000
+              }),
+              "Detail Wattuneed actualise."
+            );
+            if (payload) {
+              wattuneedOrderDetailsByRef[ref] = payload;
+              wattuneedActiveOrderRef = ref;
               render();
             }
           },
@@ -2418,6 +2463,8 @@ export function createCrmWorkspace(options = {}) {
           preview: wattuneedPreview,
           orders: wattuneedOrders,
           matchDetailsByRef: wattuneedMatchDetailsByRef,
+          orderDetailsByRef: wattuneedOrderDetailsByRef,
+          activeOrderDetailRef: wattuneedActiveOrderRef,
           message: wattuneedMessage,
           error: wattuneedError,
           limit: wattuneedLimit
@@ -2446,6 +2493,45 @@ export function createCrmWorkspace(options = {}) {
             );
             if (payload) {
               wattuneedMatchDetailsByRef[ref] = payload;
+              render();
+            }
+          },
+          async openOrderDetail(reference) {
+            const ref = safeText(reference, "");
+            if (!ref) return;
+            wattuneedActiveOrderRef = ref;
+            if (!wattuneedOrderDetailsByRef[ref]) {
+              const payload = await runWattuneedAction(
+                () => crmApi(`/api/integrations/wattuneed/order-detail?supplierOrderReference=${encodeURIComponent(ref)}`),
+                "Fiche commande fournisseur chargee."
+              );
+              if (payload) {
+                wattuneedOrderDetailsByRef[ref] = payload;
+              }
+            }
+            render();
+          },
+          closeOrderDetail() {
+            wattuneedActiveOrderRef = "";
+            render();
+          },
+          async refreshOrderDetail(reference) {
+            const ref = safeText(reference, "");
+            if (!ref) return;
+            const payload = await runWattuneedAction(
+              () => crmApi("/api/integrations/wattuneed/order-detail/refresh", {
+                method: "POST",
+                body: {
+                  supplierOrderReference: ref,
+                  actorUser: "crm-ui"
+                },
+                timeoutMs: 180000
+              }),
+              "Detail Wattuneed actualise."
+            );
+            if (payload) {
+              wattuneedOrderDetailsByRef[ref] = payload;
+              wattuneedActiveOrderRef = ref;
               render();
             }
           },

@@ -67,11 +67,14 @@ from backend.integrations.wattuneed import (
     connect_wattuneed_account_v1,
     disconnect_wattuneed_v1,
     get_wattuneed_match_details_v1,
+    get_wattuneed_order_detail_v1,
     get_wattuneed_orders_v1,
     get_wattuneed_reconciliation_center_v1,
     get_wattuneed_reconciliation_journal_v1,
     get_wattuneed_status_v1,
+    import_wattuneed_manual_detail_v1,
     import_wattuneed_preview_v1,
+    refresh_wattuneed_order_detail_v1,
     sync_wattuneed_orders_v1,
 )
 from backend.orchestrator import (
@@ -156,6 +159,9 @@ from backend.schemas import (
     WattuneedImportRequest,
     WattuneedImportResultRead,
     WattuneedMatchDetailsRead,
+    WattuneedOrderDetailRead,
+    WattuneedOrderDetailRefreshRequest,
+    WattuneedOrderManualImportRequest,
     WattuneedOrdersListRead,
     WattuneedReconciliationCenterRead,
     WattuneedReconciliationJournalRead,
@@ -1353,6 +1359,63 @@ def wattuneed_orders(
     try:
         payload = get_wattuneed_orders_v1(db, user_id=user_id)
         return WattuneedOrdersListRead(**payload)
+    except Exception as error:
+        _raise_mapped_email_error(error)
+
+
+@router.get("/integrations/wattuneed/order-detail", response_model=WattuneedOrderDetailRead, tags=["wattuneed"])
+def wattuneed_order_detail(
+    supplier_order_reference: str = Query(min_length=1, alias="supplierOrderReference"),
+    db: Session = Depends(get_db),
+    user_id: str = Depends(_wattuneed_user_and_permission),
+) -> WattuneedOrderDetailRead:
+    try:
+        payload = get_wattuneed_order_detail_v1(
+            db,
+            user_id=user_id,
+            supplier_order_reference=supplier_order_reference,
+        )
+        return WattuneedOrderDetailRead(**payload)
+    except Exception as error:
+        _raise_mapped_email_error(error)
+
+
+@router.post("/integrations/wattuneed/order-detail/refresh", response_model=WattuneedOrderDetailRead, tags=["wattuneed"])
+def wattuneed_order_detail_refresh(
+    request: WattuneedOrderDetailRefreshRequest,
+    db: Session = Depends(get_db),
+    user_id: str = Depends(_wattuneed_user_and_permission),
+) -> WattuneedOrderDetailRead:
+    try:
+        payload = refresh_wattuneed_order_detail_v1(
+            db,
+            user_id=user_id,
+            supplier_order_reference=request.supplierOrderReference,
+            actor_user=request.actorUser,
+        )
+        return WattuneedOrderDetailRead(**payload)
+    except Exception as error:
+        _raise_mapped_email_error(error)
+
+
+@router.post("/integrations/wattuneed/order-detail/manual-import", response_model=WattuneedOrderDetailRead, tags=["wattuneed"])
+def wattuneed_order_detail_manual_import(
+    request: WattuneedOrderManualImportRequest,
+    db: Session = Depends(get_db),
+    user_id: str = Depends(_wattuneed_user_and_permission),
+) -> WattuneedOrderDetailRead:
+    try:
+        payload = import_wattuneed_manual_detail_v1(
+            db,
+            user_id=user_id,
+            supplier_order_reference=request.supplierOrderReference,
+            source_type=request.sourceType,
+            items=request.items,
+            order_date=request.orderDate,
+            totals=request.totals,
+            actor_user=request.actorUser,
+        )
+        return WattuneedOrderDetailRead(**payload)
     except Exception as error:
         _raise_mapped_email_error(error)
 

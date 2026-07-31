@@ -10,6 +10,12 @@ function formatDateTimeFr(value) {
   return parsed.toLocaleString("fr-FR");
 }
 
+function formatMoney(value) {
+  const amount = Number(value || 0);
+  if (!Number.isFinite(amount)) return "-";
+  return `${amount.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} EUR`;
+}
+
 function decisionLabel(action) {
   if (action === "create") return "Creer nouveau client";
   if (action === "ignore") return "Ignorer";
@@ -169,7 +175,7 @@ function renderCenterTable(wrapper, state, actions) {
 
   const table = document.createElement("table");
   table.className = "crm-table wattuneed-center-table";
-  table.innerHTML = "<thead><tr><th>Reference</th><th>Date</th><th>Fournisseur</th><th>Montant</th><th>Etat livraison</th><th>Etat paiement</th><th>Nb articles</th><th>Suggestions</th><th>Actions</th></tr></thead>";
+  table.innerHTML = "<thead><tr><th>Reference commande</th><th>Date</th><th>Client</th><th>Montant</th><th>Etat du paiement</th><th>Etat de preparation</th><th>Etat d'expedition</th><th>Etat de livraison</th><th>Rapprochement CRM</th><th>Action</th></tr></thead>";
   const tbody = document.createElement("tbody");
 
   rows.forEach((row) => {
@@ -180,14 +186,49 @@ function renderCenterTable(wrapper, state, actions) {
       ? suggestions.map((s, idx) => `${idx + 1}. ${safeText(s.clientLabel, "Client")} (${Number(s.score || 0)}%)`).join(" | ")
       : "Aucune suggestion";
 
+    const reference = safeText(row.supplierOrderReference, "");
+    const openDetail = () => {
+      if (!reference) return;
+      actions.openOrderDetail(reference);
+    };
+
+    tr.style.cursor = "pointer";
+    tr.addEventListener("click", openDetail);
+
+    const refTd = document.createElement("td");
+    const refBtn = document.createElement("button");
+    refBtn.type = "button";
+    refBtn.className = "secondary-action";
+    refBtn.textContent = reference || "-";
+    refBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      openDetail();
+    });
+    refTd.appendChild(refBtn);
+    tr.appendChild(refTd);
+
+    const dateTd = document.createElement("td");
+    dateTd.textContent = formatDateTimeFr(row.orderDate);
+    tr.appendChild(dateTd);
+
+    const clientTd = document.createElement("td");
+    const clientBtn = document.createElement("button");
+    clientBtn.type = "button";
+    clientBtn.className = "secondary-action";
+    clientBtn.textContent = safeText(row.proposedClientLabel || row.recipientLabel, "-");
+    clientBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      openDetail();
+    });
+    clientTd.appendChild(clientBtn);
+    tr.appendChild(clientTd);
+
     [
-      safeText(row.supplierOrderReference, "-"),
-      formatDateTimeFr(row.orderDate),
-      safeText(row.supplierName, "Wattuneed"),
-      row.totalInclTax ?? "-",
-      safeText(row.deliveryState, "-"),
+      formatMoney(row.totalInclTax),
       safeText(row.paymentState, "-"),
-      Number(row.itemsCount || 0),
+      safeText(row.preparationState, "-"),
+      safeText(row.shippingState, "-"),
+      safeText(row.deliveryState, "-"),
       suggestionsLabel
     ].forEach((value) => {
       const td = document.createElement("td");
@@ -197,14 +238,14 @@ function renderCenterTable(wrapper, state, actions) {
 
     const actionTd = document.createElement("td");
     actionTd.className = "wattuneed-center-actions";
-    const reference = safeText(row.supplierOrderReference, "");
     const decision = getDecisionForRow(actions, row);
 
     const btnAssociate = document.createElement("button");
     btnAssociate.type = "button";
     btnAssociate.className = "primary-action";
     btnAssociate.textContent = "Associer";
-    btnAssociate.addEventListener("click", () => {
+    btnAssociate.addEventListener("click", (event) => {
+      event.stopPropagation();
       actions.setDecision(reference, {
         supplierOrderReference: reference,
         action: "confirm",
@@ -216,7 +257,8 @@ function renderCenterTable(wrapper, state, actions) {
     btnCreate.type = "button";
     btnCreate.className = "secondary-action";
     btnCreate.textContent = "Creer nouveau client";
-    btnCreate.addEventListener("click", () => {
+    btnCreate.addEventListener("click", (event) => {
+      event.stopPropagation();
       actions.setDecision(reference, {
         supplierOrderReference: reference,
         action: "create",
@@ -228,7 +270,8 @@ function renderCenterTable(wrapper, state, actions) {
     btnIgnore.type = "button";
     btnIgnore.className = "secondary-action";
     btnIgnore.textContent = "Ignorer";
-    btnIgnore.addEventListener("click", () => {
+    btnIgnore.addEventListener("click", (event) => {
+      event.stopPropagation();
       actions.setDecision(reference, {
         supplierOrderReference: reference,
         action: "ignore",
@@ -239,16 +282,18 @@ function renderCenterTable(wrapper, state, actions) {
     const btnOrder = document.createElement("button");
     btnOrder.type = "button";
     btnOrder.className = "secondary-action";
-    btnOrder.textContent = "Voir commande";
-    btnOrder.addEventListener("click", () => {
-      actions.openMatchDetails(reference);
+    btnOrder.textContent = "Voir le detail";
+    btnOrder.addEventListener("click", (event) => {
+      event.stopPropagation();
+      openDetail();
     });
 
     const btnClient = document.createElement("button");
     btnClient.type = "button";
     btnClient.className = "secondary-action";
     btnClient.textContent = "Voir client";
-    btnClient.addEventListener("click", () => {
+    btnClient.addEventListener("click", (event) => {
+      event.stopPropagation();
       if (row.proposedClientId) {
         actions.openMatchDetails(reference);
       }
@@ -265,7 +310,8 @@ function renderCenterTable(wrapper, state, actions) {
       autoBtn.type = "button";
       autoBtn.className = "primary-action";
       autoBtn.textContent = "Associer automatiquement";
-      autoBtn.addEventListener("click", () => {
+      autoBtn.addEventListener("click", (event) => {
+        event.stopPropagation();
         actions.setDecision(reference, {
           supplierOrderReference: reference,
           action: "confirm",
@@ -291,7 +337,7 @@ function renderCenterTable(wrapper, state, actions) {
     const detailsTr = document.createElement("tr");
     detailsTr.className = "wattuneed-center-details-row";
     const detailsTd = document.createElement("td");
-    detailsTd.colSpan = 9;
+    detailsTd.colSpan = 10;
 
     const details = document.createElement("details");
     const summary = document.createElement("summary");
@@ -324,6 +370,155 @@ function renderCenterTable(wrapper, state, actions) {
 
   table.appendChild(tbody);
   section.appendChild(table);
+  wrapper.appendChild(section);
+}
+
+function renderOrderDetailSheet(wrapper, state, actions) {
+  const activeRef = safeText(state.activeOrderDetailRef, "");
+  if (!activeRef) return;
+  const payload = state.orderDetailsByRef?.[activeRef] || null;
+
+  const section = document.createElement("section");
+  section.className = "wattuneed-order-detail-sheet";
+  const title = document.createElement("h4");
+  title.textContent = `Fiche commande fournisseur ${activeRef}`;
+  section.appendChild(title);
+
+  const controls = document.createElement("div");
+  controls.className = "crm-bottom-actions";
+  const closeBtn = document.createElement("button");
+  closeBtn.type = "button";
+  closeBtn.className = "secondary-action";
+  closeBtn.textContent = "Fermer";
+  closeBtn.addEventListener("click", () => actions.closeOrderDetail());
+  controls.appendChild(closeBtn);
+
+  const refreshBtn = document.createElement("button");
+  refreshBtn.type = "button";
+  refreshBtn.className = "primary-action";
+  refreshBtn.textContent = "Actualiser le detail Wattuneed";
+  refreshBtn.addEventListener("click", () => actions.refreshOrderDetail(activeRef));
+  controls.appendChild(refreshBtn);
+  section.appendChild(controls);
+
+  if (!payload) {
+    const loading = document.createElement("p");
+    loading.textContent = "Chargement du detail...";
+    section.appendChild(loading);
+    wrapper.appendChild(section);
+    return;
+  }
+
+  const order = payload.order || {};
+  const summary = payload.summary || {};
+  const groups = Array.isArray(payload.groupedByCategory) ? payload.groupedByCategory : [];
+  const items = Array.isArray(payload.items) ? payload.items : [];
+
+  const header = document.createElement("div");
+  header.className = "crm-billing-summary";
+  [
+    `Reference commande: ${safeText(order.supplierOrderReference, "-")}`,
+    `Client Wattuneed: ${safeText(order.wattuneedClient, "-")}`,
+    `Client CRM associe: ${safeText(order.crmClient, "-")}`,
+    `Date: ${formatDateTimeFr(order.orderDate)}`,
+    `Montant HT: ${formatMoney(order.amountHt)}`,
+    `TVA: ${formatMoney(order.vatAmount)}`,
+    `Montant TTC: ${formatMoney(order.amountTtc)}`,
+    `Etat du paiement: ${safeText(order.paymentState, "-")}`,
+    `Etat de preparation: ${safeText(order.preparationState, "-")}`,
+    `Etat d'expedition: ${safeText(order.shippingState, "-")}`,
+    `Etat de livraison: ${safeText(order.deliveryState, "-")}`,
+    `Suivi transporteur: ${safeText(order.carrierTracking, "-")}`
+  ].forEach((line) => {
+    const p = document.createElement("p");
+    p.textContent = line;
+    header.appendChild(p);
+  });
+  section.appendChild(header);
+
+  const synth = document.createElement("div");
+  synth.className = "crm-billing-summary";
+  [
+    `Nombre total d'articles: ${Number(summary.totalArticles || 0)}`,
+    `Nombre total de references: ${Number(summary.totalReferences || 0)}`,
+    `Nombre de panneaux: ${Number(summary.panelsCount || 0)}`,
+    `Puissance totale panneaux (W): ${Number(summary.panelsPowerTotalW || 0)}`,
+    `Capacite totale batterie (kWh): ${Number(summary.batteryCapacityTotalKwh || 0)}`,
+    `Nombre d'onduleurs: ${Number(summary.invertersCount || 0)}`,
+    `Nombre de colis: ${Number(summary.parcelCount || 0)}`,
+    `Articles livres: ${Number(summary.deliveredItems || 0)}`,
+    `Articles manquants: ${Number(summary.missingItems || 0)}`,
+    `Articles en reliquat: ${Number(summary.backorderItems || 0)}`
+  ].forEach((line) => {
+    const p = document.createElement("p");
+    p.textContent = line;
+    synth.appendChild(p);
+  });
+  section.appendChild(synth);
+
+  const grouped = document.createElement("div");
+  grouped.className = "crm-client-folder-panel-v1";
+  grouped.innerHTML = "<h5>Regroupement visuel</h5>";
+  groups.forEach((group) => {
+    const block = document.createElement("div");
+    const h = document.createElement("p");
+    h.textContent = String(group.category || "Autres").toUpperCase();
+    block.appendChild(h);
+    const ul = document.createElement("ul");
+    (group.items || []).forEach((item) => {
+      const li = document.createElement("li");
+      li.textContent = `${Number(item.quantityOrdered || 0)} x ${safeText(item.designation || item.productName, "-")}`;
+      ul.appendChild(li);
+    });
+    block.appendChild(ul);
+    grouped.appendChild(block);
+  });
+  section.appendChild(grouped);
+
+  const materialsTitle = document.createElement("h5");
+  materialsTitle.textContent = "Materiel commande";
+  section.appendChild(materialsTitle);
+
+  const table = document.createElement("table");
+  table.className = "crm-table";
+  table.innerHTML = "<thead><tr><th>Photo</th><th>Reference</th><th>Designation</th><th>Categorie</th><th>Quantite commandee</th><th>Quantite expediee</th><th>Quantite livree</th><th>Quantite restante</th><th>Prix unitaire</th><th>Total</th><th>Etat</th></tr></thead>";
+  const tbody = document.createElement("tbody");
+  items.forEach((item) => {
+    const tr = document.createElement("tr");
+    const photoTd = document.createElement("td");
+    if (item.imageUrl) {
+      const img = document.createElement("img");
+      img.src = String(item.imageUrl);
+      img.alt = safeText(item.designation, "produit");
+      img.width = 40;
+      img.height = 40;
+      photoTd.appendChild(img);
+    } else {
+      photoTd.textContent = "-";
+    }
+    tr.appendChild(photoTd);
+
+    [
+      safeText(item.reference || item.supplierReference, "-"),
+      safeText(item.designation || item.productName, "-"),
+      safeText(item.category, "Autres"),
+      Number(item.quantityOrdered || 0),
+      Number(item.quantityShipped || 0),
+      Number(item.quantityDelivered || 0),
+      Number(item.quantityRemaining || 0),
+      formatMoney(item.unitPriceExclTax),
+      formatMoney(item.totalExclTax),
+      safeText(item.status, "-")
+    ].forEach((value) => {
+      const td = document.createElement("td");
+      td.textContent = String(value);
+      tr.appendChild(td);
+    });
+    tbody.appendChild(tr);
+  });
+  table.appendChild(tbody);
+  section.appendChild(table);
+
   wrapper.appendChild(section);
 }
 
@@ -456,6 +651,7 @@ export function renderWattuneedIntegrationV1(container, state, actions) {
 
   renderDashboard(wrapper, state);
   renderCenterTable(wrapper, state, actions);
+  renderOrderDetailSheet(wrapper, state, actions);
   renderJournal(wrapper, state);
 
   container.appendChild(wrapper);

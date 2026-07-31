@@ -24,6 +24,7 @@ from backend.models import (
     CrmClientProfile,
     Projet,
     SupplierMatchStatus,
+    SupplierOrderDetailHistory,
     SupplierOrder,
     SupplierOrderDocument,
     SupplierOrderItem,
@@ -69,6 +70,16 @@ def _decrypt_storage_state(value: str | None) -> dict[str, Any]:
     decoded = _session_cipher().decrypt(value.encode("utf-8")).decode("utf-8")
     parsed = json.loads(decoded)
     return parsed if isinstance(parsed, dict) else {}
+
+
+def _safe_json_dict(value: str | None) -> dict[str, Any]:
+    if not value:
+        return {}
+    try:
+        parsed = json.loads(value)
+        return parsed if isinstance(parsed, dict) else {}
+    except Exception:
+        return {}
 
 
 def _get_or_create_session(db: Session, user_id: str) -> WattuneedSession:
@@ -298,6 +309,60 @@ def _parse_quantity_text(value: str | None) -> float:
         return 0.0
 
 
+MATERIAL_CATEGORIES_V2: list[tuple[str, str]] = [
+    ("Panneaux photovoltaiques", "panneau|pv|photovolta|module"),
+    ("Onduleur", "onduleur|inverter|hybride"),
+    ("Batterie", "batter|lithium|lifepo"),
+    ("Coffret AC", "coffret\\s*ac|ac\\s*box"),
+    ("Coffret DC", "coffret\\s*dc|dc\\s*box"),
+    ("Protections", "disjonct|fusible|parafoudre|protection|sectionneur"),
+    ("Structure de fixation", "rail|crochet|bride|fixation|structure|visserie|support"),
+    ("Cables", "cable|awg|h07"),
+    ("Connecteurs", "connecteur|mc4|connector"),
+    ("Compteur", "compteur|meter"),
+    ("Passerelle de communication", "gateway|passerelle|datalogger|wifi|monitoring"),
+    ("Accessoires", "kit|accessoire|boite|outil"),
+]
+
+
+def _categorize_material_v2(item: dict[str, Any]) -> str:
+    probe = " ".join(
+        [
+            str(item.get("productName") or ""),
+            str(item.get("supplierReference") or ""),
+            str(item.get("manufacturer") or ""),
+            str(item.get("model") or ""),
+            str(item.get("category") or ""),
+        ]
+    )
+    normalized = _normalize_text(probe).lower()
+    for label, pattern in MATERIAL_CATEGORIES_V2:
+        if re.search(pattern, normalized, flags=re.IGNORECASE):
+            return label
+    return "Autres"
+
+
+def _parse_vat_rate_text(value: str | None) -> float | None:
+    raw = _normalize_text(value)
+    if not raw:
+        return None
+    match = re.search(r"(\d+(?:[\.,]\d+)?)\s*%", raw)
+    if not match:
+        return None
+    try:
+        return float(match.group(1).replace(",", "."))
+    except ValueError:
+        return None
+
+
+def _extract_potential_sku(value: str | None) -> str:
+    raw = _normalize_text(value)
+    if not raw:
+        return ""
+    match = re.search(r"\b([A-Z0-9][A-Z0-9._\-/]{4,})\b", raw)
+    return _normalize_text(match.group(1)) if match else ""
+
+
 def _first_selector(page: Any, selectors: list[str]) -> Any:
     for selector in selectors:
         try:
@@ -335,8 +400,23 @@ def _parse_order_detail_items(detail_page: Any, detail_selectors: dict[str, Any]
     ref_candidates = list(detail_selectors.get("productReference") or ["td:nth-child(1)"])
     name_candidates = list(detail_selectors.get("productName") or ["td:nth-child(2)"])
     qty_candidates = list(detail_selectors.get("quantity") or ["td:nth-child(3)"])
+    qty_shipped_candidates = list(detail_selectors.get("quantityShipped") or ["td:nth-child(4)"])
+    qty_delivered_candidates = list(detail_selectors.get("quantityDelivered") or ["td:nth-child(5)"])
+    qty_remaining_candidates = list(detail_selectors.get("quantityRemaining") or ["td:nth-child(6)"])
     unit_candidates = list(detail_selectors.get("unitPrice") or ["td:nth-child(4)"])
     total_candidates = list(detail_selectors.get("lineTotal") or ["td:nth-child(5)"])
+    sku_candidates = list(detail_selectors.get("sku") or ["td[data-col='sku']"])
+    brand_candidates = list(detail_selectors.get("brand") or ["td[data-col='brand']"])
+    model_candidates = list(detail_selectors.get("model") or ["td[data-col='model']"])
+    category_candidates = list(detail_selectors.get("category") or ["td[data-col='category']"])
+    discount_candidates = list(detail_selectors.get("discount") or ["td[data-col='discount']"])
+    vat_candidates = list(detail_selectors.get("vat") or ["td[data-col='vat']"])
+    total_ttc_candidates = list(detail_selectors.get("totalInclTax") or ["td[data-col='total-ttc']"])
+    status_candidates = list(detail_selectors.get("lineStatus") or ["td[data-col='status']"])
+    parcel_candidates = list(detail_selectors.get("parcelNumber") or ["td[data-col='parcel']"])
+    tracking_candidates = list(detail_selectors.get("trackingNumber") or ["td[data-col='tracking']"])
+    serial_candidates = list(detail_selectors.get("serialNumber") or ["td[data-col='serial']"])
+    shipped_at_candidates = list(detail_selectors.get("shippedAt") or ["td[data-col='shipped-at']"])
 
     row_locator = None
     for selector in row_candidates:
@@ -360,8 +440,23 @@ def _parse_order_detail_items(detail_page: Any, detail_selectors: dict[str, Any]
         reference = _first_text_in_row(row, ref_candidates)
         name = _first_text_in_row(row, name_candidates)
         quantity_raw = _first_text_in_row(row, qty_candidates)
+        quantity_shipped_raw = _first_text_in_row(row, qty_shipped_candidates)
+        quantity_delivered_raw = _first_text_in_row(row, qty_delivered_candidates)
+        quantity_remaining_raw = _first_text_in_row(row, qty_remaining_candidates)
         unit_raw = _first_text_in_row(row, unit_candidates)
         total_raw = _first_text_in_row(row, total_candidates)
+        sku_raw = _first_text_in_row(row, sku_candidates)
+        brand_raw = _first_text_in_row(row, brand_candidates)
+        model_raw = _first_text_in_row(row, model_candidates)
+        category_raw = _first_text_in_row(row, category_candidates)
+        discount_raw = _first_text_in_row(row, discount_candidates)
+        vat_raw = _first_text_in_row(row, vat_candidates)
+        total_ttc_raw = _first_text_in_row(row, total_ttc_candidates)
+        status_raw = _first_text_in_row(row, status_candidates)
+        parcel_raw = _first_text_in_row(row, parcel_candidates)
+        tracking_raw = _first_text_in_row(row, tracking_candidates)
+        serial_raw = _first_text_in_row(row, serial_candidates)
+        shipped_at_raw = _first_text_in_row(row, shipped_at_candidates)
 
         # Ignore header-like rows and empty lines.
         if not (reference or name):
@@ -370,10 +465,26 @@ def _parse_order_detail_items(detail_page: Any, detail_selectors: dict[str, Any]
             continue
 
         quantity = _parse_quantity_text(quantity_raw)
+        quantity_shipped = _parse_quantity_text(quantity_shipped_raw)
+        quantity_delivered = _parse_quantity_text(quantity_delivered_raw)
+        quantity_remaining = _parse_quantity_text(quantity_remaining_raw)
         unit_price = _parse_amount_text(unit_raw)
         line_total = _parse_amount_text(total_raw)
+        discount_amount = _parse_amount_text(discount_raw)
+        vat_rate = _parse_vat_rate_text(vat_raw)
+        total_ttc = _parse_amount_text(total_ttc_raw)
+
+        if quantity_remaining <= 0 and quantity > 0 and quantity_delivered > 0 and quantity_delivered < quantity:
+            quantity_remaining = quantity - quantity_delivered
+
+        row_text = ""
+        try:
+            row_text = _normalize_text(row.inner_text(timeout=1200))
+        except Exception:
+            row_text = ""
 
         product_url = ""
+        image_url = ""
         try:
             href = _normalize_text(row.locator("a[href]").first.get_attribute("href"))
             if href:
@@ -381,19 +492,44 @@ def _parse_order_detail_items(detail_page: Any, detail_selectors: dict[str, Any]
         except Exception:
             product_url = ""
 
+        try:
+            src = _normalize_text(row.locator("img").first.get_attribute("src"))
+            if src:
+                image_url = urljoin(site_root, src)
+        except Exception:
+            image_url = ""
+
+        parsed_item = {
+            "supplierLineId": str(row_idx + 1),
+            "productName": name or reference,
+            "manufacturer": brand_raw,
+            "sku": sku_raw or _extract_potential_sku(reference),
+            "supplierReference": reference,
+            "manufacturerReference": "",
+            "model": model_raw,
+            "quantity": quantity if quantity > 0 else 1.0,
+            "quantityShipped": quantity_shipped if quantity_shipped > 0 else None,
+            "quantityDelivered": quantity_delivered if quantity_delivered > 0 else None,
+            "quantityRemaining": quantity_remaining if quantity_remaining > 0 else None,
+            "unitPriceExclTax": unit_price,
+            "discountAmount": discount_amount,
+            "totalExclTax": line_total,
+            "vatRate": vat_rate,
+            "totalInclTax": total_ttc,
+            "category": category_raw,
+            "productStatus": status_raw,
+            "parcelNumber": parcel_raw,
+            "trackingNumber": tracking_raw,
+            "shippedAt": _parse_order_date_text(shipped_at_raw),
+            "serialNumber": serial_raw,
+            "productUrl": product_url,
+            "imageUrl": image_url,
+            "rawLinePayload": {"rawText": row_text},
+        }
+        parsed_item["category"] = _categorize_material_v2(parsed_item)
+
         parsed_items.append(
-            {
-                "supplierLineId": str(row_idx + 1),
-                "productName": name or reference,
-                "manufacturer": "",
-                "supplierReference": reference,
-                "manufacturerReference": "",
-                "quantity": quantity if quantity > 0 else 1.0,
-                "unitPriceExclTax": unit_price,
-                "totalExclTax": line_total,
-                "category": "",
-                "productUrl": product_url,
-            }
+            parsed_item
         )
 
     return parsed_items
@@ -733,6 +869,8 @@ def _fetch_latest_wattuneed_orders_from_account_v1(session: WattuneedSession, li
                     "normalizedAddress": "",
                 }
 
+                parsed_items: list[dict[str, Any]] = []
+
                 if invoice_url:
                     invoice_url_norm = _normalize_text(invoice_url)
                     if invoice_url_norm and invoice_url_norm not in seen_doc_urls:
@@ -840,21 +978,8 @@ def _fetch_latest_wattuneed_orders_from_account_v1(session: WattuneedSession, li
                     },
                     "recipient": recipient,
                     "items": parsed_items
-                    if detail_url and isinstance(parsed_items, list) and parsed_items
-                    else [
-                        {
-                            "supplierLineId": "",
-                            "productName": f"Commande {reference}",
-                            "manufacturer": "",
-                            "supplierReference": reference,
-                            "manufacturerReference": "",
-                            "quantity": 1,
-                            "unitPriceExclTax": None,
-                            "totalExclTax": None,
-                            "category": "",
-                            "productUrl": "",
-                        }
-                    ],
+                    if detail_url and isinstance(parsed_items, list)
+                    else [],
                     "shipment": {
                         "carrier": "",
                         "trackingNumber": "",
@@ -1111,11 +1236,15 @@ def _to_preview_row_v1(
     material = _products_summary_from_items(order.get("items") or [])
     order_status = str(order.get("status") or "")
     status_norm = _normalize_text(order_status)
+    preparation_state = "En attente"
+    shipping_state = "Non expedie"
     delivery_state = "En attente"
-    if any(token in status_norm for token in ["livr", "deliver", "exped"]):
+    if any(token in status_norm for token in ["prep", "prepar", "processing"]):
+        preparation_state = "En preparation"
+    if any(token in status_norm for token in ["exped", "shipped", "shipping"]):
+        shipping_state = "Expedie"
+    if any(token in status_norm for token in ["livr", "deliver", "delivered", "recu", "received"]):
         delivery_state = "Livree"
-    elif any(token in status_norm for token in ["prep", "prepar", "processing"]):
-        delivery_state = "En preparation"
 
     payment_state = "Inconnu"
     if any(token in status_norm for token in ["paid", "paye", "regle"]):
@@ -1155,6 +1284,8 @@ def _to_preview_row_v1(
         "customerCreationRecommendation": rec,
         "matchStatus": canonical_status,
         "matchState": canonical_status,
+        "preparationState": preparation_state,
+        "shippingState": shipping_state,
         "deliveryState": delivery_state,
         "paymentState": payment_state,
         "itemsCount": len(order.get("items") or []),
@@ -1732,19 +1863,40 @@ def import_wattuneed_preview_v1(db: Session, user_id: str, run_id: str | None, d
             imported_orders += 1
 
         for item in order.get("items") or []:
+            quantity = float(item.get("quantity") or 0)
+            quantity_shipped = item.get("quantityShipped")
+            quantity_delivered = item.get("quantityDelivered")
+            quantity_remaining = item.get("quantityRemaining")
+            if quantity_remaining in (None, "") and isinstance(quantity_delivered, (int, float)):
+                quantity_remaining = max(0.0, quantity - float(quantity_delivered))
             db.add(
                 SupplierOrderItem(
                     supplier_order_id=supplier_order.id,
                     supplier_line_id=str(item.get("supplierLineId") or ""),
                     product_name=str(item.get("productName") or ""),
                     manufacturer=str(item.get("manufacturer") or ""),
+                    sku=str(item.get("sku") or ""),
                     supplier_reference=str(item.get("supplierReference") or ""),
                     manufacturer_reference=str(item.get("manufacturerReference") or ""),
-                    quantity=float(item.get("quantity") or 0),
+                    model=str(item.get("model") or ""),
+                    quantity=quantity,
+                    quantity_shipped=float(quantity_shipped) if isinstance(quantity_shipped, (int, float)) else None,
+                    quantity_delivered=float(quantity_delivered) if isinstance(quantity_delivered, (int, float)) else None,
+                    quantity_remaining=float(quantity_remaining) if isinstance(quantity_remaining, (int, float)) else None,
                     unit_price_excl_tax=item.get("unitPriceExclTax"),
+                    discount_amount=item.get("discountAmount"),
                     total_excl_tax=item.get("totalExclTax"),
-                    category=str(item.get("category") or ""),
+                    vat_rate=item.get("vatRate"),
+                    total_incl_tax=item.get("totalInclTax"),
+                    category=_categorize_material_v2(item),
+                    product_status=str(item.get("productStatus") or ""),
+                    parcel_number=str(item.get("parcelNumber") or ""),
+                    tracking_number=str(item.get("trackingNumber") or ""),
+                    shipped_at=_to_datetime(str(item.get("shippedAt") or "")),
+                    serial_number=str(item.get("serialNumber") or ""),
                     product_url=str(item.get("productUrl") or ""),
+                    image_url=str(item.get("imageUrl") or ""),
+                    raw_line_payload_json=json.dumps(item.get("rawLinePayload") or {}, ensure_ascii=True),
                 )
             )
 
@@ -1825,6 +1977,459 @@ def import_wattuneed_preview_v1(db: Session, user_id: str, run_id: str | None, d
         "errors": 0,
         "status": str(run.status),
     }
+
+
+def _serialize_supplier_item_row(row: SupplierOrderItem) -> dict[str, Any]:
+    qty = float(row.quantity or 0)
+    qty_shipped = float(row.quantity_shipped or 0)
+    qty_delivered = float(row.quantity_delivered or 0)
+    qty_remaining = row.quantity_remaining
+    if qty_remaining is None:
+        qty_remaining = max(0.0, qty - qty_delivered)
+
+    return {
+        "supplierOrderItemId": row.id,
+        "supplierLineId": row.supplier_line_id or "",
+        "reference": row.supplier_reference or "",
+        "supplierReference": row.supplier_reference or "",
+        "sku": row.sku or "",
+        "designation": row.product_name or "",
+        "productName": row.product_name or "",
+        "brand": row.manufacturer or "",
+        "manufacturer": row.manufacturer or "",
+        "model": row.model or "",
+        "category": row.category or "Autres",
+        "quantityOrdered": qty,
+        "quantityShipped": qty_shipped,
+        "quantityDelivered": qty_delivered,
+        "quantityRemaining": float(qty_remaining or 0),
+        "unitPriceExclTax": row.unit_price_excl_tax,
+        "discount": row.discount_amount,
+        "totalExclTax": row.total_excl_tax,
+        "vatRate": row.vat_rate,
+        "totalInclTax": row.total_incl_tax,
+        "status": row.product_status or "",
+        "parcelNumber": row.parcel_number or "",
+        "trackingNumber": row.tracking_number or "",
+        "shippedAt": _to_iso(row.shipped_at),
+        "serialNumber": row.serial_number or "",
+        "productUrl": row.product_url or "",
+        "imageUrl": row.image_url or "",
+    }
+
+
+def _line_identity(item: dict[str, Any]) -> str:
+    return _normalize_text(
+        "|".join(
+            [
+                str(item.get("reference") or item.get("supplierReference") or ""),
+                str(item.get("sku") or ""),
+                str(item.get("designation") or item.get("productName") or ""),
+                str(item.get("model") or ""),
+            ]
+        )
+    )
+
+
+def _diff_item_snapshots(old_items: list[dict[str, Any]], new_items: list[dict[str, Any]]) -> dict[str, Any]:
+    old_map = {_line_identity(item): item for item in old_items if _line_identity(item)}
+    new_map = {_line_identity(item): item for item in new_items if _line_identity(item)}
+
+    added = [new_map[key] for key in new_map.keys() - old_map.keys()]
+    removed = [old_map[key] for key in old_map.keys() - new_map.keys()]
+
+    quantity_changes = []
+    status_changes = []
+    for key in old_map.keys() & new_map.keys():
+        before = old_map[key]
+        after = new_map[key]
+        if float(before.get("quantityOrdered") or 0) != float(after.get("quantityOrdered") or 0):
+            quantity_changes.append(
+                {
+                    "line": key,
+                    "old": before.get("quantityOrdered"),
+                    "new": after.get("quantityOrdered"),
+                }
+            )
+        if _normalize_text(before.get("status")) != _normalize_text(after.get("status")):
+            status_changes.append(
+                {
+                    "line": key,
+                    "old": before.get("status"),
+                    "new": after.get("status"),
+                }
+            )
+
+    return {
+        "added": added,
+        "removed": removed,
+        "quantityChanges": quantity_changes,
+        "statusChanges": status_changes,
+    }
+
+
+def _compute_detail_summary(items: list[dict[str, Any]]) -> dict[str, Any]:
+    total_articles = sum(float(item.get("quantityOrdered") or 0) for item in items)
+    total_references = len(items)
+    total_parcels = len({str(item.get("parcelNumber") or "").strip() for item in items if str(item.get("parcelNumber") or "").strip()})
+    delivered_count = sum(1 for item in items if float(item.get("quantityDelivered") or 0) >= float(item.get("quantityOrdered") or 0) > 0)
+    missing_count = sum(1 for item in items if float(item.get("quantityDelivered") or 0) <= 0 and float(item.get("quantityOrdered") or 0) > 0)
+    backorder_count = sum(1 for item in items if 0 < float(item.get("quantityDelivered") or 0) < float(item.get("quantityOrdered") or 0))
+
+    panels_qty = 0.0
+    panels_power_w = 0.0
+    battery_capacity_kwh = 0.0
+    inverter_count = 0
+    for item in items:
+        category = str(item.get("category") or "")
+        qty = float(item.get("quantityOrdered") or 0)
+        designation = str(item.get("designation") or item.get("productName") or "")
+        if category == "Panneaux photovoltaiques":
+            panels_qty += qty
+            match_power = re.search(r"(\d+(?:[\.,]\d+)?)\s*w", designation, flags=re.IGNORECASE)
+            if match_power:
+                panels_power_w += qty * float(match_power.group(1).replace(",", "."))
+        if category == "Batterie":
+            match_kwh = re.search(r"(\d+(?:[\.,]\d+)?)\s*kwh", designation, flags=re.IGNORECASE)
+            if match_kwh:
+                battery_capacity_kwh += qty * float(match_kwh.group(1).replace(",", "."))
+        if category == "Onduleur":
+            inverter_count += int(qty)
+
+    return {
+        "totalArticles": total_articles,
+        "totalReferences": total_references,
+        "panelsCount": panels_qty,
+        "panelsPowerTotalW": round(panels_power_w, 2),
+        "batteryCapacityTotalKwh": round(battery_capacity_kwh, 2),
+        "invertersCount": inverter_count,
+        "parcelCount": total_parcels,
+        "deliveredItems": delivered_count,
+        "missingItems": missing_count,
+        "backorderItems": backorder_count,
+    }
+
+
+def _group_items_by_category(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for item in items:
+        category = str(item.get("category") or "Autres")
+        grouped.setdefault(category, []).append(item)
+    return [{"category": category, "items": rows} for category, rows in grouped.items()]
+
+
+def _compute_quote_comparison_v1(items: list[dict[str, Any]], has_crm_link: bool) -> dict[str, Any]:
+    ordered_map = {_line_identity(item): float(item.get("quantityOrdered") or 0) for item in items}
+    shipped_map = {_line_identity(item): float(item.get("quantityShipped") or 0) for item in items}
+    delivered_map = {_line_identity(item): float(item.get("quantityDelivered") or 0) for item in items}
+
+    if not has_crm_link:
+        return {
+            "planned": {},
+            "ordered": ordered_map,
+            "shipped": shipped_map,
+            "delivered": delivered_map,
+            "gaps": [{"type": "reference-inconnue", "line": key, "message": "Commande non associee a un client CRM"} for key in ordered_map.keys()],
+        }
+
+    gaps = []
+    for key, qty in ordered_map.items():
+        shipped = shipped_map.get(key, 0)
+        delivered = delivered_map.get(key, 0)
+        if shipped < qty:
+            gaps.append({"type": "quantite-insuffisante", "line": key, "ordered": qty, "shipped": shipped})
+        if delivered < qty:
+            gaps.append({"type": "manquant", "line": key, "ordered": qty, "delivered": delivered})
+
+    return {
+        "planned": ordered_map,
+        "ordered": ordered_map,
+        "shipped": shipped_map,
+        "delivered": delivered_map,
+        "gaps": gaps,
+    }
+
+
+def _build_order_detail_payload(db: Session, order: SupplierOrder) -> dict[str, Any]:
+    client_label = ""
+    if order.client_id:
+        client = db.execute(select(Client).where(Client.id == order.client_id).limit(1)).scalar_one_or_none()
+        if client:
+            client_label = " ".join(part for part in [client.prenom or "", client.nom or ""] if part).strip() or str(client.nom or "")
+
+    items_rows = db.execute(select(SupplierOrderItem).where(SupplierOrderItem.supplier_order_id == order.id)).scalars().all()
+    items = [_serialize_supplier_item_row(row) for row in items_rows]
+
+    shipment = _safe_json_dict(order.shipment_json) if isinstance(order.shipment_json, str) else {}
+    docs = db.execute(select(SupplierOrderDocument).where(SupplierOrderDocument.supplier_order_id == order.id)).scalars().all()
+    last_history = db.execute(
+        select(SupplierOrderDetailHistory)
+        .where(SupplierOrderDetailHistory.supplier_order_id == order.id)
+        .order_by(SupplierOrderDetailHistory.refreshed_at.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+
+    detail = {
+        "order": {
+            "supplierOrderId": order.id,
+            "supplierOrderReference": order.supplier_order_reference,
+            "supplierName": "Wattuneed",
+            "wattuneedClient": _safe_json_dict(order.delivery_address_json).get("fullName") or "",
+            "crmClient": client_label,
+            "orderDate": _to_iso(order.order_date),
+            "amountHt": order.subtotal_excl_tax,
+            "vatAmount": order.tax_amount,
+            "amountTtc": order.total_incl_tax,
+            "paymentState": order.status or "",
+            "preparationState": order.status or "",
+            "shippingState": order.status or "",
+            "deliveryState": order.status or "",
+            "carrierTracking": _normalize_text(str(shipment.get("trackingNumber") or "")),
+            "lastSyncedAt": _to_iso(order.last_synced_at),
+            "reconciliationState": order.match_status,
+        },
+        "summary": _compute_detail_summary(items),
+        "items": items,
+        "groupedByCategory": _group_items_by_category(items),
+        "documents": [
+            {
+                "type": row.type or "",
+                "reference": row.reference or "",
+                "filename": row.filename or "",
+                "location": row.local_path_or_storage_id or "",
+            }
+            for row in docs
+        ],
+        "comparisonWithQuote": _compute_quote_comparison_v1(items, bool(order.client_id)),
+        "history": {
+            "lastRefreshedAt": _to_iso(last_history.refreshed_at) if last_history else None,
+            "lastRetrievedAt": _to_iso(last_history.retrieved_at) if last_history else None,
+            "lastActor": last_history.actor_user if last_history else None,
+        },
+        "availableActions": [
+            "Voir sur Wattuneed",
+            "Actualiser le detail",
+            "Associer a un client",
+            "Comparer au devis",
+            "Generer le dossier materiel",
+            "Exporter en Excel",
+            "Imprimer la liste",
+            "Signaler un article manquant",
+        ],
+    }
+    return detail
+
+
+def _upsert_order_detail_from_payload(db: Session, order: SupplierOrder, payload_order: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    previous_rows = db.execute(select(SupplierOrderItem).where(SupplierOrderItem.supplier_order_id == order.id)).scalars().all()
+    old_items = [_serialize_supplier_item_row(row) for row in previous_rows]
+
+    totals = payload_order.get("totals") or {}
+    order.status = str(payload_order.get("status") or order.status or "")
+    order.subtotal_excl_tax = totals.get("subtotalExclTax")
+    order.tax_amount = totals.get("taxAmount")
+    order.total_incl_tax = totals.get("totalInclTax")
+    order.delivery_address_json = json.dumps(payload_order.get("recipient") or {}, ensure_ascii=True)
+    order.shipment_json = json.dumps(payload_order.get("shipment") or {}, ensure_ascii=True)
+    order.raw_fingerprint = str(payload_order.get("rawFingerprint") or order.raw_fingerprint)
+    order.last_synced_at = _utc_now()
+
+    db.execute(delete(SupplierOrderItem).where(SupplierOrderItem.supplier_order_id == order.id))
+    for item in payload_order.get("items") or []:
+        qty = float(item.get("quantity") or 0)
+        qty_shipped = item.get("quantityShipped")
+        qty_delivered = item.get("quantityDelivered")
+        qty_remaining = item.get("quantityRemaining")
+        if qty_remaining in (None, "") and isinstance(qty_delivered, (int, float)):
+            qty_remaining = max(0.0, qty - float(qty_delivered))
+        db.add(
+            SupplierOrderItem(
+                supplier_order_id=order.id,
+                supplier_line_id=str(item.get("supplierLineId") or ""),
+                product_name=str(item.get("productName") or ""),
+                manufacturer=str(item.get("manufacturer") or ""),
+                sku=str(item.get("sku") or ""),
+                supplier_reference=str(item.get("supplierReference") or ""),
+                manufacturer_reference=str(item.get("manufacturerReference") or ""),
+                model=str(item.get("model") or ""),
+                quantity=qty,
+                quantity_shipped=float(qty_shipped) if isinstance(qty_shipped, (int, float)) else None,
+                quantity_delivered=float(qty_delivered) if isinstance(qty_delivered, (int, float)) else None,
+                quantity_remaining=float(qty_remaining) if isinstance(qty_remaining, (int, float)) else None,
+                unit_price_excl_tax=item.get("unitPriceExclTax"),
+                discount_amount=item.get("discountAmount"),
+                total_excl_tax=item.get("totalExclTax"),
+                vat_rate=item.get("vatRate"),
+                total_incl_tax=item.get("totalInclTax"),
+                category=_categorize_material_v2(item),
+                product_status=str(item.get("productStatus") or ""),
+                parcel_number=str(item.get("parcelNumber") or ""),
+                tracking_number=str(item.get("trackingNumber") or ""),
+                shipped_at=_to_datetime(str(item.get("shippedAt") or "")),
+                serial_number=str(item.get("serialNumber") or ""),
+                product_url=str(item.get("productUrl") or ""),
+                image_url=str(item.get("imageUrl") or ""),
+                raw_line_payload_json=json.dumps(item.get("rawLinePayload") or {}, ensure_ascii=True),
+            )
+        )
+
+    db.flush()
+    new_rows = db.execute(select(SupplierOrderItem).where(SupplierOrderItem.supplier_order_id == order.id)).scalars().all()
+    new_items = [_serialize_supplier_item_row(row) for row in new_rows]
+    return old_items, new_items
+
+
+def get_wattuneed_order_detail_v1(db: Session, user_id: str, supplier_order_reference: str) -> dict[str, Any]:
+    _ = user_id
+    reference = _normalize_text(supplier_order_reference)
+    if not reference:
+        raise ValueError("Reference commande obligatoire.")
+    order = db.execute(
+        select(SupplierOrder)
+        .where(SupplierOrder.supplier == "wattuneed")
+        .where(SupplierOrder.supplier_order_reference == reference)
+        .limit(1)
+    ).scalar_one_or_none()
+    if order is None:
+        raise LookupError("Commande fournisseur introuvable.")
+    return _build_order_detail_payload(db, order)
+
+
+def refresh_wattuneed_order_detail_v1(db: Session, user_id: str, supplier_order_reference: str, actor_user: str) -> dict[str, Any]:
+    reference = _normalize_text(supplier_order_reference)
+    if not reference:
+        raise ValueError("Reference commande obligatoire.")
+
+    session = _get_or_create_session(db, user_id)
+    session_expires_at = _as_utc_aware(session.session_expires_at)
+    if not session.connected or (session_expires_at and session_expires_at <= _utc_now()):
+        raise RuntimeError("Connexion Wattuneed expiree. Authentification requise.")
+
+    fetched = _fetch_latest_wattuneed_orders_v1(db, session=session, limit=200)
+    source = next((item for item in fetched if _normalize_text(item.get("supplierOrderReference")) == reference), None)
+    if source is None:
+        raise LookupError("Commande absente de la fenetre de synchronisation Wattuneed. Augmentez la profondeur de lecture.")
+
+    order = db.execute(
+        select(SupplierOrder)
+        .where(SupplierOrder.supplier == "wattuneed")
+        .where(SupplierOrder.supplier_order_reference == reference)
+        .limit(1)
+    ).scalar_one_or_none()
+    if order is None:
+        order = SupplierOrder(
+            supplier="wattuneed",
+            supplier_order_id=str(source.get("supplierOrderId") or reference),
+            supplier_order_reference=reference,
+            order_date=_to_datetime(str(source.get("orderDate") or "")),
+            status=str(source.get("status") or ""),
+            subtotal_excl_tax=(source.get("totals") or {}).get("subtotalExclTax"),
+            tax_amount=(source.get("totals") or {}).get("taxAmount"),
+            total_incl_tax=(source.get("totals") or {}).get("totalInclTax"),
+            currency=str(source.get("currency") or "EUR"),
+            raw_fingerprint=str(source.get("rawFingerprint") or ""),
+            imported_at=_utc_now(),
+            last_synced_at=_utc_now(),
+        )
+        db.add(order)
+        db.flush()
+
+    old_items, new_items = _upsert_order_detail_from_payload(db, order, source)
+    changes = _diff_item_snapshots(old_items, new_items)
+    db.add(
+        SupplierOrderDetailHistory(
+            supplier_order_id=order.id,
+            supplier_order_reference=order.supplier_order_reference,
+            action_origin="refresh-detail",
+            actor_user=str(actor_user or user_id or "system"),
+            retrieved_at=_utc_now(),
+            refreshed_at=_utc_now(),
+            old_items_json=json.dumps(old_items, ensure_ascii=True),
+            new_items_json=json.dumps(new_items, ensure_ascii=True),
+            quantity_changes_json=json.dumps(changes.get("quantityChanges") or [], ensure_ascii=True),
+            status_changes_json=json.dumps(changes.get("statusChanges") or [], ensure_ascii=True),
+            added_items_json=json.dumps(changes.get("added") or [], ensure_ascii=True),
+            removed_items_json=json.dumps(changes.get("removed") or [], ensure_ascii=True),
+        )
+    )
+    db.commit()
+    return _build_order_detail_payload(db, order)
+
+
+def import_wattuneed_manual_detail_v1(
+    db: Session,
+    user_id: str,
+    supplier_order_reference: str,
+    source_type: str,
+    items: list[dict[str, Any]],
+    order_date: str | None,
+    totals: dict[str, Any] | None,
+    actor_user: str,
+) -> dict[str, Any]:
+    reference = _normalize_text(supplier_order_reference)
+    if not reference:
+        raise ValueError("Reference commande obligatoire.")
+    normalized_items = []
+    for idx, item in enumerate(items or []):
+        line = dict(item)
+        line.setdefault("supplierLineId", str(idx + 1))
+        line["category"] = _categorize_material_v2(line)
+        normalized_items.append(line)
+
+    order = db.execute(
+        select(SupplierOrder)
+        .where(SupplierOrder.supplier == "wattuneed")
+        .where(SupplierOrder.supplier_order_reference == reference)
+        .limit(1)
+    ).scalar_one_or_none()
+    if order is None:
+        order = SupplierOrder(
+            supplier="wattuneed",
+            supplier_order_id=reference,
+            supplier_order_reference=reference,
+            order_date=_to_datetime(str(order_date or "")),
+            status=f"manual-{_normalize_text(source_type).lower()}",
+            subtotal_excl_tax=(totals or {}).get("subtotalExclTax"),
+            tax_amount=(totals or {}).get("taxAmount"),
+            total_incl_tax=(totals or {}).get("totalInclTax"),
+            currency="EUR",
+            raw_fingerprint=hashlib.sha256(reference.encode("utf-8")).hexdigest(),
+            imported_at=_utc_now(),
+            last_synced_at=_utc_now(),
+        )
+        db.add(order)
+        db.flush()
+
+    source_payload = {
+        "supplierOrderReference": reference,
+        "status": f"manual-{_normalize_text(source_type).lower()}",
+        "totals": totals or {},
+        "recipient": {},
+        "shipment": {},
+        "rawFingerprint": hashlib.sha256(f"{reference}:{source_type}:{len(normalized_items)}".encode("utf-8")).hexdigest(),
+        "items": normalized_items,
+    }
+    old_items, new_items = _upsert_order_detail_from_payload(db, order, source_payload)
+    changes = _diff_item_snapshots(old_items, new_items)
+
+    db.add(
+        SupplierOrderDetailHistory(
+            supplier_order_id=order.id,
+            supplier_order_reference=order.supplier_order_reference,
+            action_origin=f"manual-import-{_normalize_text(source_type).lower()}",
+            actor_user=str(actor_user or user_id or "system"),
+            retrieved_at=_utc_now(),
+            refreshed_at=_utc_now(),
+            old_items_json=json.dumps(old_items, ensure_ascii=True),
+            new_items_json=json.dumps(new_items, ensure_ascii=True),
+            quantity_changes_json=json.dumps(changes.get("quantityChanges") or [], ensure_ascii=True),
+            status_changes_json=json.dumps(changes.get("statusChanges") or [], ensure_ascii=True),
+            added_items_json=json.dumps(changes.get("added") or [], ensure_ascii=True),
+            removed_items_json=json.dumps(changes.get("removed") or [], ensure_ascii=True),
+        )
+    )
+    db.commit()
+    return _build_order_detail_payload(db, order)
 
 
 def get_wattuneed_orders_v1(db: Session, user_id: str) -> dict[str, Any]:

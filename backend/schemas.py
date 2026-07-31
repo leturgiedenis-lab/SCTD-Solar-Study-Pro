@@ -218,6 +218,8 @@ class WattuneedPreviewRow(BaseModel):
     customerCreationRecommendation: str
     matchStatus: str
     matchState: str = "UNMATCHED"
+    preparationState: str = "En attente"
+    shippingState: str = "Non expedie"
     deliveryState: str = "En attente"
     paymentState: str = "Inconnu"
     itemsCount: int = 0
@@ -273,6 +275,31 @@ class WattuneedOrderListRowRead(BaseModel):
 
 class WattuneedOrdersListRead(BaseModel):
     rows: list[WattuneedOrderListRowRead]
+
+
+class WattuneedOrderDetailRead(BaseModel):
+    order: dict
+    summary: dict
+    items: list[dict] = Field(default_factory=list)
+    groupedByCategory: list[dict] = Field(default_factory=list)
+    documents: list[dict] = Field(default_factory=list)
+    comparisonWithQuote: dict = Field(default_factory=dict)
+    history: dict = Field(default_factory=dict)
+    availableActions: list[str] = Field(default_factory=list)
+
+
+class WattuneedOrderDetailRefreshRequest(BaseModel):
+    supplierOrderReference: str = Field(min_length=1, max_length=140)
+    actorUser: str = Field(default="system", min_length=1, max_length=120)
+
+
+class WattuneedOrderManualImportRequest(BaseModel):
+    supplierOrderReference: str = Field(min_length=1, max_length=140)
+    sourceType: str = Field(default="manual", min_length=1, max_length=40)
+    orderDate: Optional[str] = None
+    totals: dict = Field(default_factory=dict)
+    items: list[dict] = Field(default_factory=list)
+    actorUser: str = Field(default="system", min_length=1, max_length=120)
 
 
 class WattuneedReconciliationDashboardRead(BaseModel):

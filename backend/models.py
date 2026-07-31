@@ -505,13 +505,30 @@ class SupplierOrderItem(Base):
 	supplier_line_id: Mapped[Optional[str]] = mapped_column(String(120))
 	product_name: Mapped[Optional[str]] = mapped_column(String(260))
 	manufacturer: Mapped[Optional[str]] = mapped_column(String(160))
+	sku: Mapped[Optional[str]] = mapped_column(String(160))
 	supplier_reference: Mapped[Optional[str]] = mapped_column(String(160))
 	manufacturer_reference: Mapped[Optional[str]] = mapped_column(String(160))
+	model: Mapped[Optional[str]] = mapped_column(String(180))
 	quantity: Mapped[float] = mapped_column(default=0, nullable=False)
+	quantity_shipped: Mapped[Optional[float]] = mapped_column()
+	quantity_delivered: Mapped[Optional[float]] = mapped_column()
+	quantity_remaining: Mapped[Optional[float]] = mapped_column()
 	unit_price_excl_tax: Mapped[Optional[float]] = mapped_column()
+	discount_amount: Mapped[Optional[float]] = mapped_column()
 	total_excl_tax: Mapped[Optional[float]] = mapped_column()
+	vat_rate: Mapped[Optional[float]] = mapped_column()
+	total_incl_tax: Mapped[Optional[float]] = mapped_column()
 	category: Mapped[Optional[str]] = mapped_column(String(120))
+	product_status: Mapped[Optional[str]] = mapped_column(String(120))
+	parcel_number: Mapped[Optional[str]] = mapped_column(String(160))
+	tracking_number: Mapped[Optional[str]] = mapped_column(String(200))
+	shipped_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+	serial_number: Mapped[Optional[str]] = mapped_column(String(200))
 	product_url: Mapped[Optional[str]] = mapped_column(String(500))
+	image_url: Mapped[Optional[str]] = mapped_column(String(500))
+	raw_line_payload_json: Mapped[Optional[str]] = mapped_column(Text)
+	date_creation: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+	date_modification: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
 
 
 class SupplierOrderDocument(Base):
@@ -524,6 +541,24 @@ class SupplierOrderDocument(Base):
 	filename: Mapped[Optional[str]] = mapped_column(String(260))
 	local_path_or_storage_id: Mapped[Optional[str]] = mapped_column(String(600))
 	imported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class SupplierOrderDetailHistory(Base):
+	__tablename__ = "supplier_order_detail_history"
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	supplier_order_id: Mapped[str] = mapped_column(ForeignKey("supplier_orders.id"), nullable=False)
+	supplier_order_reference: Mapped[str] = mapped_column(String(160), nullable=False)
+	action_origin: Mapped[str] = mapped_column(String(80), default="system", nullable=False)
+	actor_user: Mapped[str] = mapped_column(String(120), default="system", nullable=False)
+	retrieved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+	refreshed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+	old_items_json: Mapped[Optional[str]] = mapped_column(Text)
+	new_items_json: Mapped[Optional[str]] = mapped_column(Text)
+	quantity_changes_json: Mapped[Optional[str]] = mapped_column(Text)
+	status_changes_json: Mapped[Optional[str]] = mapped_column(Text)
+	added_items_json: Mapped[Optional[str]] = mapped_column(Text)
+	removed_items_json: Mapped[Optional[str]] = mapped_column(Text)
 
 
 class WattuneedSyncRun(Base):

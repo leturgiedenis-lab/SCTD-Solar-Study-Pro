@@ -60,8 +60,23 @@
     "productReference": ["td:nth-child(1)", "[data-col='reference']"],
     "productName": ["td:nth-child(2)", "[data-col='name']"],
     "quantity": ["td:nth-child(3)", "[data-col='quantity']"],
+    "quantityShipped": ["td[data-col='qty-shipped']", "td:nth-child(4)"],
+    "quantityDelivered": ["td[data-col='qty-delivered']", "td:nth-child(5)"],
+    "quantityRemaining": ["td[data-col='qty-remaining']", "td:nth-child(6)"],
     "unitPrice": ["td:nth-child(4)", "[data-col='unit-price']"],
     "lineTotal": ["td:nth-child(5)", "[data-col='line-total']"],
+    "sku": ["td[data-col='sku']"],
+    "brand": ["td[data-col='brand']"],
+    "model": ["td[data-col='model']"],
+    "category": ["td[data-col='category']"],
+    "discount": ["td[data-col='discount']"],
+    "vat": ["td[data-col='vat']"],
+    "totalInclTax": ["td[data-col='line-total-ttc']", "td[data-col='total-ttc']"],
+    "lineStatus": ["td[data-col='status']"],
+    "parcelNumber": ["td[data-col='parcel']"],
+    "trackingNumber": ["td[data-col='tracking']"],
+    "serialNumber": ["td[data-col='serial']"],
+    "shippedAt": ["td[data-col='shipped-at']"],
     "documents": ["a[href*='pdf']", "a[href$='.pdf']", ".documents a"]
   }
 }
