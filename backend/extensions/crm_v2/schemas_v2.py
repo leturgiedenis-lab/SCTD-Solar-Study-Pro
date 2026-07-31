@@ -22,5 +22,7 @@ class ClientSheetReadResponseV2(BaseModel):
     projectId: str
     projectReference: str
     version: int
+    header: dict[str, Any] = Field(default_factory=dict)
+    sidebar: dict[str, Any] = Field(default_factory=dict)
     tabs: list[dict[str, str]] = Field(default_factory=list)
     data: dict[str, Any] = Field(default_factory=dict)

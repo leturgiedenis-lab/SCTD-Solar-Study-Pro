@@ -26,10 +26,13 @@ def test_client_sheet_v2_returns_15_tabs() -> None:
         assert response.status_code == 200
         body = response.json()
         assert len(body["tabs"]) == 15
+        assert isinstance(body.get("header"), dict)
+        assert isinstance(body.get("sidebar"), dict)
         tab_keys = {tab["key"] for tab in body["tabs"]}
-        assert "crm" in tab_keys
+        assert "client" in tab_keys
         assert "assistantIa" in tab_keys
         assert "wattuneed" in tab_keys
+        assert "singleLine" in tab_keys
 
 
 def test_client_sheet_v2_patch_writes_through_orchestrator_state() -> None:
@@ -37,7 +40,7 @@ def test_client_sheet_v2_patch_writes_through_orchestrator_state() -> None:
         project_id = _create_project(client)
 
         patch_resp = client.patch(
-            f"/api/extensions/crm-v2/projects/{project_id}/client-sheet/crm",
+            f"/api/extensions/crm-v2/projects/{project_id}/client-sheet/client",
             headers=HEADERS,
             json={
                 "actor": "client-sheet-v2-tester",

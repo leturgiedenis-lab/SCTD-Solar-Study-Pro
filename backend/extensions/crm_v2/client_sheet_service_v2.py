@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -7,58 +8,113 @@ from sqlalchemy.orm import Session
 from backend.orchestrator.project_orchestrator_v1 import apply_project_state_patch_v1, get_project_state_v1
 
 CLIENT_SHEET_V2_TABS: list[dict[str, str]] = [
-    {"key": "crm", "label": "Informations client"},
+    {"key": "client", "label": "Client"},
     {"key": "study", "label": "Étude"},
+    {"key": "layout", "label": "Calepinage"},
     {"key": "quotation", "label": "Devis"},
+    {"key": "singleLine", "label": "Schéma unifilaire"},
     {"key": "wattuneed", "label": "Commande Wattuneed"},
     {"key": "material", "label": "Matériel"},
-    {"key": "installation", "label": "Dossier poseur"},
+    {"key": "installer", "label": "Dossier poseur"},
     {"key": "planning", "label": "Planning"},
-    {"key": "photos", "label": "Photos"},
     {"key": "billing", "label": "Facturation"},
     {"key": "payments", "label": "Paiements"},
     {"key": "sav", "label": "SAV"},
     {"key": "documents", "label": "Documents"},
-    {"key": "emails", "label": "E-mails"},
     {"key": "history", "label": "Historique"},
     {"key": "assistantIa", "label": "Assistant IA"},
 ]
 
 TAB_TO_STATE_KEY: dict[str, str] = {
-    "crm": "crm",
+    "client": "crm",
     "study": "study",
+    "layout": "layout",
     "quotation": "quotation",
+    "singleLine": "digitalTwinElectricalV1",
     "wattuneed": "wattuneed",
     "material": "material",
-    "installation": "installation",
+    "installer": "installation",
     "planning": "planning",
-    "photos": "installation",
     "billing": "billing",
     "payments": "payments",
     "sav": "sav",
     "documents": "documents",
-    "emails": "documents",
     "history": "metadata",
     "assistantIa": "assistantIa",
 }
 
 TAB_TO_EVENT_V1: dict[str, str] = {
-    "crm": "client.updated",
+    "client": "client.updated",
     "study": "study.updated",
+    "layout": "layout.updated",
     "quotation": "quotation.sent",
+    "singleLine": "single-line-v2.rebuilt",
     "wattuneed": "wattuneed.synced",
     "material": "material.received",
-    "installation": "installation.scheduled",
+    "installer": "installation.scheduled",
     "planning": "planning.created",
-    "photos": "installation.done",
     "billing": "billing.invoice.created",
     "payments": "payment.received",
     "sav": "sav.ticket.created",
     "documents": "documents.updated",
-    "emails": "emails.synced",
     "history": "timeline.updated",
     "assistantIa": "assistant.synced",
 }
+
+
+def _iso_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _build_header_v2(state: dict[str, Any], project_reference: str) -> dict[str, Any]:
+    crm = state.get("crm", {}) if isinstance(state.get("crm"), dict) else {}
+    metadata = state.get("metadata", {}) if isinstance(state.get("metadata"), dict) else {}
+    full_name = str(crm.get("fullName") or "").strip()
+    if not full_name:
+        full_name = " ".join([str(crm.get("firstName") or "").strip(), str(crm.get("lastName") or "").strip()]).strip()
+
+    alert_tokens: list[str] = []
+    if state.get("sav"):
+        alert_tokens.append("SAV")
+    if state.get("payments"):
+        alert_tokens.append("Paiements")
+    if state.get("wattuneed"):
+        alert_tokens.append("Fournisseur")
+
+    return {
+        "photo": crm.get("photo") or "",
+        "firstName": crm.get("firstName") or crm.get("prenom") or "",
+        "lastName": crm.get("lastName") or crm.get("nom") or "",
+        "fullName": full_name or "Client",
+        "reference": project_reference,
+        "salesOwner": crm.get("salesOwner") or crm.get("responsible") or "",
+        "status": metadata.get("projectStatus") or crm.get("status") or "BROUILLON",
+        "createdAt": metadata.get("createdAt") or "",
+        "lastActivity": metadata.get("updatedAt") or _iso_now(),
+        "alerts": alert_tokens,
+        "progression": metadata.get("progression") or 0,
+    }
+
+
+def _build_sidebar_v2(state: dict[str, Any], header: dict[str, Any]) -> dict[str, Any]:
+    payments = state.get("payments", {}) if isinstance(state.get("payments"), dict) else {}
+    tasks = state.get("planning", {}) if isinstance(state.get("planning"), dict) else {}
+    sav = state.get("sav", {}) if isinstance(state.get("sav"), dict) else {}
+
+    notif = []
+    if sav:
+        notif.append("SAV ouvert")
+    if payments:
+        notif.append("Paiements à suivre")
+
+    return {
+        "status": header.get("status") or "BROUILLON",
+        "alerts": header.get("alerts") or [],
+        "tasks": tasks.get("tasks") or [],
+        "notifications": notif,
+        "synchronization": "ProjectState -> EventBus -> CRM/PDF/Planning/Facturation/Paiements/SAV",
+        "lastBackup": state.get("metadata", {}).get("lastBackup") if isinstance(state.get("metadata"), dict) else None,
+    }
 
 
 def _tab_keys() -> set[str]:
@@ -68,15 +124,21 @@ def _tab_keys() -> set[str]:
 def get_client_sheet_v2(db: Session, project_id: str) -> dict[str, Any]:
     payload = get_project_state_v1(db, project_id)
     state = payload.get("state", {})
+    header = _build_header_v2(state, payload.get("projectReference") or "")
+    sidebar = _build_sidebar_v2(state, header)
 
     tabs_data: dict[str, Any] = {}
     for tab in CLIENT_SHEET_V2_TABS:
         key = tab["key"]
         state_key = TAB_TO_STATE_KEY[key]
-        if key == "photos":
-            tabs_data[key] = {"photos": state.get("installation", {}).get("photos", [])}
-        elif key == "emails":
-            tabs_data[key] = {"emails": state.get("documents", {}).get("emails", [])}
+        if key == "singleLine":
+            tabs_data[key] = state.get("digitalTwinElectricalV1", {})
+        elif key == "client":
+            tabs_data[key] = state.get("crm", {})
+        elif key == "layout":
+            tabs_data[key] = state.get("layout", {})
+        elif key == "installer":
+            tabs_data[key] = state.get("installation", {})
         elif key == "history":
             tabs_data[key] = {"metadata": state.get("metadata", {})}
         else:
@@ -86,6 +148,8 @@ def get_client_sheet_v2(db: Session, project_id: str) -> dict[str, Any]:
         "projectId": payload["projectId"],
         "projectReference": payload["projectReference"],
         "version": payload["version"],
+        "header": header,
+        "sidebar": sidebar,
         "tabs": CLIENT_SHEET_V2_TABS,
         "data": tabs_data,
     }
@@ -106,12 +170,16 @@ def patch_client_sheet_tab_v2(
     event_type = TAB_TO_EVENT_V1.get(tab_key, "crm.synced")
 
     # Adapter writes into existing ProjectState V1 keys to avoid any structure break.
-    if tab_key == "photos":
-        patch = {"installation": {"photos": payload.get("photos", [])}}
-    elif tab_key == "emails":
-        patch = {"documents": {"emails": payload.get("emails", [])}}
-    elif tab_key == "history":
+    if tab_key == "history":
         patch = {"metadata": payload}
+    elif tab_key == "singleLine":
+        patch = {"digitalTwinElectricalV1": payload}
+    elif tab_key == "installer":
+        patch = {"installation": payload}
+    elif tab_key == "client":
+        patch = {"crm": payload}
+    elif tab_key == "layout":
+        patch = {"layout": payload}
     else:
         patch = {state_key: payload}
 

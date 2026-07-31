@@ -31,6 +31,8 @@ from backend.models import (
     SupplierOrderDocument,
     SupplierOrderItem,
 )
+from backend.extensions.crm_v2.client_sheet_service_v2 import get_client_sheet_v2
+from backend.orchestrator.project_orchestrator_v1 import get_project_notifications_v1, get_project_state_v1, get_project_tasks_v1, get_project_timeline_v1
 
 
 CRM_CLIENT_STATUSES_V1 = [
@@ -1132,8 +1134,27 @@ def get_crm_client_folder_v1(db: Session, client_id: str) -> dict[str, Any]:
     if any(not item.get("supplierReference") for item in equipment_rows):
         anomalies.append("materiel sans reference")
 
+    project_rows = db.execute(select(Projet).where(Projet.client_id == client_id).order_by(Projet.date_creation.desc())).scalars().all()
+    project = project_rows[0] if project_rows else None
+    project_id = project.id if project else None
+    project_reference = project.reference if project else None
+
+    project_state_payload: dict[str, Any] = {}
+    project_timeline_payload: dict[str, Any] = {"rows": []}
+    project_tasks_payload: dict[str, Any] = {"rows": []}
+    project_notifications_payload: dict[str, Any] = {"rows": []}
+    erp_sheet_v2: dict[str, Any] = {}
+    if project_id:
+        project_state_payload = get_project_state_v1(db, project_id)
+        project_timeline_payload = get_project_timeline_v1(db, project_id, limit=200)
+        project_tasks_payload = get_project_tasks_v1(db, project_id=project_id)
+        project_notifications_payload = get_project_notifications_v1(db, project_id=project_id)
+        erp_sheet_v2 = get_client_sheet_v2(db, project_id)
+
     return {
         "clientId": target.get("clientId"),
+        "projectId": project_id,
+        "projectReference": project_reference,
         "clientReference": target.get("clientReference"),
         "availableStatuses": CRM_CLIENT_STATUSES_V1,
         "header": {
@@ -1225,6 +1246,12 @@ def get_crm_client_folder_v1(db: Session, client_id: str) -> dict[str, Any]:
             "Historique",
             "Assistant IA",
         ],
+        "projectState": project_state_payload.get("state", {}),
+        "projectStateVersion": project_state_payload.get("version", 0),
+        "timeline": project_timeline_payload.get("rows", []),
+        "tasks": project_tasks_payload.get("rows", []),
+        "notifications": project_notifications_payload.get("rows", []),
+        "erpSheetV2": erp_sheet_v2,
     }
 
 

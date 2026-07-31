@@ -403,6 +403,8 @@ class CrmClientsTableResponseV1(BaseModel):
 
 class CrmClientFolderResponseV1(BaseModel):
     clientId: str
+    projectId: Optional[str] = None
+    projectReference: Optional[str] = None
     clientReference: str
     availableStatuses: list[str] = Field(default_factory=list)
     header: dict
@@ -419,6 +421,12 @@ class CrmClientFolderResponseV1(BaseModel):
     anomalies: list[str] = Field(default_factory=list)
     history: list[dict] = Field(default_factory=list)
     tabs: list[str] = Field(default_factory=list)
+    projectState: dict = Field(default_factory=dict)
+    projectStateVersion: int = 0
+    timeline: list[dict] = Field(default_factory=list)
+    tasks: list[dict] = Field(default_factory=list)
+    notifications: list[dict] = Field(default_factory=list)
+    erpSheetV2: dict = Field(default_factory=dict)
 
 
 class CrmClientStatusUpdateRequest(BaseModel):
