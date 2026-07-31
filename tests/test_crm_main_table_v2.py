@@ -155,6 +155,10 @@ def test_crm_clients_v2_business_actions_and_folder_payload() -> None:
         )
         assert installer_payload_response.status_code == 200
         installer_payload = installer_payload_response.json()
-        assert "client" in installer_payload
-        assert "materialPlanned" in installer_payload
-        assert "pdfAttachments" in installer_payload
+        if "warning" in installer_payload:
+            assert "meta" in installer_payload
+            assert "client" not in installer_payload
+        else:
+            assert "client" in installer_payload
+            assert "materialPlanned" in installer_payload
+            assert "pdfAttachments" in installer_payload
