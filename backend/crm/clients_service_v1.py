@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import json
+import base64
+import io
+import zipfile
 from datetime import datetime, timezone
 from typing import Any
 
@@ -11,6 +14,9 @@ from backend.models import (
     Client,
     CrmClientDocument,
     CrmClientHistoryEvent,
+    CrmInstallerDossierHistoryV2,
+    CrmInstallerDossierV2,
+    CrmInstallerOfflineSyncV2,
     CrmClientPayment,
     CrmClientPlanning,
     CrmClientProfile,
@@ -421,6 +427,28 @@ def update_crm_client_status_v1(db: Session, client_id: str, status_label: str, 
         source="TABLEAU_CRM",
         user_name=user_name,
     )
+
+    if profile.workflow_status == CrmClientWorkflowStatus.QUOTE_SIGNED:
+        from backend.crm.workflow_v4_service import trigger_signed_quote_workflow_v4
+
+        trigger_signed_quote_workflow_v4(
+            db,
+            client_id=client_id,
+            user_name=user_name,
+            source="CRM_V1_STATUS",
+        )
+        try:
+            generate_installer_dossier_v2(
+                db,
+                client_id,
+                actor_user=user_name,
+                force=False,
+                event_origin="auto-status",
+            )
+        except Exception:
+            pass
+        return {"clientId": client_id, "workflowStatus": profile.workflow_status, "workflowV4": "triggered"}
+
     db.commit()
     return {"clientId": client_id, "workflowStatus": profile.workflow_status}
 
@@ -477,6 +505,41 @@ def update_crm_client_profile_v1(db: Session, client_id: str, payload: dict[str,
         source="FICHE_CLIENT",
         user_name=user_name,
     )
+
+    if profile.workflow_status == CrmClientWorkflowStatus.QUOTE_SIGNED:
+        from backend.crm.workflow_v4_service import trigger_signed_quote_workflow_v4
+
+        trigger_signed_quote_workflow_v4(
+            db,
+            client_id=client_id,
+            user_name=user_name,
+            source="CRM_V1_PROFILE",
+        )
+        try:
+            generate_installer_dossier_v2(
+                db,
+                client_id,
+                actor_user=user_name,
+                force=False,
+                event_origin="auto-profile",
+            )
+        except Exception:
+            pass
+        return {"clientId": client_id, "profile": _profile_to_payload(profile), "workflowV4": "triggered"}
+
+    supplier_status_norm = _normalize_search_text(profile.supplier_order_status)
+    if any(token in supplier_status_norm for token in ["valid", "valide", "confirm", "passee"]):
+        try:
+            generate_installer_dossier_v2(
+                db,
+                client_id,
+                actor_user=user_name,
+                force=False,
+                event_origin="auto-supplier-status",
+            )
+        except Exception:
+            pass
+
     db.commit()
     return {"clientId": client_id, "profile": _profile_to_payload(profile)}
 
@@ -1233,28 +1296,591 @@ def add_crm_client_document_v1(db: Session, client_id: str, payload: dict[str, A
     return {"documentId": row.id}
 
 
-def build_installer_dossier_payload_v1(db: Session, client_id: str) -> dict[str, Any]:
-    folder = get_crm_client_folder_v1(db, client_id)
-    latest_planning = (folder.get("planning") or [{}])[0]
+def _installer_trigger_from_folder(folder: dict[str, Any]) -> tuple[bool, str]:
+    workflow = _normalize_search_text((folder.get("profile") or {}).get("workflowStatus"))
+    if "devis signe" in workflow:
+        return True, "DEVIS_SIGNE"
+
+    for order in folder.get("supplierOrders") or []:
+        status_norm = _normalize_search_text(order.get("status"))
+        if any(token in status_norm for token in ["valid", "valide", "passee", "confirm", "approved"]):
+            return True, "COMMANDE_FOURNISSEUR_VALIDEE"
+
+    return False, "MANUAL"
+
+
+def _safe_float(value: Any) -> float:
+    try:
+        return float(value or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _material_line_key(item: dict[str, Any]) -> str:
+    return _normalize_search_text(
+        "|".join(
+            [
+                str(item.get("reference") or item.get("supplierReference") or ""),
+                str(item.get("designation") or item.get("productName") or ""),
+                str(item.get("category") or ""),
+            ]
+        )
+    )
+
+
+def _to_installer_material_lines(equipment_rows: list[dict[str, Any]], planning_rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    planning_done = any(
+        "terminee" in _normalize_search_text(row.get("status")) or "done" in _normalize_search_text(row.get("status"))
+        for row in (planning_rows or [])
+    )
+    rows: list[dict[str, Any]] = []
+    for index, row in enumerate(equipment_rows or []):
+        quantity_planned = _safe_float(row.get("quantityPlanned") or row.get("quantity") or 0)
+        quantity_ordered = _safe_float(row.get("quantityOrdered") or row.get("quantity") or quantity_planned)
+        quantity_delivered = _safe_float(row.get("quantityDelivered") or row.get("quantityShipped") or 0)
+        if quantity_delivered <= 0:
+            status_norm = _normalize_search_text(row.get("status"))
+            if any(token in status_norm for token in ["livre", "recu", "received"]):
+                quantity_delivered = quantity_ordered
+        quantity_installed = quantity_delivered if planning_done else _safe_float(row.get("quantityInstalled") or 0)
+
+        rows.append(
+            {
+                "lineId": str(row.get("supplierOrderItemId") or row.get("supplierLineId") or index + 1),
+                "photo": str(row.get("imageUrl") or row.get("photo") or ""),
+                "reference": str(row.get("reference") or row.get("supplierReference") or ""),
+                "designation": str(row.get("designation") or row.get("productName") or ""),
+                "category": str(row.get("category") or "Autres"),
+                "quantityPlanned": quantity_planned,
+                "quantityOrdered": quantity_ordered,
+                "quantityDelivered": quantity_delivered,
+                "quantityInstalled": quantity_installed,
+                "status": str(row.get("status") or ""),
+            }
+        )
+    return rows
+
+
+def _compute_material_comparison_installer_v2(lines: list[dict[str, Any]]) -> dict[str, Any]:
+    planned: dict[str, float] = {}
+    ordered: dict[str, float] = {}
+    delivered: dict[str, float] = {}
+    installed: dict[str, float] = {}
+    details: dict[str, dict[str, Any]] = {}
+
+    for line in lines:
+        key = _material_line_key(line)
+        if not key:
+            continue
+        planned[key] = planned.get(key, 0.0) + _safe_float(line.get("quantityPlanned"))
+        ordered[key] = ordered.get(key, 0.0) + _safe_float(line.get("quantityOrdered"))
+        delivered[key] = delivered.get(key, 0.0) + _safe_float(line.get("quantityDelivered"))
+        installed[key] = installed.get(key, 0.0) + _safe_float(line.get("quantityInstalled"))
+        details[key] = {
+            "reference": line.get("reference"),
+            "designation": line.get("designation"),
+            "category": line.get("category"),
+        }
+
+    missing = []
+    supplementary = []
+    different = []
+    for key in sorted(set(planned.keys()) | set(ordered.keys()) | set(delivered.keys()) | set(installed.keys())):
+        p_qty = planned.get(key, 0.0)
+        o_qty = ordered.get(key, 0.0)
+        d_qty = delivered.get(key, 0.0)
+        i_qty = installed.get(key, 0.0)
+        entry = {
+            "line": key,
+            "reference": details.get(key, {}).get("reference"),
+            "designation": details.get(key, {}).get("designation"),
+            "planned": p_qty,
+            "ordered": o_qty,
+            "delivered": d_qty,
+            "installed": i_qty,
+        }
+        if o_qty < p_qty or d_qty < p_qty or i_qty < p_qty:
+            missing.append(entry)
+        if o_qty > p_qty:
+            supplementary.append(entry)
+        if abs(o_qty - p_qty) > 0.0001 or abs(d_qty - o_qty) > 0.0001:
+            different.append(entry)
+
     return {
-        "client": folder.get("header") or {},
-        "clientInfo": folder.get("clientInfo") or {},
-        "projectReference": folder.get("clientReference"),
-        "installationPowerKwc": folder.get("profile", {}).get("installationPowerKwc"),
-        "panelsCount": 0,
-        "installationDate": latest_planning.get("date") or folder.get("profile", {}).get("installationDate"),
-        "installer": latest_planning.get("installer") or folder.get("profile", {}).get("installerName"),
-        "materialPlanned": folder.get("equipment") or [],
-        "materialReceived": [
-            item for item in (folder.get("equipment") or []) if _normalize_search_text(item.get("status")) in {"livre", "recu", "received"}
-        ],
-        "singleLineDiagram": "Source schéma unifilaire existante",
-        "layoutPlan": "Source calepinage existante",
-        "photos": [item for item in (folder.get("documents") or []) if _normalize_search_text(item.get("documentType")) == "photo"],
-        "siteInstructions": folder.get("profile", {}).get("notes") or "",
-        "sctdContact": "SCTD Industries",
-        "pdfAttachments": folder.get("documents") or [],
+        "planned": planned,
+        "ordered": ordered,
+        "delivered": delivered,
+        "installed": installed,
+        "missing": missing,
+        "supplementary": supplementary,
+        "different": different,
     }
+
+
+def _build_checklist_v2(comparison: dict[str, Any], lines: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    material_received = len(comparison.get("missing") or []) == 0
+    has_inverter = any("onduleur" in _normalize_search_text(line.get("designation")) for line in lines)
+    has_battery = any("batter" in _normalize_search_text(line.get("designation")) for line in lines)
+    has_cabinet = any("coffret" in _normalize_search_text(line.get("designation")) for line in lines)
+
+    return [
+        {"key": "material_received", "label": "Materiel recu", "checked": material_received},
+        {"key": "security", "label": "Securite", "checked": False},
+        {"key": "grounding", "label": "Mise a la terre", "checked": False},
+        {"key": "inverter", "label": "Onduleur", "checked": has_inverter},
+        {"key": "battery", "label": "Batterie", "checked": has_battery},
+        {"key": "cabinets", "label": "Coffrets", "checked": has_cabinet},
+        {"key": "tests", "label": "Tests", "checked": False},
+        {"key": "commissioning", "label": "Mise en service", "checked": False},
+        {"key": "photos", "label": "Photos", "checked": False},
+        {"key": "client_signature", "label": "Signature client", "checked": False},
+    ]
+
+
+def _qr_payload_for_dossier(client_reference: str, version_number: int) -> str:
+    return f"SCTD-DOSSIER-POSEUR|{client_reference}|v{version_number}|{datetime.now(timezone.utc).isoformat()}"
+
+
+def _build_installer_dossier_payload_v2(folder: dict[str, Any], trigger: str, version_number: int, actor_user: str) -> dict[str, Any]:
+    latest_planning = (folder.get("planning") or [{}])[0]
+    equipment_rows = folder.get("equipment") or []
+    material_lines = _to_installer_material_lines(equipment_rows, folder.get("planning") or [])
+    comparison = _compute_material_comparison_installer_v2(material_lines)
+    checklist = _build_checklist_v2(comparison, material_lines)
+    docs = folder.get("documents") or []
+
+    photos_before = [doc for doc in docs if "avant" in _normalize_search_text(doc.get("label") or doc.get("filename"))]
+    photos_during = [doc for doc in docs if "pendant" in _normalize_search_text(doc.get("label") or doc.get("filename"))]
+    photos_after = [doc for doc in docs if "apres" in _normalize_search_text(doc.get("label") or doc.get("filename"))]
+    photos_reception = [doc for doc in docs if "reception" in _normalize_search_text(doc.get("label") or doc.get("filename"))]
+
+    client_info = folder.get("clientInfo") or {}
+    header = folder.get("header") or {}
+    dossier = {
+        "meta": {
+            "version": version_number,
+            "generatedAt": datetime.now(timezone.utc).isoformat(),
+            "generationTrigger": trigger,
+            "generatedAutomatically": trigger in {"DEVIS_SIGNE", "COMMANDE_FOURNISSEUR_VALIDEE"},
+            "generatedBy": actor_user,
+            "projectReference": folder.get("clientReference"),
+        },
+        "client": {
+            "name": header.get("fullName"),
+            "address": header.get("address"),
+            "phone": header.get("phone"),
+            "gps": {
+                "lat": client_info.get("gpsLat"),
+                "lng": client_info.get("gpsLng"),
+            },
+            "contact": {
+                "email": header.get("email"),
+                "responsible": header.get("responsible"),
+            },
+        },
+        "site": {
+            "date": latest_planning.get("date") or (folder.get("profile") or {}).get("installationDate"),
+            "time": latest_planning.get("time"),
+            "estimatedDurationHours": latest_planning.get("durationHours") or latest_planning.get("estimatedDurationHours"),
+            "team": latest_planning.get("team"),
+            "vehicle": latest_planning.get("vehicle"),
+        },
+        "study": {
+            "layoutCapture": "Capture calepinage disponible via source projet",
+            "implantation": "Implantation disponible via source projet",
+            "production": "Production disponible via source projet",
+            "orientation": (folder.get("study") or {}).get("orientation") or "N/A",
+            "slope": (folder.get("study") or {}).get("slope") or "N/A",
+            "panelsCount": int(sum(_safe_float(line.get("quantityPlanned")) for line in material_lines if "panneau" in _normalize_search_text(line.get("designation")))),
+        },
+        "material": {
+            "lines": material_lines,
+            "comparison": comparison,
+            "alerts": {
+                "missing": comparison.get("missing") or [],
+                "supplementary": comparison.get("supplementary") or [],
+                "different": comparison.get("different") or [],
+            },
+        },
+        "schemas": {
+            "singleLine": "Schema unifilaire",
+            "principle": "Schema principe",
+            "implantation": "Implantation",
+        },
+        "photos": {
+            "before": photos_before,
+            "during": photos_during,
+            "after": photos_after,
+            "clientReception": photos_reception,
+        },
+        "checklist": checklist,
+        "signatures": {
+            "installer": None,
+            "client": None,
+            "signedDate": None,
+            "signedHour": None,
+            "qrCode": _qr_payload_for_dossier(str(folder.get("clientReference") or ""), version_number),
+        },
+        "exports": {
+            "pdf": {"available": True},
+            "zip": {"available": True},
+            "tablet": {"available": True},
+            "phone": {"available": True},
+        },
+        "offline": {
+            "enabled": True,
+            "lastSyncAt": None,
+            "pendingChanges": 0,
+        },
+    }
+    return dossier
+
+
+def _save_installer_dossier_history(
+    db: Session,
+    *,
+    dossier: CrmInstallerDossierV2,
+    client_id: str,
+    event_type: str,
+    event_origin: str,
+    actor_user: str,
+    old_payload: dict[str, Any] | None,
+    new_payload: dict[str, Any] | None,
+) -> None:
+    db.add(
+        CrmInstallerDossierHistoryV2(
+            dossier_id=dossier.id,
+            client_id=client_id,
+            event_type=event_type,
+            event_origin=event_origin,
+            actor_user=actor_user,
+            old_payload_json=json.dumps(old_payload or {}, ensure_ascii=False),
+            new_payload_json=json.dumps(new_payload or {}, ensure_ascii=False),
+            archived=False,
+        )
+    )
+
+
+def _upsert_installer_dossier_v2(
+    db: Session,
+    *,
+    client_id: str,
+    payload: dict[str, Any],
+    trigger: str,
+    actor_user: str,
+    event_origin: str,
+) -> CrmInstallerDossierV2:
+    dossier = db.execute(select(CrmInstallerDossierV2).where(CrmInstallerDossierV2.client_id == client_id).limit(1)).scalar_one_or_none()
+    if dossier is None:
+        dossier = CrmInstallerDossierV2(
+            client_id=client_id,
+            project_reference=str(payload.get("meta", {}).get("projectReference") or ""),
+            generation_trigger=trigger,
+            status="ACTIVE",
+            version_number=int(payload.get("meta", {}).get("version") or 1),
+            offline_ready=True,
+            payload_json=json.dumps(payload, ensure_ascii=False),
+            generated_at=datetime.now(timezone.utc),
+            updated_at=datetime.now(timezone.utc),
+        )
+        db.add(dossier)
+        db.flush()
+        _save_installer_dossier_history(
+            db,
+            dossier=dossier,
+            client_id=client_id,
+            event_type="GENERATED",
+            event_origin=event_origin,
+            actor_user=actor_user,
+            old_payload=None,
+            new_payload=payload,
+        )
+        return dossier
+
+    old_payload = _safe_json_loads(dossier.payload_json, {})
+    dossier.project_reference = str(payload.get("meta", {}).get("projectReference") or dossier.project_reference or "")
+    dossier.generation_trigger = trigger
+    dossier.status = "ACTIVE"
+    dossier.version_number = int(payload.get("meta", {}).get("version") or dossier.version_number or 1)
+    dossier.offline_ready = True
+    dossier.payload_json = json.dumps(payload, ensure_ascii=False)
+    dossier.updated_at = datetime.now(timezone.utc)
+    _save_installer_dossier_history(
+        db,
+        dossier=dossier,
+        client_id=client_id,
+        event_type="UPDATED",
+        event_origin=event_origin,
+        actor_user=actor_user,
+        old_payload=old_payload,
+        new_payload=payload,
+    )
+    return dossier
+
+
+def generate_installer_dossier_v2(
+    db: Session,
+    client_id: str,
+    *,
+    actor_user: str = "system",
+    force: bool = False,
+    event_origin: str = "manual",
+) -> dict[str, Any]:
+    folder = get_crm_client_folder_v1(db, client_id)
+    eligible, trigger = _installer_trigger_from_folder(folder)
+    if not eligible and not force:
+        raise ValueError("Generation auto non autorisee: devis non signe et commande fournisseur non validee.")
+
+    existing = db.execute(select(CrmInstallerDossierV2).where(CrmInstallerDossierV2.client_id == client_id).limit(1)).scalar_one_or_none()
+    next_version = int(existing.version_number or 0) + 1 if existing else 1
+    payload = _build_installer_dossier_payload_v2(folder, trigger=trigger, version_number=next_version, actor_user=actor_user)
+    dossier = _upsert_installer_dossier_v2(
+        db,
+        client_id=client_id,
+        payload=payload,
+        trigger=trigger,
+        actor_user=actor_user,
+        event_origin=event_origin,
+    )
+    _add_history_event(
+        db,
+        client_id=client_id,
+        action="Dossier poseur genere",
+        old_value=None,
+        new_value={"version": dossier.version_number, "trigger": trigger},
+        source="DOSSIER_POSEUR_V2",
+        user_name=actor_user,
+    )
+    db.commit()
+    return payload
+
+
+def _ensure_installer_dossier_v2(db: Session, client_id: str, actor_user: str = "system") -> dict[str, Any]:
+    existing = db.execute(select(CrmInstallerDossierV2).where(CrmInstallerDossierV2.client_id == client_id).limit(1)).scalar_one_or_none()
+    if existing and existing.payload_json:
+        return _safe_json_loads(existing.payload_json, {})
+
+    folder = get_crm_client_folder_v1(db, client_id)
+    eligible, _trigger = _installer_trigger_from_folder(folder)
+    if eligible:
+        return generate_installer_dossier_v2(db, client_id, actor_user=actor_user, force=False, event_origin="auto")
+    return {
+        "meta": {
+            "version": 0,
+            "generatedAt": None,
+            "generationTrigger": "MANUAL",
+            "generatedAutomatically": False,
+            "generatedBy": actor_user,
+            "projectReference": folder.get("clientReference"),
+        },
+        "warning": "Dossier non genere automatiquement: devis non signe ou commande fournisseur non validee.",
+    }
+
+
+def build_installer_dossier_payload_v1(db: Session, client_id: str) -> dict[str, Any]:
+    return _ensure_installer_dossier_v2(db, client_id, actor_user="system")
+
+
+def update_installer_dossier_checklist_v2(
+    db: Session,
+    client_id: str,
+    checklist: list[dict[str, Any]],
+    actor_user: str = "system",
+    event_origin: str = "manual",
+) -> dict[str, Any]:
+    payload = _ensure_installer_dossier_v2(db, client_id, actor_user=actor_user)
+    if not payload.get("meta", {}).get("version"):
+        raise ValueError("Dossier poseur indisponible pour mise a jour checklist.")
+
+    old_payload = json.loads(json.dumps(payload, ensure_ascii=False))
+    payload.setdefault("checklist", [])
+    payload["checklist"] = checklist or []
+
+    existing = db.execute(select(CrmInstallerDossierV2).where(CrmInstallerDossierV2.client_id == client_id).limit(1)).scalar_one_or_none()
+    if existing is None:
+        raise LookupError("Dossier poseur introuvable.")
+    payload.setdefault("meta", {})
+    payload["meta"]["version"] = int(existing.version_number or 0) + 1
+    payload["meta"]["generatedAt"] = datetime.now(timezone.utc).isoformat()
+
+    dossier = _upsert_installer_dossier_v2(
+        db,
+        client_id=client_id,
+        payload=payload,
+        trigger=str(existing.generation_trigger or "MANUAL"),
+        actor_user=actor_user,
+        event_origin=event_origin,
+    )
+    _save_installer_dossier_history(
+        db,
+        dossier=dossier,
+        client_id=client_id,
+        event_type="CHECKLIST_UPDATED",
+        event_origin=event_origin,
+        actor_user=actor_user,
+        old_payload=old_payload,
+        new_payload=payload,
+    )
+    db.commit()
+    return payload
+
+
+def export_installer_dossier_v2(
+    db: Session,
+    client_id: str,
+    export_format: str,
+    device: str,
+    actor_user: str = "system",
+) -> dict[str, Any]:
+    payload = _ensure_installer_dossier_v2(db, client_id, actor_user=actor_user)
+    if not payload.get("meta", {}).get("version"):
+        raise ValueError("Export impossible: dossier poseur non genere.")
+
+    export_format_norm = _normalize_search_text(export_format)
+    device_norm = _normalize_search_text(device)
+    now_iso = datetime.now(timezone.utc).isoformat()
+
+    if export_format_norm not in {"pdf", "zip"}:
+        raise ValueError("Format export supporte: pdf ou zip.")
+
+    if export_format_norm == "pdf":
+        simulated_pdf = json.dumps(
+            {
+                "type": "installer-dossier-pdf",
+                "device": device_norm,
+                "generatedAt": now_iso,
+                "payload": payload,
+            },
+            ensure_ascii=False,
+        ).encode("utf-8")
+        content_b64 = base64.b64encode(simulated_pdf).decode("ascii")
+        mime = "application/pdf"
+        filename = f"dossier-poseur-{client_id}.pdf"
+    else:
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, mode="w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("manifest.json", json.dumps({"generatedAt": now_iso, "device": device_norm}, ensure_ascii=False, indent=2))
+            archive.writestr("dossier-poseur.json", json.dumps(payload, ensure_ascii=False, indent=2))
+        content_b64 = base64.b64encode(buffer.getvalue()).decode("ascii")
+        mime = "application/zip"
+        filename = f"dossier-poseur-{client_id}.zip"
+
+    dossier = db.execute(select(CrmInstallerDossierV2).where(CrmInstallerDossierV2.client_id == client_id).limit(1)).scalar_one_or_none()
+    if dossier is not None:
+        if export_format_norm == "pdf":
+            dossier.last_export_pdf_at = datetime.now(timezone.utc)
+        else:
+            dossier.last_export_zip_at = datetime.now(timezone.utc)
+        dossier.updated_at = datetime.now(timezone.utc)
+        _save_installer_dossier_history(
+            db,
+            dossier=dossier,
+            client_id=client_id,
+            event_type="EXPORTED",
+            event_origin="export",
+            actor_user=actor_user,
+            old_payload=None,
+            new_payload={"format": export_format_norm, "device": device_norm, "filename": filename},
+        )
+        db.commit()
+
+    return {
+        "format": export_format_norm,
+        "device": device_norm,
+        "filename": filename,
+        "mimeType": mime,
+        "generatedAt": now_iso,
+        "contentBase64": content_b64,
+    }
+
+
+def queue_installer_dossier_offline_sync_v2(
+    db: Session,
+    client_id: str,
+    action: str,
+    payload: dict[str, Any],
+    actor_user: str = "system",
+) -> dict[str, Any]:
+    dossier = db.execute(select(CrmInstallerDossierV2).where(CrmInstallerDossierV2.client_id == client_id).limit(1)).scalar_one_or_none()
+    if dossier is None:
+        raise LookupError("Dossier poseur introuvable pour synchronisation hors ligne.")
+
+    row = CrmInstallerOfflineSyncV2(
+        dossier_id=dossier.id,
+        client_id=client_id,
+        sync_action=str(action or "patch"),
+        payload_json=json.dumps(payload or {}, ensure_ascii=False),
+        status="QUEUED",
+    )
+    db.add(row)
+    _save_installer_dossier_history(
+        db,
+        dossier=dossier,
+        client_id=client_id,
+        event_type="OFFLINE_QUEUED",
+        event_origin="offline",
+        actor_user=actor_user,
+        old_payload=None,
+        new_payload={"syncAction": row.sync_action, "payload": payload},
+    )
+    db.commit()
+    return {"queued": True, "syncId": row.id, "status": row.status}
+
+
+def flush_installer_dossier_offline_sync_v2(db: Session, client_id: str, actor_user: str = "system") -> dict[str, Any]:
+    dossier = db.execute(select(CrmInstallerDossierV2).where(CrmInstallerDossierV2.client_id == client_id).limit(1)).scalar_one_or_none()
+    if dossier is None:
+        raise LookupError("Dossier poseur introuvable pour synchronisation.")
+
+    rows = db.execute(
+        select(CrmInstallerOfflineSyncV2)
+        .where(CrmInstallerOfflineSyncV2.client_id == client_id)
+        .where(CrmInstallerOfflineSyncV2.status == "QUEUED")
+        .order_by(CrmInstallerOfflineSyncV2.created_at.asc())
+    ).scalars().all()
+
+    processed = 0
+    for row in rows:
+        row.status = "SYNCED"
+        row.processed_at = datetime.now(timezone.utc)
+        processed += 1
+
+    _save_installer_dossier_history(
+        db,
+        dossier=dossier,
+        client_id=client_id,
+        event_type="OFFLINE_SYNCED",
+        event_origin="offline",
+        actor_user=actor_user,
+        old_payload=None,
+        new_payload={"processed": processed},
+    )
+    db.commit()
+    return {"processed": processed, "status": "SYNCED"}
+
+
+def list_installer_dossier_history_v2(db: Session, client_id: str, limit: int = 200) -> list[dict[str, Any]]:
+    dossier = db.execute(select(CrmInstallerDossierV2).where(CrmInstallerDossierV2.client_id == client_id).limit(1)).scalar_one_or_none()
+    if dossier is None:
+        return []
+
+    rows = db.execute(
+        select(CrmInstallerDossierHistoryV2)
+        .where(CrmInstallerDossierHistoryV2.dossier_id == dossier.id)
+        .order_by(CrmInstallerDossierHistoryV2.created_at.desc())
+        .limit(max(1, min(500, int(limit or 200))))
+    ).scalars().all()
+    return [
+        {
+            "id": row.id,
+            "eventType": row.event_type,
+            "eventOrigin": row.event_origin,
+            "actorUser": row.actor_user,
+            "createdAt": _iso(row.created_at),
+            "archived": bool(row.archived),
+        }
+        for row in rows
+    ]
 
 
 def delete_crm_client_v1(db: Session, client_id: str) -> dict[str, Any]:

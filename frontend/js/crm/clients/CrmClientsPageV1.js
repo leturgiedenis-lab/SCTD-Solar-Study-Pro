@@ -190,6 +190,10 @@ export function createCrmClientsPageV1(options) {
     loading: false,
     loadingMore: false,
     folder: null,
+    installerDossier: null,
+    installerHistory: [],
+    installerMessage: "",
+    installerError: false,
     sidePanel: {
       open: false,
       loading: false,
@@ -396,6 +400,11 @@ export function createCrmClientsPageV1(options) {
     try {
       const payload = await options.crmApi(`/api/crm/clients/v1/${clientId}`);
       state.folder = payload;
+      state.installerDossier = await options.crmApi(`/api/crm/clients/v1/${clientId}/installer-dossier`);
+      const historyPayload = await options.crmApi(`/api/crm/clients/v1/${clientId}/installer-dossier/history?limit=120`);
+      state.installerHistory = Array.isArray(historyPayload?.rows) ? historyPayload.rows : [];
+      state.installerMessage = "";
+      state.installerError = false;
       setMessage("");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Erreur dossier client.", true);
@@ -403,6 +412,27 @@ export function createCrmClientsPageV1(options) {
       state.loading = false;
       render();
     }
+  }
+
+  async function refreshInstallerDossier(clientId) {
+    if (!clientId) return;
+    state.installerDossier = await options.crmApi(`/api/crm/clients/v1/${clientId}/installer-dossier`);
+    const historyPayload = await options.crmApi(`/api/crm/clients/v1/${clientId}/installer-dossier/history?limit=120`);
+    state.installerHistory = Array.isArray(historyPayload?.rows) ? historyPayload.rows : [];
+  }
+
+  async function generateInstallerDossier(clientId, force = false) {
+    if (!clientId) return;
+    await options.crmApi(`/api/crm/clients/v1/${clientId}/installer-dossier/generate`, {
+      method: "POST",
+      body: {
+        force: Boolean(force),
+        actorUser: "crm-ui"
+      }
+    });
+    await refreshInstallerDossier(clientId);
+    state.installerMessage = "Dossier poseur généré.";
+    state.installerError = false;
   }
 
   async function openSidePanel(row, section = "coordonnees") {
@@ -760,7 +790,111 @@ export function createCrmClientsPageV1(options) {
       renderCrmClientFolderV1(container, state.folder, {
         closeFolder() {
           state.folder = null;
+          state.installerDossier = null;
+          state.installerHistory = [];
+          state.installerMessage = "";
+          state.installerError = false;
           render();
+        },
+        getInstallerState() {
+          return {
+            dossier: state.installerDossier,
+            history: state.installerHistory,
+            message: state.installerMessage,
+            error: state.installerError
+          };
+        },
+        async generateInstallerDossier() {
+          try {
+            state.loading = true;
+            render();
+            await generateInstallerDossier(state.folder?.clientId, true);
+          } catch (error) {
+            state.installerMessage = error instanceof Error ? error.message : "Generation dossier poseur impossible.";
+            state.installerError = true;
+          } finally {
+            state.loading = false;
+            render();
+          }
+        },
+        async exportInstallerDossier(format) {
+          try {
+            state.loading = true;
+            render();
+            const payload = await options.crmApi(`/api/crm/clients/v1/${state.folder?.clientId}/installer-dossier/export`, {
+              method: "POST",
+              body: {
+                format,
+                device: "tablet",
+                actorUser: "crm-ui"
+              }
+            });
+            state.installerMessage = `Export ${String(payload.format || format).toUpperCase()} prêt: ${payload.filename || "fichier"}.`;
+            state.installerError = false;
+          } catch (error) {
+            state.installerMessage = error instanceof Error ? error.message : "Export dossier impossible.";
+            state.installerError = true;
+          } finally {
+            state.loading = false;
+            render();
+          }
+        },
+        async updateInstallerChecklist(checklist) {
+          try {
+            state.loading = true;
+            render();
+            state.installerDossier = await options.crmApi(`/api/crm/clients/v1/${state.folder?.clientId}/installer-dossier/checklist`, {
+              method: "POST",
+              body: {
+                checklist,
+                actorUser: "crm-ui"
+              }
+            });
+            await refreshInstallerDossier(state.folder?.clientId);
+            state.installerMessage = "Checklist dossier poseur mise à jour.";
+            state.installerError = false;
+          } catch (error) {
+            state.installerMessage = error instanceof Error ? error.message : "Mise à jour checklist impossible.";
+            state.installerError = true;
+          } finally {
+            state.loading = false;
+            render();
+          }
+        },
+        async queueInstallerOffline() {
+          try {
+            const payload = await options.crmApi(`/api/crm/clients/v1/${state.folder?.clientId}/installer-dossier/offline-queue`, {
+              method: "POST",
+              body: {
+                action: "patch",
+                payload: { source: "crm-ui", at: new Date().toISOString() },
+                actorUser: "crm-ui"
+              }
+            });
+            state.installerMessage = `Mode hors ligne: changement en file (${payload.syncId || "ok"}).`;
+            state.installerError = false;
+            await refreshInstallerDossier(state.folder?.clientId);
+          } catch (error) {
+            state.installerMessage = error instanceof Error ? error.message : "File hors ligne impossible.";
+            state.installerError = true;
+          } finally {
+            render();
+          }
+        },
+        async syncInstallerOffline() {
+          try {
+            const payload = await options.crmApi(`/api/crm/clients/v1/${state.folder?.clientId}/installer-dossier/offline-sync?actorUser=crm-ui`, {
+              method: "POST"
+            });
+            state.installerMessage = `Synchronisation terminée: ${Number(payload.processed || 0)} action(s).`;
+            state.installerError = false;
+            await refreshInstallerDossier(state.folder?.clientId);
+          } catch (error) {
+            state.installerMessage = error instanceof Error ? error.message : "Synchronisation impossible.";
+            state.installerError = true;
+          } finally {
+            render();
+          }
         }
       });
       return;
@@ -985,8 +1119,18 @@ export function createCrmClientsPageV1(options) {
         if (target) openSidePanel(target, "historique");
       },
       createInstallerDossier(clientId) {
-        const target = state.displayedRows.find((item) => item.clientId === clientId);
-        if (target) openSidePanel(target, "planning");
+        openFolder(clientId)
+          .then(() => generateInstallerDossier(clientId, true))
+          .then(() => {
+            state.installerMessage = "Dossier poseur généré et chargé.";
+            state.installerError = false;
+            render();
+          })
+          .catch((error) => {
+            state.installerMessage = error instanceof Error ? error.message : "Création dossier poseur impossible.";
+            state.installerError = true;
+            render();
+          });
       },
       createTicketSav(clientId) {
         const target = state.displayedRows.find((item) => item.clientId === clientId);

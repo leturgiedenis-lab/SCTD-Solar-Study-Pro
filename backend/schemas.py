@@ -500,6 +500,28 @@ class CrmClientDocumentCreateRequest(BaseModel):
     userName: str = "Utilisateur"
 
 
+class CrmInstallerDossierGenerateRequest(BaseModel):
+    force: bool = False
+    actorUser: str = "system"
+
+
+class CrmInstallerDossierChecklistRequest(BaseModel):
+    checklist: list[dict] = Field(default_factory=list)
+    actorUser: str = "system"
+
+
+class CrmInstallerDossierExportRequest(BaseModel):
+    format: str = Field(default="pdf", min_length=3, max_length=10)
+    device: str = Field(default="tablet", min_length=3, max_length=20)
+    actorUser: str = "system"
+
+
+class CrmInstallerDossierOfflineQueueRequest(BaseModel):
+    action: str = Field(default="patch", min_length=1, max_length=80)
+    payload: dict = Field(default_factory=dict)
+    actorUser: str = "system"
+
+
 class ExcelConnectResponse(BaseModel):
     auth_url: str
     status: str

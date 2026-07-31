@@ -17,8 +17,14 @@ from backend.crm.clients_service_v1 import (
     add_crm_client_sav_ticket_v1,
     build_installer_dossier_payload_v1,
     delete_crm_client_v1,
+    export_installer_dossier_v2,
+    flush_installer_dossier_offline_sync_v2,
+    generate_installer_dossier_v2,
     get_crm_client_folder_v1,
     get_crm_clients_table_v1,
+    list_installer_dossier_history_v2,
+    queue_installer_dossier_offline_sync_v2,
+    update_installer_dossier_checklist_v2,
     update_crm_client_profile_v1,
     update_crm_client_status_v1,
 )
@@ -140,6 +146,10 @@ from backend.schemas import (
     CrmClientProfileUpdateRequest,
     CrmClientSavCreateRequest,
     CrmClientStatusUpdateRequest,
+    CrmInstallerDossierChecklistRequest,
+    CrmInstallerDossierExportRequest,
+    CrmInstallerDossierGenerateRequest,
+    CrmInstallerDossierOfflineQueueRequest,
     CrmV4BackupRegisterRequest,
     CrmV4BackupRegisterResponse,
     CrmV4BackupStatusResponse,
@@ -440,6 +450,117 @@ def get_installer_dossier_route(
         return build_installer_dossier_payload_v1(db, client_id)
     except LookupError as error:
         raise HTTPException(status_code=404, detail=str(error)) from None
+
+
+@router.post("/crm/clients/v1/{client_id}/installer-dossier/generate", tags=["crm-clients"])
+def generate_installer_dossier_route(
+    client_id: str,
+    request: CrmInstallerDossierGenerateRequest,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    try:
+        return generate_installer_dossier_v2(
+            db,
+            client_id,
+            actor_user=request.actorUser,
+            force=bool(request.force),
+            event_origin="manual-route",
+        )
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
+
+
+@router.post("/crm/clients/v1/{client_id}/installer-dossier/checklist", tags=["crm-clients"])
+def update_installer_dossier_checklist_route(
+    client_id: str,
+    request: CrmInstallerDossierChecklistRequest,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    try:
+        return update_installer_dossier_checklist_v2(
+            db,
+            client_id,
+            checklist=request.checklist,
+            actor_user=request.actorUser,
+            event_origin="checklist-route",
+        )
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
+
+
+@router.post("/crm/clients/v1/{client_id}/installer-dossier/export", tags=["crm-clients"])
+def export_installer_dossier_route(
+    client_id: str,
+    request: CrmInstallerDossierExportRequest,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    try:
+        return export_installer_dossier_v2(
+            db,
+            client_id,
+            export_format=request.format,
+            device=request.device,
+            actor_user=request.actorUser,
+        )
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
+
+
+@router.post("/crm/clients/v1/{client_id}/installer-dossier/offline-queue", tags=["crm-clients"])
+def queue_installer_dossier_offline_route(
+    client_id: str,
+    request: CrmInstallerDossierOfflineQueueRequest,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    try:
+        return queue_installer_dossier_offline_sync_v2(
+            db,
+            client_id,
+            action=request.action,
+            payload=request.payload,
+            actor_user=request.actorUser,
+        )
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+
+
+@router.post("/crm/clients/v1/{client_id}/installer-dossier/offline-sync", tags=["crm-clients"])
+def flush_installer_dossier_offline_route(
+    client_id: str,
+    actor_user: str = Query(default="system", alias="actorUser"),
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    try:
+        return flush_installer_dossier_offline_sync_v2(db, client_id, actor_user=actor_user)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+
+
+@router.get("/crm/clients/v1/{client_id}/installer-dossier/history", tags=["crm-clients"])
+def list_installer_dossier_history_route(
+    client_id: str,
+    limit: int = Query(default=200, ge=1, le=500),
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    return {"rows": list_installer_dossier_history_v2(db, client_id, limit=limit)}
 
 
 @router.delete("/crm/clients/v1/{client_id}", tags=["crm-clients"])

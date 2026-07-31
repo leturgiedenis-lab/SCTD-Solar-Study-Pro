@@ -2,6 +2,7 @@ import { formatCurrencyCrmV1 } from "./CrmClientExportV1.js";
 import { renderCrmClientOrdersV1 } from "./CrmClientOrdersV1.js";
 import { renderCrmClientDocumentsV1 } from "./CrmClientDocumentsV1.js";
 import { renderCrmClientEquipmentV1 } from "./CrmClientEquipmentV1.js";
+import { renderCrmClientInstallerDossierV2 } from "./CrmClientInstallerDossierV2.js";
 
 const TABS = [
   "Vue d'ensemble",
@@ -93,6 +94,27 @@ export function renderCrmClientFolderV1(container, folder, actions) {
       renderCrmClientDocumentsV1(content, folder?.documents || []);
     }
 
+    if (activeTab === "Dossier poseur") {
+      const installerState = actions.getInstallerState ? actions.getInstallerState() : { dossier: null, history: [], message: "", error: false };
+      renderCrmClientInstallerDossierV2(content, folder, installerState, {
+        generate() {
+          actions.generateInstallerDossier?.();
+        },
+        exportDossier(format) {
+          actions.exportInstallerDossier?.(format);
+        },
+        updateChecklist(checklist) {
+          actions.updateInstallerChecklist?.(checklist);
+        },
+        queueOffline() {
+          actions.queueInstallerOffline?.();
+        },
+        syncOffline() {
+          actions.syncInstallerOffline?.();
+        }
+      });
+    }
+
     if (activeTab === "Notes et historique") {
       const section = document.createElement("section");
       section.className = "crm-client-folder-panel-v1";
@@ -107,7 +129,7 @@ export function renderCrmClientFolderV1(container, folder, actions) {
       content.appendChild(section);
     }
 
-    if (!["Vue d'ensemble", "Commandes fournisseur", "Materiel", "Documents", "Notes et historique"].includes(activeTab)) {
+    if (!["Vue d'ensemble", "Commandes fournisseur", "Materiel", "Documents", "Notes et historique", "Dossier poseur"].includes(activeTab)) {
       const p = document.createElement("p");
       p.className = "crm-empty-state";
       p.textContent = "Section disponible dans la prochaine iteration.";

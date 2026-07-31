@@ -808,6 +808,52 @@ class CrmClientHistoryEvent(Base):
 	source: Mapped[Optional[str]] = mapped_column(String(120))
 
 
+class CrmInstallerDossierV2(Base):
+	__tablename__ = "crm_installer_dossiers_v2"
+	__table_args__ = (UniqueConstraint("client_id", name="uq_installer_dossier_client_v2"),)
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	client_id: Mapped[str] = mapped_column(ForeignKey("clients.id"), nullable=False)
+	project_reference: Mapped[Optional[str]] = mapped_column(String(120))
+	generation_trigger: Mapped[str] = mapped_column(String(80), default="manual", nullable=False)
+	status: Mapped[str] = mapped_column(String(40), default="ACTIVE", nullable=False)
+	version_number: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+	offline_ready: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+	payload_json: Mapped[Optional[str]] = mapped_column(Text)
+	last_export_pdf_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+	last_export_zip_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+	generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+	updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+
+class CrmInstallerDossierHistoryV2(Base):
+	__tablename__ = "crm_installer_dossier_history_v2"
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	dossier_id: Mapped[str] = mapped_column(ForeignKey("crm_installer_dossiers_v2.id"), nullable=False)
+	client_id: Mapped[str] = mapped_column(ForeignKey("clients.id"), nullable=False)
+	event_type: Mapped[str] = mapped_column(String(80), nullable=False)
+	event_origin: Mapped[str] = mapped_column(String(80), default="system", nullable=False)
+	actor_user: Mapped[str] = mapped_column(String(120), default="system", nullable=False)
+	old_payload_json: Mapped[Optional[str]] = mapped_column(Text)
+	new_payload_json: Mapped[Optional[str]] = mapped_column(Text)
+	created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+	archived: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+
+
+class CrmInstallerOfflineSyncV2(Base):
+	__tablename__ = "crm_installer_offline_sync_v2"
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	dossier_id: Mapped[str] = mapped_column(ForeignKey("crm_installer_dossiers_v2.id"), nullable=False)
+	client_id: Mapped[str] = mapped_column(ForeignKey("clients.id"), nullable=False)
+	sync_action: Mapped[str] = mapped_column(String(80), nullable=False)
+	payload_json: Mapped[Optional[str]] = mapped_column(Text)
+	status: Mapped[str] = mapped_column(String(40), default="QUEUED", nullable=False)
+	created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+	processed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+
+
 class CrmWorkflowEventV4(Base):
 	__tablename__ = "crm_workflow_events_v4"
 
@@ -927,6 +973,9 @@ __all__ = [
 	"CrmClientSavTicket",
 	"CrmClientDocument",
 	"CrmClientHistoryEvent",
+	"CrmInstallerDossierV2",
+	"CrmInstallerDossierHistoryV2",
+	"CrmInstallerOfflineSyncV2",
 	"CrmWorkflowEventV4",
 	"CrmClientInvoiceV4",
 	"CrmPaymentLinkV4",
