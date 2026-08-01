@@ -10,3 +10,23 @@ BACKUP_*/
 backup_*/
 diagnostic_backup_*/
 .checkpoint/
+
+# Workspace cleanup (2026-07-31)
+debug/
+pdf-server/debug/
+database/backups/
+database/dp_mairie_v1/
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+__pycache__/
+.pytest_cache/
+*.pyc
+
+# Local supplier artifacts (kept local by default)
+database/wattuneed/orders/**/*.pdf
+database/wattuneed/orders/**/raw/
+
+# Local secrets / env
+.env.*
