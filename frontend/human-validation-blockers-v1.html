@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Validation humaine des bloquants techniques</title>
+  <link rel="stylesheet" href="/css/human-validation-blockers-v1.css" />
+</head>
+<body>
+  <main class="page">
+    <header class="hero">
+      <h1>Validation humaine des bloquants techniques</h1>
+      <p class="subtitle">Saisie assistee des 12 cas techniques. Aucune propagation pendant la saisie.</p>
+      <div id="progress" class="progress"></div>
+    </header>
+
+    <section id="casePanel" class="panel hidden" aria-live="polite">
+      <div class="panel-head">
+        <div>
+          <div id="caseCounter" class="counter"></div>
+          <h2 id="dossierTitle"></h2>
+        </div>
+        <div class="actions-inline">
+          <button id="prevBtn" type="button">Cas precedent</button>
+          <button id="nextBtn" type="button">Cas suivant</button>
+        </div>
+      </div>
+
+      <div class="grid meta">
+        <div><span>Client</span><strong id="client"></strong></div>
+        <div><span>Reference dossier</span><strong id="dossier"></strong></div>
+        <div><span>Composant</span><strong id="component"></strong></div>
+        <div><span>Champ concerne</span><strong id="field"></strong></div>
+        <div><span>Valeur ElectricalGraph</span><strong id="graphValue"></strong></div>
+        <div><span>Valeur devis</span><strong id="quoteValue"></strong></div>
+        <div><span>Valeur Wattuneed</span><strong id="wattuneedValue"></strong></div>
+      </div>
+
+      <div class="rule-box">
+        <p><strong>Regle technique:</strong> <span id="ruleConcerned"></span></p>
+        <p><strong>Document requis:</strong> <span id="expectedDocument"></span></p>
+      </div>
+
+      <div class="open-links">
+        <button id="openQuoteBtn" type="button">Ouvrir le devis</button>
+        <button id="openWattuneedBtn" type="button">Ouvrir Wattuneed</button>
+        <button id="openSchemaBtn" type="button">Ouvrir le schema</button>
+        <button id="openClientFolderBtn" type="button">Ouvrir le dossier client</button>
+      </div>
+
+      <form id="caseForm" class="form" novalidate>
+        <label>
+          Source retenue
+          <select id="retainedSource" name="retainedSource" required></select>
+        </label>
+
+        <label>
+          Valeur validee
+          <input id="validatedValue" name="validatedValue" type="text" placeholder="Laisser vide si preuve manquante" />
+        </label>
+
+        <label class="full">
+          Justification
+          <textarea id="justification" name="justification" rows="4" required></textarea>
+        </label>
+
+        <label>
+          Document de reference
+          <input id="referenceDocument" name="referenceDocument" type="text" required />
+        </label>
+
+        <label>
+          Nom du validateur
+          <input id="validatorName" name="validatorName" type="text" required />
+        </label>
+
+        <label>
+          Date de validation
+          <input id="validationDate" name="validationDate" type="datetime-local" required />
+        </label>
+
+        <label>
+          Statut final
+          <select id="finalStatus" name="finalStatus" required></select>
+        </label>
+
+        <label class="checkbox">
+          <input id="propagationConfirmed" name="propagationConfirmed" type="checkbox" />
+          Confirmation de propagation (execution differee jusqu a la confirmation finale)
+        </label>
+      </form>
+
+      <div id="errorBox" class="error hidden"></div>
+      <div id="successBox" class="success hidden"></div>
+
+      <div class="actions-main">
+        <button id="saveDraftBtn" type="button">Enregistrer le brouillon</button>
+        <button id="validateCaseBtn" type="button">Valider ce cas</button>
+      </div>
+    </section>
+
+    <section id="finalSection" class="panel hidden">
+      <h2>Recapitulatif final</h2>
+      <p>Ce recapitulatif apparait lorsque les 12 cas sont renseignes.</p>
+      <div id="finalSummary"></div>
+      <label class="checkbox">
+        <input id="finalConfirm" type="checkbox" />
+        Je confirme le lancement final (script de traitement humain)
+      </label>
+      <div class="actions-main">
+        <button id="runFinalBtn" type="button" disabled>Lancer le traitement final</button>
+      </div>
+      <div id="executionResult" class="result hidden"></div>
+    </section>
+  </main>
+
+  <script type="module" src="/js/tools/HumanValidationBlockersV1Page.js"></script>
+</body>
+</html>

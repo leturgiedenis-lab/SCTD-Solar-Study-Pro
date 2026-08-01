@@ -9,7 +9,9 @@ from typing import Any
 
 ALLOWED_FINAL_STATUSES = {
     "Valide conforme",
+    "Validé conforme",
     "Correction technique approuvee",
+    "Correction technique approuvée",
     "En attente fiche technique",
     "En attente fournisseur",
     "En attente visite chantier",
@@ -153,23 +155,39 @@ def _is_critical(field: str) -> bool:
     return field in CRITICAL_FIELDS
 
 
+def _normalize_status(value: str) -> str:
+    lowered = str(value or "").strip().lower()
+    if lowered == "validé conforme":
+        return "Valide conforme"
+    if lowered == "correction technique approuvée":
+        return "Correction technique approuvee"
+    return str(value or "").strip()
+
+
+def _form_value(form: dict[str, Any], *keys: str) -> Any:
+    for key in keys:
+        if key in form:
+            return form.get(key)
+    return None
+
+
 def _validate_human_form(card: dict[str, Any], form: dict[str, Any]) -> None:
-    status = str(form.get("statutFinal") or "").strip()
+    status = _normalize_status(str(_form_value(form, "statutFinal", "finalStatus") or ""))
     if status not in ALLOWED_FINAL_STATUSES:
         raise ValueError("Statut final invalide.")
 
     if not str(form.get("justification") or "").strip():
         raise ValueError("Justification obligatoire.")
 
-    if not str(form.get("validateur") or "").strip():
+    if not str(_form_value(form, "validateur", "validatorName") or "").strip():
         raise ValueError("Validateur obligatoire.")
 
-    source = str(form.get("sourceRetenue") or "").strip()
+    source = str(_form_value(form, "sourceRetenue", "retainedSource") or "").strip()
     if source not in {"ElectricalGraph", "devis", "Wattuneed", "CRM", "PDF", "dossier_poseur", "Consuel"}:
         raise ValueError("Source retenue invalide.")
 
     field = str(card.get("champ") or "")
-    if _is_critical(field) and not str(form.get("documentReference") or "").strip():
+    if _is_critical(field) and not str(_form_value(form, "documentReference", "referenceDocument") or "").strip():
         raise ValueError("Document de reference obligatoire pour valeur critique.")
 
 
@@ -183,8 +201,9 @@ def apply_human_validation(card: dict[str, Any], form: dict[str, Any], *, versio
     _validate_human_form(card, form)
 
     dossier = str(card.get("referenceDossier") or "")
-    status = str(form.get("statutFinal") or "")
-    confirm = bool(form.get("confirmationExplicite") is True)
+    status = _normalize_status(str(_form_value(form, "statutFinal", "finalStatus") or ""))
+    confirm_value = _form_value(form, "confirmationExplicite", "propagationConfirmed")
+    confirm = bool(confirm_value is True)
 
     graph_version = None
     propagation = {
@@ -202,20 +221,20 @@ def apply_human_validation(card: dict[str, Any], form: dict[str, Any], *, versio
         }
 
     old_value = card.get("valeursSources", {}).get("devis")
-    new_value = form.get("valeurValidee")
+    new_value = _form_value(form, "valeurValidee", "validatedValue")
 
     return {
         "rowId": card.get("rowId"),
         "client": card.get("client"),
         "referenceDossier": dossier,
         "champ": card.get("champ"),
-        "sourceRetenue": form.get("sourceRetenue"),
+        "sourceRetenue": _form_value(form, "sourceRetenue", "retainedSource"),
         "ancienneValeur": old_value,
         "nouvelleValeur": new_value,
         "justification": form.get("justification"),
-        "documentReference": form.get("documentReference"),
-        "validateur": form.get("validateur"),
-        "date": form.get("date") or _now_iso(),
+        "documentReference": _form_value(form, "documentReference", "referenceDocument"),
+        "validateur": _form_value(form, "validateur", "validatorName"),
+        "date": _form_value(form, "date", "validationDate") or _now_iso(),
         "statutFinal": status,
         "graphVersion": graph_version,
         "propagation": propagation,

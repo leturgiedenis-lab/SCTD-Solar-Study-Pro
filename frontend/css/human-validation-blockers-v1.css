@@ -1,0 +1,210 @@
+:root {
+  --bg: #f6f3ea;
+  --card: #fffaf0;
+  --ink: #1f2a2c;
+  --accent: #8a3b12;
+  --accent-2: #006b70;
+  --line: #d8cbb7;
+  --ok: #0a7a42;
+  --err: #a80f25;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: "Segoe UI", "Trebuchet MS", sans-serif;
+  color: var(--ink);
+  background:
+    radial-gradient(circle at 10% 10%, #efe2cc 0%, transparent 45%),
+    radial-gradient(circle at 85% 20%, #e5edd6 0%, transparent 40%),
+    var(--bg);
+}
+
+.page {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 24px;
+}
+
+.hero {
+  background: linear-gradient(120deg, #f7ead1, #d8ebe4);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 18px;
+}
+
+.hero h1 {
+  margin: 0;
+  font-size: 1.8rem;
+}
+
+.subtitle {
+  margin: 8px 0 0;
+}
+
+.progress {
+  margin-top: 12px;
+  padding: 10px;
+  border-radius: 10px;
+  background: #fff;
+  border: 1px solid var(--line);
+  font-weight: 600;
+}
+
+.panel {
+  margin-top: 16px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 16px;
+}
+
+.hidden {
+  display: none;
+}
+
+.panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.counter {
+  font-size: 0.92rem;
+  color: #504f4b;
+}
+
+.actions-inline,
+.open-links,
+.actions-main {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+button {
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink);
+  border-radius: 10px;
+  padding: 10px 12px;
+  cursor: pointer;
+}
+
+button:hover {
+  border-color: var(--accent-2);
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.grid.meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(180px, 1fr));
+  gap: 10px;
+  margin: 14px 0;
+}
+
+.grid.meta div {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px;
+}
+
+.grid.meta span {
+  display: block;
+  font-size: 0.8rem;
+  color: #5f5f5f;
+}
+
+.rule-box {
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  padding: 10px;
+  background: #fff;
+  margin-bottom: 10px;
+}
+
+.form {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(200px, 1fr));
+  gap: 10px;
+}
+
+.form label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.form label.full {
+  grid-column: 1 / -1;
+}
+
+.form input,
+.form select,
+.form textarea {
+  font: inherit;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px;
+  background: #fff;
+}
+
+.checkbox {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  font-weight: 500;
+}
+
+.error,
+.success,
+.result {
+  margin-top: 12px;
+  padding: 10px;
+  border-radius: 10px;
+}
+
+.error {
+  border: 1px solid #f1b2bc;
+  background: #ffe8ec;
+  color: var(--err);
+}
+
+.success {
+  border: 1px solid #a9e0c1;
+  background: #e8fff1;
+  color: var(--ok);
+}
+
+.result {
+  border: 1px solid #b7d4f1;
+  background: #eef7ff;
+}
+
+@media (max-width: 760px) {
+  .page {
+    padding: 12px;
+  }
+
+  .panel-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .grid.meta,
+  .form {
+    grid-template-columns: 1fr;
+  }
+}
