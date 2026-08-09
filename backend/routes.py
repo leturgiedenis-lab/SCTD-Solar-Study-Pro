@@ -1394,7 +1394,7 @@ async def simulator_prospects_list_route(
     """Liste les prospects créés via le simulateur public (source = simulateur-solaire)."""
     import json as _json
     from backend.models import Client, CrmClientProfile, Projet
-    from sqlalchemy import select
+    from sqlalchemy import or_, select
     from sqlalchemy.orm import joinedload
 
     rows_q = (
@@ -1402,6 +1402,7 @@ async def simulator_prospects_list_route(
             select(Client, CrmClientProfile)
             .join(CrmClientProfile, CrmClientProfile.client_id == Client.id)
             .where(CrmClientProfile.lead_origin == "simulateur-solaire")
+            .where(or_(CrmClientProfile.workflow_status.is_(None), CrmClientProfile.workflow_status != "Sans suite"))
             .order_by(CrmClientProfile.date_creation.desc())
             .limit(200)
         )

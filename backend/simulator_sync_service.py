@@ -220,7 +220,9 @@ def _upsert_profile(
     profile.validated_fields_json = json.dumps(merged, ensure_ascii=False)
     profile.lead_origin = "simulateur-solaire"
     profile.last_updated_by = "simulator-sync"
-    profile.workflow_status = str(payload.get("status") or ("À rappeler" if payload.get("callbackRequested") else "Nouveau"))
+    existing_status = str(profile.workflow_status or "").strip()
+    if existing_status != "Sans suite":
+        profile.workflow_status = str(payload.get("status") or ("À rappeler" if payload.get("callbackRequested") else "Nouveau"))
     profile.notes = _build_notes(snapshot)
     profile.annual_consumption_kwh = int(snapshot.get("annualConsumptionKwh") or 0) or None
     profile.housing_type = str(snapshot.get("roofType") or "").capitalize() or None

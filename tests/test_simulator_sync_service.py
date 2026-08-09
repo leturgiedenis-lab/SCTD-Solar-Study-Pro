@@ -93,3 +93,21 @@ def test_sync_remote_simulator_prospects_imports_and_deduplicates() -> None:
         assert get_last_simulator_sync_at(db) == "2026-08-09T11:00:00+00:00"
     finally:
         db.close()
+
+
+def test_sync_keeps_local_sans_suite_status() -> None:
+    db = _make_session()
+    try:
+        initial = sync_remote_simulator_prospects(db, _remote_payload("2026-08-09T10:00:00+00:00"))
+        assert initial["imported"] == 1
+
+        client = db.execute(select(Client).limit(1)).scalar_one()
+        profile = db.execute(select(CrmClientProfile).where(CrmClientProfile.client_id == client.id)).scalar_one()
+        profile.workflow_status = "Sans suite"
+        db.commit()
+
+        sync_remote_simulator_prospects(db, _remote_payload("2026-08-09T11:00:00+00:00", price=12990))
+        profile = db.execute(select(CrmClientProfile).where(CrmClientProfile.client_id == client.id)).scalar_one()
+        assert profile.workflow_status == "Sans suite"
+    finally:
+        db.close()
