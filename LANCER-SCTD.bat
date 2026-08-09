@@ -1,3 +1,4 @@
 @echo off
 cd /d "%~dp0"
-call LANCER-SCTD-V40.bat
+start "" /min wscript //nologo "LANCER-SCTD.vbs"
+exit /b 0

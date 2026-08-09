@@ -1,5 +1,5 @@
 const OFFICIAL_LOGO_MAP = {
-  main: "/assets/logo-officiel.jpg"
+  main: "/assets/logo-sctd-client.png"
 };
 
 export function getOfficialSctdLogoUrl(variant = "main") {

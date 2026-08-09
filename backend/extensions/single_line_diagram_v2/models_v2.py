@@ -13,7 +13,11 @@ class EquipmentNodeV2:
     model: str
     category: str
     power: float | None
+    source: str = ""
+    label: str = ""
     technical: dict[str, Any] = field(default_factory=dict)
+    inputs: list[str] = field(default_factory=list)
+    outputs: list[str] = field(default_factory=list)
     quoteLink: dict[str, Any] | None = None
     wattuneedLink: dict[str, Any] | None = None
     installerLink: dict[str, Any] | None = None
@@ -42,6 +46,8 @@ class LayoutNodeV2:
     y: float
     width: float
     height: float
+    layer: int = 0
+    order: int = 0
 
 
 @dataclass

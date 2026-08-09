@@ -7,9 +7,7 @@
       {% for annex in annexes %}
       <article class="annex-item">
         <h3>{{ annex.title }}</h3>
-        {% if annex.imageUrl %}
-          <img class="annex-image" src="{{ annex.imageUrl }}" alt="{{ annex.title }}">
-        {% endif %}
+        <img class="annex-image" src="{{ annex.imageUrl }}" alt="{{ annex.title }}">
       </article>
       {% endfor %}
     </div>

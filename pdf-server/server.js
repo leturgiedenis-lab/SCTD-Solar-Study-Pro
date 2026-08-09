@@ -12,6 +12,8 @@ import { PdfDiagnostics } from "./server/pdf/chromium-v2/PdfDiagnostics.js";
 import { PdfPipeline } from "./server/pdf/chromium-v2/PdfPipeline.js";
 import { PdfTemporaryFileService } from "./server/pdf/chromium/PdfTemporaryFileService.js";
 import { PdfMergeService } from "./server/pdf/chromium/PdfMergeService.js";
+import { PdfJobSemaphore } from "./server/pdf/runtime/PdfJobSemaphore.js";
+import { parsePositiveInt } from "./server/pdf/runtime/PdfJobRuntimeUtils.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -20,6 +22,8 @@ const templatesDir = path.join(__dirname, "server", "pdf", "templates");
 
 const app = express();
 const port = Number(process.env.PDF_SERVER_PORT || 4174);
+const maxConcurrentPdfJobs = parsePositiveInt(process.env.MAX_CONCURRENT_PDF_JOBS || "1", 1);
+const pdfJobQueueTimeoutMs = parsePositiveInt(process.env.PDF_JOB_QUEUE_TIMEOUT_MS || "120000", 120000);
 const frontendBaseUrl = process.env.SCTD_FRONTEND_BASE_URL || "http://127.0.0.1:8000";
 const allowedOrigins = new Set([
   "http://127.0.0.1:8000",
@@ -54,7 +58,10 @@ const nunjucksEnv = nunjucks.configure(templatesDir, {
   express: app
 });
 
-const browserPool = new BrowserPool();
+const browserPool = new BrowserPool({
+  maxBrowsers: maxConcurrentPdfJobs
+});
+const pdfSemaphore = new PdfJobSemaphore(maxConcurrentPdfJobs);
 const assetResolver = new AssetResolver({
   rootDir,
   frontendBaseUrl,
@@ -82,8 +89,17 @@ const pdfService = new PdfPipeline({
 });
 
 app.use("/api/pdf/assets", express.static(templatesDir));
-app.use("/api/pdf", createPdfRouter({ pdfService }));
+app.use("/api/pdf", createPdfRouter({
+  pdfService,
+  browserPool,
+  pdfSemaphore,
+  rootDir,
+  queueTimeoutMs: pdfJobQueueTimeoutMs,
+  memoryAuditEnabled: String(process.env.PDF_MEMORY_AUDIT || "").toLowerCase() === "true"
+}));
 
 app.listen(port, () => {
+  console.log(`[pdf-server] MAX_CONCURRENT_PDF_JOBS=${maxConcurrentPdfJobs}`);
+  console.log(`[pdf-server] PDF_JOB_QUEUE_TIMEOUT_MS=${pdfJobQueueTimeoutMs}`);
   console.log(`[pdf-server] listening on http://127.0.0.1:${port}`);
 });

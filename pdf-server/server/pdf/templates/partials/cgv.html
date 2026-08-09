@@ -1,7 +1,9 @@
 <section class="pdf-page">
   <div class="pdf-page__content">
-    {% set moduleTitle = "Conditions générales de vente" %}
+    {% set moduleTitle = "Conditions générales" %}
     {% include "partials/header.html" %}
+    <h2 class="pdf-section-title">Conditions générales de vente</h2>
+    <p class="cgv-lead">Les présentes conditions s'appliquent au devis et aux prestations SCTD INDUSTRIES. En cas de contradiction, les clauses particulières du devis signé prévalent.</p>
     <div class="cgv-content">{{ quote.termsHtml | safe }}</div>
   </div>
   {% include "partials/footer.html" %}

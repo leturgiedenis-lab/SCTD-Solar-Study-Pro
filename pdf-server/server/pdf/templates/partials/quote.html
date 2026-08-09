@@ -19,12 +19,12 @@
         {% if client.email %}{{ client.email }}{% endif %}
       </div>
     </div>
-    <div class="quote-meta-box" style="margin-top:5mm;">
+    <div class="quote-meta-box">
       <p><strong>Référence :</strong> {{ quote.number }}</p>
       <p><strong>Date :</strong> {{ quote.date }}</p>
-      <p><strong>Validité :</strong> {{ quote.validUntil }}</p>
+      {% if quote.validUntil %}<p><strong>Validité :</strong> {{ quote.validUntil }}</p>{% endif %}
     </div>
-    <table class="quote-table" style="margin-top:6mm;">
+    <table class="quote-table">
       <thead>
         <tr>
           <th class="table-col-number">N°</th>
@@ -34,33 +34,61 @@
           <th class="table-col-unit-price">Prix unitaire</th>
           <th class="table-col-vat">TVA</th>
           <th class="table-col-total">Total HT</th>
+          <th class="table-col-total-ttc">Total TTC</th>
         </tr>
       </thead>
       <tbody>
         {% for line in quote.lines %}
         <tr>
-          <td>{{ line.lineNumber }}</td>
+          <td class="quote-table__cell--number">{{ line.lineNumber }}</td>
           <td class="quote-table__description">
             <div class="quote-line-title">{{ line.title }}</div>
             {% if line.reference %}<div class="quote-line-reference">Référence : {{ line.reference }}</div>{% endif %}
             {% if line.description %}<div class="quote-line-description">{{ line.description }}</div>{% endif %}
-            {% if line.bullets.length %}
-              <ul class="quote-line-bullets">
-                {% for bullet in line.bullets %}
-                <li>{{ bullet }}</li>
-                {% endfor %}
-              </ul>
-            {% endif %}
           </td>
-          <td>{{ line.quantity }}</td>
-          <td>{{ line.unit }}</td>
-          <td>{{ line.unitPrice }}</td>
-          <td>{{ line.vatRate }} %</td>
-          <td>{{ line.totalExcludingTax }}</td>
+          <td class="quote-table__cell--qty">{{ line.quantityLabel or line.quantity }}</td>
+          <td class="quote-table__cell--unit">{{ line.unit }}</td>
+          <td class="quote-table__cell--money">{{ line.unitPrice }}</td>
+          <td class="quote-table__cell--vat">{{ line.vatRateLabel or (line.vatRate ~ " %") }}</td>
+          <td class="quote-table__cell--money">{{ line.totalExcludingTax }}</td>
+          <td class="quote-table__cell--money">{{ line.totalIncludingTax }}</td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
+
+    <h2 class="pdf-section-title">Totaux et conditions de paiement</h2>
+    <div class="quote-summary-grid">
+      <section class="quote-payment">
+        <h3>Conditions de paiement</h3>
+        {% for item in quote.paymentSchedule %}
+          {% if item.amount %}
+          <p>{{ item.label }} : <strong>{{ item.amount }}</strong></p>
+          {% endif %}
+        {% endfor %}
+      </section>
+      <section class="quote-totals">
+        <h3>Totaux</h3>
+        <p>Total HT : <strong>{{ quote.subtotalExcludingTax or "Non renseigne" }}</strong></p>
+        <p>TVA : <strong>{{ quote.taxAmount or "Non renseigne" }}</strong></p>
+        <p>Total TTC : <strong>{{ quote.totalIncludingTax or "Non renseigne" }}</strong></p>
+        {% if quote.totalIncludingTax %}
+        <div class="quote-totals__net">NET À PAYER : {{ quote.totalIncludingTax }}</div>
+        {% endif %}
+      </section>
+    </div>
+
+    <h2 class="pdf-section-title">Validation et signatures</h2>
+    <div class="signature-grid signature-group">
+      <div>
+        <h3>Signature client</h3>
+        <div class="signature-box">
+          Acceptation du devis sans reserve, bon pour accord<br><br>
+          Lieu de signature : ____________________<br>
+          Date : ____ / ____ / ________
+        </div>
+      </div>
+    </div>
   </div>
   {% include "partials/footer.html" %}
 </section>

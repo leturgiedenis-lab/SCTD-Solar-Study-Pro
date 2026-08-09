@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Declaration Prealable</title>
+  <link rel="stylesheet" href="http://127.0.0.1:4174/api/pdf/assets/core/tokens.css">
+  <link rel="stylesheet" href="http://127.0.0.1:4174/api/pdf/assets/core/components.css">
+  <link rel="stylesheet" href="http://127.0.0.1:4174/api/pdf/assets/core/tables.css">
+  <link rel="stylesheet" href="http://127.0.0.1:4174/api/pdf/assets/core/charts.css">
+  <link rel="stylesheet" href="http://127.0.0.1:4174/api/pdf/assets/core/quote.css">
+  <link rel="stylesheet" href="http://127.0.0.1:4174/api/pdf/assets/core/cgv.css">
+  <link rel="stylesheet" href="http://127.0.0.1:4174/api/pdf/assets/core/annexes.css">
+  <link rel="stylesheet" href="http://127.0.0.1:4174/api/pdf/assets/core/print.css">
+</head>
+<body>
+  <main class="pdf-document" data-document-type="dp-mairie">
+    
+      <section class="pdf-page sctd-cover sctd-cover--technical" data-pdf-page="cover">
+  <div class="pdf-page__content sctd-cover__content">
+    <header class="sctd-cover__header">
+      <div class="sctd-cover__brand-mark">
+        
+          <img src="/assets/logo-sctd-client.png" alt="Logo SCTD INDUSTRIES">
+        
+      </div>
+      <div class="sctd-cover__titles">
+        <p class="sctd-cover__kicker">SCTD INDUSTRIES</p>
+        <h1>Declaration Prealable</h1>
+        <h2>SCTD Solar Study Pro</h2>
+        <p class="sctd-cover__strapline">Etude, conception et gestion de projets photovoltaiques</p>
+      </div>
+    </header>
+
+    <section class="sctd-cover__hero ">
+      
+        <img src="/assets/test-900x900.png" alt="Visuel projet photovoltaïque">
+      
+      
+        <div class="sctd-cover__software-badge">Logiciel concu et developpe par SCTD INDUSTRIES</div>
+      
+    </section>
+
+    <section class="sctd-cover__body">
+      
+
+      
+        <section class="sctd-cover__benefits" aria-label="Benefices dossier">
+          
+            <article class="sctd-cover__benefit">
+              <div class="sctd-cover__benefit-icon">E</div>
+              <h3>ETUDE PERSONNALISEE</h3>
+              <p>Chaque projet est etudie selon le batiment, la consommation et les objectifs du client.</p>
+            </article>
+          
+            <article class="sctd-cover__benefit">
+              <div class="sctd-cover__benefit-icon">C</div>
+              <h3>CONCEPTION TECHNIQUE</h3>
+              <p>Calepinage, materiel, production et schemas sont centralises dans un meme environnement.</p>
+            </article>
+          
+            <article class="sctd-cover__benefit">
+              <div class="sctd-cover__benefit-icon">D</div>
+              <h3>DOSSIER COHERENT</h3>
+              <p>Les differentes pieces sont generees a partir des memes donnees projet.</p>
+            </article>
+          
+            <article class="sctd-cover__benefit">
+              <div class="sctd-cover__benefit-icon">S</div>
+              <h3>SUIVI SCTD INDUSTRIES</h3>
+              <p>Le projet reste organise depuis l&#39;etude jusqu&#39;a la realisation.</p>
+            </article>
+          
+        </section>
+      
+
+      <section class="sctd-cover__project-box" aria-label="Informations dossier">
+        <div><span>CLIENT</span><strong>JEAN DUPONT</strong></div>
+        <div><span>PROJET</span><strong>Installation photovoltaique 9,00 kWc</strong></div>
+        <div><span>ADRESSE</span><strong>12 rue Exemple, 01000 Bourg-en-Bresse</strong></div>
+        <div><span>REFERENCE</span><strong>SCTD-2026-XXXX</strong></div>
+        <div><span>DOCUMENT</span><strong>Declaration Prealable</strong></div>
+        <div><span>VERSION</span><strong>V1</strong></div>
+        <div><span>DATE</span><strong>01/08/2026</strong></div>
+      </section>
+
+      <section class="sctd-cover__software-module" aria-label="SCTD Solar Study Pro">
+        <p>SCTD SOLAR STUDY PRO</p>
+        <strong>Une solution metier developpee par SCTD INDUSTRIES pour concevoir, documenter et suivre les projets photovoltaiques.</strong>
+        <small>Version du logiciel : V40</small>
+      </section>
+    </section>
+  </div>
+</section>
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+  </main>
+
+  <script>
+    (function () {
+      function applyPageNumbers() {
+        const pages = Array.from(document.querySelectorAll('.pdf-page'));
+        pages.forEach((page, index) => {
+          const target = page.querySelector('[data-page-number]');
+          if (target) {
+            target.textContent = `Page ${index + 1} / ${pages.length}`;
+          }
+        });
+      }
+
+      window.addEventListener('load', async () => {
+        if (document.fonts && document.fonts.ready) {
+          await document.fonts.ready;
+        }
+        applyPageNumbers();
+        document.documentElement.dataset.pdfReady = 'true';
+      });
+    }());
+  </script>
+</body>
+</html>

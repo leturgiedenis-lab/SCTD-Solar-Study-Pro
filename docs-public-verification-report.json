@@ -1,0 +1,142 @@
+﻿{
+    "summary":  {
+                    "checkedAtUtc":  "2026-08-06T08:27:12.5781422Z",
+                    "host":  "docs.sctd-industries.fr",
+                    "manifestPath":  "docs-public-manifest.json",
+                    "total":  6,
+                    "okCount":  0,
+                    "failCount":  6,
+                    "dnsOk":  false,
+                    "tlsOk":  false
+                },
+    "dns":  {
+                "ok":  false,
+                "addresses":  [
+
+                              ],
+                "cnames":  [
+
+                           ],
+                "error":  "docs.sctd-industries.fr : Le nom DNS n’existe pas"
+            },
+    "tls":  {
+                "ok":  false,
+                "subject":  "",
+                "issuer":  "",
+                "notBeforeUtc":  "",
+                "notAfterUtc":  "",
+                "thumbprint":  "",
+                "expired":  true,
+                "error":  "Exception lors de l\u0027appel de « Connect » avec « 2 » argument(s) : « Hôte inconnu »"
+            },
+    "checks":  [
+                   {
+                       "documentId":  "utilisation-d-une-centrale-solaire-photovoltaique",
+                       "publicUrl":  "https://docs.sctd-industries.fr/guides/guide-pratique-solaire-photovoltaique.pdf",
+                       "http200":  false,
+                       "statusCode":  null,
+                       "finalUrl":  "",
+                       "contentType":  "",
+                       "contentLengthHeader":  "",
+                       "localRedirectDetected":  false,
+                       "containsLocalToken":  false,
+                       "downloadedSizeBytes":  0,
+                       "sha256Expected":  "2084c8e05d3bcd9df2a3c2b711e8952216149600c8b6b25e187907a63b651e8b",
+                       "sha256Downloaded":  "",
+                       "hashMatchesSource":  false,
+                       "mimeLooksPdf":  false,
+                       "ok":  false,
+                       "error":  "Le nom distant n\u0027a pas pu être résolu: \u0027docs.sctd-industries.fr\u0027"
+                   },
+                   {
+                       "documentId":  "guide-onduleur-deye-hybride",
+                       "publicUrl":  "https://docs.sctd-industries.fr/onduleurs/guide-deye-hybride.pdf",
+                       "http200":  false,
+                       "statusCode":  null,
+                       "finalUrl":  "",
+                       "contentType":  "",
+                       "contentLengthHeader":  "",
+                       "localRedirectDetected":  false,
+                       "containsLocalToken":  false,
+                       "downloadedSizeBytes":  0,
+                       "sha256Expected":  "ca0b30f5c52644f2d26c60fa6372371bbcef8f7c6dc74a1e5ccd8cf6fe34ec52",
+                       "sha256Downloaded":  "",
+                       "hashMatchesSource":  false,
+                       "mimeLooksPdf":  false,
+                       "ok":  false,
+                       "error":  "Le nom distant n\u0027a pas pu être résolu: \u0027docs.sctd-industries.fr\u0027"
+                   },
+                   {
+                       "documentId":  "onduleur-centralise-ou-micro-onduleur",
+                       "publicUrl":  "https://docs.sctd-industries.fr/onduleurs/onduleur-centralise-ou-micro-onduleur.pdf",
+                       "http200":  false,
+                       "statusCode":  null,
+                       "finalUrl":  "",
+                       "contentType":  "",
+                       "contentLengthHeader":  "",
+                       "localRedirectDetected":  false,
+                       "containsLocalToken":  false,
+                       "downloadedSizeBytes":  0,
+                       "sha256Expected":  "3083d792bc490ff8871c4812192318a1da41adb3a76823ea29ca08bde38fb924",
+                       "sha256Downloaded":  "",
+                       "hashMatchesSource":  false,
+                       "mimeLooksPdf":  false,
+                       "ok":  false,
+                       "error":  "Le nom distant n\u0027a pas pu être résolu: \u0027docs.sctd-industries.fr\u0027"
+                   },
+                   {
+                       "documentId":  "pack-serenite-restez-couvert-sur-les-pertes-financi-res",
+                       "publicUrl":  "https://docs.sctd-industries.fr/sav/pack-serenite-pertes-financieres.pdf",
+                       "http200":  false,
+                       "statusCode":  null,
+                       "finalUrl":  "",
+                       "contentType":  "",
+                       "contentLengthHeader":  "",
+                       "localRedirectDetected":  false,
+                       "containsLocalToken":  false,
+                       "downloadedSizeBytes":  0,
+                       "sha256Expected":  "3d71eccdeeb6a5bfc3e4e4cb3f3c24c64a40a567163297b0b34cf08f53665cbf",
+                       "sha256Downloaded":  "",
+                       "hashMatchesSource":  false,
+                       "mimeLooksPdf":  false,
+                       "ok":  false,
+                       "error":  "Le nom distant n\u0027a pas pu être résolu: \u0027docs.sctd-industries.fr\u0027"
+                   },
+                   {
+                       "documentId":  "guide-des-garanties",
+                       "publicUrl":  "https://docs.sctd-industries.fr/garanties/guide-des-garanties.pdf",
+                       "http200":  false,
+                       "statusCode":  null,
+                       "finalUrl":  "",
+                       "contentType":  "",
+                       "contentLengthHeader":  "",
+                       "localRedirectDetected":  false,
+                       "containsLocalToken":  false,
+                       "downloadedSizeBytes":  0,
+                       "sha256Expected":  "715264c342bcc70b4e40d14378d0ca2d6b16cc84f1368fbe465014987e60f4d4",
+                       "sha256Downloaded":  "",
+                       "hashMatchesSource":  false,
+                       "mimeLooksPdf":  false,
+                       "ok":  false,
+                       "error":  "Le nom distant n\u0027a pas pu être résolu: \u0027docs.sctd-industries.fr\u0027"
+                   },
+                   {
+                       "documentId":  "evolution-batterie-de-votre-installation",
+                       "publicUrl":  "https://docs.sctd-industries.fr/batteries/evolution-batterie-installation.pdf",
+                       "http200":  false,
+                       "statusCode":  null,
+                       "finalUrl":  "",
+                       "contentType":  "",
+                       "contentLengthHeader":  "",
+                       "localRedirectDetected":  false,
+                       "containsLocalToken":  false,
+                       "downloadedSizeBytes":  0,
+                       "sha256Expected":  "35e55e9cf7d14fac9bf7440177099fcffb36820b4cd159c1c9ad6f36b1a233ea",
+                       "sha256Downloaded":  "",
+                       "hashMatchesSource":  false,
+                       "mimeLooksPdf":  false,
+                       "ok":  false,
+                       "error":  "Le nom distant n\u0027a pas pu être résolu: \u0027docs.sctd-industries.fr\u0027"
+                   }
+               ]
+}

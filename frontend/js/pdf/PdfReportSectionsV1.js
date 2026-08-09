@@ -1117,6 +1117,52 @@ export async function renderPdfTermsSectionV1(pdfContext, reportData) {
   });
 }
 
+export async function renderPdfResourcesSectionV1(pdfContext, reportData) {
+  const { doc, layout } = pdfContext;
+  addSectionTitleV1(doc, layout, "Ressources et documents utiles");
+
+  const intro = [
+    "Cette page centralise les documents supplementaires utiles au client pour completer le devis.",
+    "Les liens publics et les PDF internes du catalogue sont repertories ci-dessous."
+  ];
+  intro.forEach((line) => {
+    ensurePdfSpaceV1(doc, layout, 8, { sectionTitle: "Ressources et documents utiles" });
+    text(doc, line, layout.x, layout.y + 4);
+    layout.y += 6;
+  });
+
+  const resources = Array.isArray(reportData?.terms?.resourceDocuments)
+    ? reportData.terms.resourceDocuments
+    : [];
+
+  if (!resources.length) {
+    ensurePdfSpaceV1(doc, layout, 14, { sectionTitle: "Ressources et documents utiles" });
+    text(doc, "Aucun document supplementaire selectionne pour ce dossier.", layout.x, layout.y + 5);
+    layout.y += 10;
+    return;
+  }
+
+  resources.forEach((resource, index) => {
+    ensurePdfSpaceV1(doc, layout, 22, { sectionTitle: "Ressources et documents utiles" });
+    doc.setFont("helvetica", "bold");
+    text(doc, `${index + 1}. ${String(resource?.title || "Document utile")}`, layout.x, layout.y + 4);
+    doc.setFont("helvetica", "normal");
+    const details = [
+      `Type: ${String(resource?.resourceType || "document")}`,
+      String(resource?.description || ""),
+      resource?.publicUrl ? `Lien public: ${resource.publicUrl}` : "Lien public: non renseigne",
+      resource?.fileUrl ? `PDF interne: ${resource.fileUrl}` : "PDF interne: non importe"
+    ].filter(Boolean);
+    details.forEach((line) => {
+      const wrapped = wrapText(doc, line, layout.contentWidth - 4);
+      ensurePdfSpaceV1(doc, layout, wrapped.length * 4 + 2, { sectionTitle: "Ressources et documents utiles" });
+      doc.text(wrapped, layout.x + 2, layout.y + 4);
+      layout.y += wrapped.length * 4 + 1;
+    });
+    layout.y += 3;
+  });
+}
+
 export async function renderPdfAnnexesSectionV1(pdfContext, reportData) {
   const { doc, layout } = pdfContext;
   addSectionTitleV1(doc, layout, "Annexes techniques");

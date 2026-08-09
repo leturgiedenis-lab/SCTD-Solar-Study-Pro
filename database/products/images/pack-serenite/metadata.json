@@ -1,0 +1,18 @@
+{
+  "sourceFilename": "pack-serenite.jpg",
+  "category": "Autres",
+  "subCategory": "Autres",
+  "brand": "",
+  "model": "",
+  "productName": "PACK SERENITE",
+  "sourceType": "user_upload",
+  "sha256": "b169ab9d29a1844fc53006bfeb1f4373f976658620fa36f0715ca8268b6829d6",
+  "importedAt": "2026-08-05T16:29:21.124713+00:00",
+  "originalWidth": 1200,
+  "originalHeight": 900,
+  "mainImagePath": "main.webp",
+  "thumbnailPath": "thumbnail.webp",
+  "isProduct": true,
+  "isResource": false,
+  "validated": true
+}

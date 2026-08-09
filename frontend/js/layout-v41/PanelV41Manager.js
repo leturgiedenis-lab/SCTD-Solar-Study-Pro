@@ -36,6 +36,110 @@ function normalizeOrientation(orientation) {
   return String(orientation).toLowerCase() === "landscape" ? "landscape" : "portrait";
 }
 
+function normalizeInclinationToDegreesV41(value, unit = "percent") {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) {
+    return 0;
+  }
+
+  const normalizedUnit = String(unit || "percent").toLowerCase();
+  let degrees = 0;
+
+  if (normalizedUnit === "percent" || normalizedUnit === "%") {
+    degrees = (Math.atan(Math.abs(parsed) / 100) * 180) / Math.PI;
+  } else if (normalizedUnit === "deg" || normalizedUnit === "degree" || normalizedUnit === "degrees") {
+    degrees = Math.abs(parsed);
+  } else {
+    // Unknown unit: keep backwards-compatible safe behavior.
+    degrees = 0;
+  }
+
+  return Math.max(0, Math.min(89.9, degrees));
+}
+
+function unitVectorFromAngleDegV41(angleDeg) {
+  const radians = (Number(angleDeg) * Math.PI) / 180;
+  return {
+    x: Math.cos(radians),
+    y: Math.sin(radians)
+  };
+}
+
+function computeProjectedAxisVectorV41({ axisDeg, roofSlopeAxisDeg, inclinationDeg }) {
+  const axis = unitVectorFromAngleDegV41(axisDeg);
+  const slopeAxis = unitVectorFromAngleDegV41(roofSlopeAxisDeg);
+  const slopePerpendicular = {
+    x: -slopeAxis.y,
+    y: slopeAxis.x
+  };
+
+  const inclinationRad = (Number(inclinationDeg) * Math.PI) / 180;
+  const slopeScale = Math.cos(inclinationRad);
+
+  const alongSlope = axis.x * slopeAxis.x + axis.y * slopeAxis.y;
+  const perpendicularToSlope = axis.x * slopePerpendicular.x + axis.y * slopePerpendicular.y;
+
+  return {
+    x: slopeAxis.x * alongSlope * slopeScale + slopePerpendicular.x * perpendicularToSlope,
+    y: slopeAxis.y * alongSlope * slopeScale + slopePerpendicular.y * perpendicularToSlope
+  };
+}
+
+function computePanelTopViewProjectionV41({
+  physicalWidthM,
+  physicalLengthM,
+  inclinationDeg,
+  panelRotationDeg = 0,
+  roofSlopeAxisDeg = 90
+} = {}) {
+  const widthMeters = Number(physicalWidthM);
+  const lengthMeters = Number(physicalLengthM);
+  if (!Number.isFinite(widthMeters) || widthMeters <= 0 || !Number.isFinite(lengthMeters) || lengthMeters <= 0) {
+    throw new Error("[PANEL_V41_PROJECTION] dimensions physiques invalides");
+  }
+
+  const tiltDegrees = normalizeInclinationToDegreesV41(inclinationDeg, "degrees");
+  const widthAxisProjectedUnit = computeProjectedAxisVectorV41({
+    axisDeg: Number(panelRotationDeg),
+    roofSlopeAxisDeg: Number(roofSlopeAxisDeg),
+    inclinationDeg: tiltDegrees
+  });
+  const lengthAxisProjectedUnit = computeProjectedAxisVectorV41({
+    axisDeg: Number(panelRotationDeg) + 90,
+    roofSlopeAxisDeg: Number(roofSlopeAxisDeg),
+    inclinationDeg: tiltDegrees
+  });
+
+  const widthVectorMeters = {
+    x: widthAxisProjectedUnit.x * widthMeters,
+    y: widthAxisProjectedUnit.y * widthMeters
+  };
+  const lengthVectorMeters = {
+    x: lengthAxisProjectedUnit.x * lengthMeters,
+    y: lengthAxisProjectedUnit.y * lengthMeters
+  };
+
+  const projectedWidthMeters = Math.hypot(widthVectorMeters.x, widthVectorMeters.y);
+  const projectedLengthMeters = Math.hypot(lengthVectorMeters.x, lengthVectorMeters.y);
+  const footprintSpanXMeters = Math.abs(widthVectorMeters.x) + Math.abs(lengthVectorMeters.x);
+  const footprintSpanYMeters = Math.abs(widthVectorMeters.y) + Math.abs(lengthVectorMeters.y);
+
+  return {
+    inclinationDeg: tiltDegrees,
+    panelRotationDeg: Number(panelRotationDeg) || 0,
+    roofSlopeAxisDeg: Number(roofSlopeAxisDeg) || 0,
+    physicalWidthMeters: widthMeters,
+    physicalLengthMeters: lengthMeters,
+    projectedWidthMeters,
+    projectedLengthMeters,
+    widthVectorMeters,
+    lengthVectorMeters,
+    footprintSpanXMeters,
+    footprintSpanYMeters,
+    slopeAxis: "perpendicular-to-ridge"
+  };
+}
+
 function slopePercentToRadiansV41(slopePercent) {
   const value = Number(slopePercent);
   if (!Number.isFinite(value)) {
@@ -46,7 +150,7 @@ function slopePercentToRadiansV41(slopePercent) {
 }
 
 function slopePercentToDegreesV41(slopePercent) {
-  return (slopePercentToRadiansV41(slopePercent) * 180) / Math.PI;
+  return normalizeInclinationToDegreesV41(slopePercent, "percent");
 }
 
 function projectLengthOnHorizontalPlaneV41(realLengthMeters, slopePercent) {
@@ -71,19 +175,27 @@ function getRoofSlopePercentV41(roof) {
   return Number.isFinite(value) ? Math.abs(value) : 0;
 }
 
+// Lecture en degrés — source de vérité V41. Migration depuis slopePercent si slopeDegrees absent.
+function getRoofSlopeDegreesV41(roof) {
+  if (Number.isFinite(Number(roof?.slopeDegrees))) {
+    return Math.max(0, Math.min(89.9, Math.abs(Number(roof.slopeDegrees))));
+  }
+  return slopePercentToDegreesV41(getRoofSlopePercentV41(roof));
+}
+
 function getPhysicalPanelDimensionsV41(panelConfig = {}) {
   const lengthMeters = Number(
-    panelConfig.lengthMeters
-    ?? panelConfig.heightMeters
+    panelConfig.physicalLengthMeters
     ?? panelConfig.moduleLengthMeters
-    ?? panelConfig.physicalLengthMeters
+    ?? panelConfig.lengthMeters
+    ?? panelConfig.heightMeters
     ?? DEFAULT_PANEL_DIMENSIONS_V41.lengthMeters
   );
 
   const widthMeters = Number(
-    panelConfig.widthMeters
+    panelConfig.physicalWidthMeters
     ?? panelConfig.moduleWidthMeters
-    ?? panelConfig.physicalWidthMeters
+    ?? panelConfig.widthMeters
     ?? DEFAULT_PANEL_DIMENSIONS_V41.widthMeters
   );
 
@@ -112,21 +224,33 @@ function getPanelLocalDimensionsV41({ orientation, physicalLengthMeters, physica
   };
 }
 
-function getProjectedPanelDimensionsV41({ orientation, physicalLengthMeters, physicalWidthMeters, slopePercent }) {
+function getProjectedPanelDimensionsV41({ orientation, physicalLengthMeters, physicalWidthMeters, slopeDegrees, slopePercent }) {
+  // slopeDegrees is the canonical unit; slopePercent is accepted for legacy callers.
+  const angleDeg = Number.isFinite(Number(slopeDegrees))
+    ? Math.max(0, Math.min(89.9, Number(slopeDegrees)))
+    : slopePercentToDegreesV41(Number.isFinite(Number(slopePercent)) ? Number(slopePercent) : 0);
   const local = getPanelLocalDimensionsV41({
     orientation,
     physicalLengthMeters,
     physicalWidthMeters
   });
-
-  const projectedWidthMeters = local.localWidthMeters;
-  const projectedHeightMeters = projectLengthOnHorizontalPlaneV41(local.localHeightMeters, slopePercent);
+  const projection = computePanelTopViewProjectionV41({
+    physicalWidthM: local.localWidthMeters,
+    physicalLengthM: local.localHeightMeters,
+    inclinationDeg: angleDeg,
+    panelRotationDeg: 0,
+    roofSlopeAxisDeg: 90
+  });
 
   return {
     realWidthMeters: local.localWidthMeters,
     realHeightMeters: local.localHeightMeters,
-    projectedWidthMeters,
-    projectedHeightMeters,
+    projectedWidthMeters: projection.footprintSpanXMeters,
+    projectedHeightMeters: projection.footprintSpanYMeters,
+    projectedWidthAxisMeters: projection.projectedWidthMeters,
+    projectedHeightAxisMeters: projection.projectedLengthMeters,
+    projectedWidthVectorMeters: projection.widthVectorMeters,
+    projectedHeightVectorMeters: projection.lengthVectorMeters,
     slopeAxis: "perpendicular-to-ridge"
   };
 }
@@ -480,6 +604,61 @@ function createPanelGeometryFromLocalFrameV41({ frame, centerLayerPoint, panelWi
   ];
 
   return localCorners.map((corner) => {
+    const layerPoint = window.L.point(
+      centerLayerPoint.x + frame.axisX.x * corner.x + frame.axisY.x * corner.y,
+      centerLayerPoint.y + frame.axisX.y * corner.x + frame.axisY.y * corner.y
+    );
+    return map.layerPointToLatLng(layerPoint);
+  });
+}
+
+function createProjectedPanelGeometryFromLocalFrameV41({
+  frame,
+  centerLayerPoint,
+  widthVectorMeters,
+  lengthVectorMeters,
+  pixelsPerMeter,
+  map
+}) {
+  if (!frame || !centerLayerPoint || !map?.layerPointToLatLng || !window?.L) {
+    return [];
+  }
+
+  const pixelScaleX = Number(pixelsPerMeter?.x) || 0;
+  const pixelScaleY = Number(pixelsPerMeter?.y) || 0;
+  if (!(pixelScaleX > 0) || !(pixelScaleY > 0)) {
+    return [];
+  }
+
+  const widthPx = {
+    x: Number(widthVectorMeters?.x || 0) * pixelScaleX,
+    y: Number(widthVectorMeters?.y || 0) * pixelScaleY
+  };
+  const lengthPx = {
+    x: Number(lengthVectorMeters?.x || 0) * pixelScaleX,
+    y: Number(lengthVectorMeters?.y || 0) * pixelScaleY
+  };
+
+  const cornersLocalPx = [
+    {
+      x: (-widthPx.x - lengthPx.x) / 2,
+      y: (-widthPx.y - lengthPx.y) / 2
+    },
+    {
+      x: (widthPx.x - lengthPx.x) / 2,
+      y: (widthPx.y - lengthPx.y) / 2
+    },
+    {
+      x: (widthPx.x + lengthPx.x) / 2,
+      y: (widthPx.y + lengthPx.y) / 2
+    },
+    {
+      x: (-widthPx.x + lengthPx.x) / 2,
+      y: (-widthPx.y + lengthPx.y) / 2
+    }
+  ];
+
+  return cornersLocalPx.map((corner) => {
     const layerPoint = window.L.point(
       centerLayerPoint.x + frame.axisX.x * corner.x + frame.axisY.x * corner.y,
       centerLayerPoint.y + frame.axisX.y * corner.x + frame.axisY.y * corner.y
@@ -896,13 +1075,19 @@ function normalizePanelModel(raw, roofId) {
   const dimensions = getOrientationDimensions(orientation);
   const latLng = normalizeLatLng(raw?.latLng);
   const latLngs = normalizePanelGeometryLatLngs(raw?.latLngs ?? raw?.geometry ?? raw?.polygon ?? null);
+  // slopeDegrees is the canonical unit for V41. Migrate from slopeAngleDeg or slopePercent for legacy panels.
+  const slopeDegrees = Number.isFinite(Number(raw?.slopeDegrees))
+    ? Number(raw.slopeDegrees)
+    : (Number.isFinite(Number(raw?.slopeAngleDeg))
+      ? Number(raw.slopeAngleDeg)
+      : slopePercentToDegreesV41(getRoofSlopePercentV41(raw)));
   const slopePercent = getRoofSlopePercentV41(raw);
   const physical = getPhysicalPanelDimensionsV41(raw || {});
   const projected = getProjectedPanelDimensionsV41({
     orientation,
     physicalLengthMeters: physical.lengthMeters,
     physicalWidthMeters: physical.widthMeters,
-    slopePercent
+    slopeDegrees
   });
 
   return {
@@ -918,8 +1103,9 @@ function normalizePanelModel(raw, roofId) {
     physicalWidthMeters: toFiniteNumber(raw?.physicalWidthMeters, physical.widthMeters),
     projectedWidthMeters: toFiniteNumber(raw?.projectedWidthMeters, projected.projectedWidthMeters),
     projectedHeightMeters: toFiniteNumber(raw?.projectedHeightMeters, projected.projectedHeightMeters),
-    slopePercent,
-    slopeAngleDeg: toFiniteNumber(raw?.slopeAngleDeg, slopePercentToDegreesV41(slopePercent)),
+    slopeDegrees: toFiniteNumber(raw?.slopeDegrees ?? raw?.slopeAngleDeg, slopeDegrees),
+    slopePercent: toFiniteNumber(raw?.slopePercent, slopePercent),
+    slopeAngleDeg: toFiniteNumber(raw?.slopeAngleDeg, slopeDegrees),
     powerWp: Number.isFinite(Number(raw?.powerWp)) ? Number(raw.powerWp) : null,
     gridLocalX: Number.isFinite(Number(raw?.gridLocalX)) ? Number(raw.gridLocalX) : null,
     gridLocalY: Number.isFinite(Number(raw?.gridLocalY)) ? Number(raw.gridLocalY) : null,
@@ -1274,6 +1460,9 @@ export class PanelV41Manager {
           physicalWidthMeters: Object.prototype.hasOwnProperty.call(item || {}, "physicalWidthMeters")
             ? toFiniteNumber(item.physicalWidthMeters, panel.physicalWidthMeters)
             : panel.physicalWidthMeters,
+          slopeDegrees: Object.prototype.hasOwnProperty.call(item || {}, "slopeDegrees")
+            ? toFiniteNumber(item.slopeDegrees, panel.slopeDegrees ?? panel.slopeAngleDeg ?? 0)
+            : (panel.slopeDegrees ?? panel.slopeAngleDeg ?? 0),
           slopePercent: Object.prototype.hasOwnProperty.call(item || {}, "slopePercent")
             ? toFiniteNumber(item.slopePercent, panel.slopePercent)
             : panel.slopePercent,
@@ -1711,14 +1900,22 @@ export class PanelV41Manager {
 
     const requested = Math.max(0, Math.floor(toFiniteNumber(options.requestedCount, 0)));
     const orientation = normalizeOrientation(options.orientation);
-    const slopePercent = getRoofSlopePercentV41(roof);
-    const slopeAngleDeg = slopePercentToDegreesV41(slopePercent);
+    // slopeDegrees is the new canonical unit. Accept legacy slopePercent for backward compat.
+    const slopeDegrees = Number.isFinite(Number(options?.slopeDegrees))
+      ? Math.abs(Number(options.slopeDegrees))
+      : (Number.isFinite(Number(options?.slopePercent))
+        ? slopePercentToDegreesV41(Math.abs(Number(options.slopePercent)))
+        : getRoofSlopeDegreesV41(roof));
+    roof.slopeDegrees = slopeDegrees;
+    const slopeAngleDeg = slopeDegrees;
+    const slopePercent = Math.tan(slopeDegrees * Math.PI / 180) * 100;
+    roof.slopePercent = slopePercent;
     const physicalDimensions = getPhysicalPanelDimensionsV41(options.panelConfig || {});
     const projectedDimensions = getProjectedPanelDimensionsV41({
       orientation,
       physicalLengthMeters: physicalDimensions.lengthMeters,
       physicalWidthMeters: physicalDimensions.widthMeters,
-      slopePercent
+      slopeDegrees
     });
     const horizontalSpacing = toFiniteNumber(options.horizontalSpacingMeters, this.layoutDefaults.horizontalSpacingMeters);
     const verticalSpacing = toFiniteNumber(options.verticalSpacingMeters, this.layoutDefaults.verticalSpacingMeters);
@@ -1923,7 +2120,25 @@ export class PanelV41Manager {
             map
           });
 
-          if (geometry.length >= 3) {
+          const projectedGeometry = createProjectedPanelGeometryFromLocalFrameV41({
+            frame,
+            centerLayerPoint,
+            widthVectorMeters: projectedDimensions.projectedWidthVectorMeters,
+            lengthVectorMeters: projectedDimensions.projectedHeightVectorMeters,
+            pixelsPerMeter,
+            map
+          });
+
+          if (projectedGeometry.length >= 3) {
+            candidatePanels.push({
+              rowIndex,
+              columnIndex,
+              localX,
+              localY,
+              centerLatLng,
+              geometry: projectedGeometry
+            });
+          } else if (geometry.length >= 3) {
             candidatePanels.push({
               rowIndex,
               columnIndex,
@@ -1991,6 +2206,7 @@ export class PanelV41Manager {
         physicalWidthMeters: physicalDimensions.widthMeters,
         projectedWidthMeters: projectedDimensions.projectedWidthMeters,
         projectedHeightMeters: projectedDimensions.projectedHeightMeters,
+        slopeDegrees,
         slopePercent,
         slopeAngleDeg,
         locked: false,
@@ -2047,6 +2263,7 @@ export class PanelV41Manager {
         physicalWidthMeters: physicalDimensions.widthMeters,
         projectedWidthMeters: projectedDimensions.projectedWidthMeters,
         projectedHeightMeters: projectedDimensions.projectedHeightMeters,
+        slopeDegrees,
         slopePercent,
         slopeAngleDeg,
         locked: false,
@@ -2208,6 +2425,159 @@ export class PanelV41Manager {
     };
   }
 
+  reprojectPanelsForRoofInclination(roofId, options = {}) {
+    const roof = this.getRoofById(roofId);
+    if (!roof) {
+      return {
+        roofId: String(roofId ?? ""),
+        requestedCount: 0,
+        updatedCount: 0,
+        rejectedCount: 0,
+        reason: "roof-not-found"
+      };
+    }
+
+    const map = options?.map || null;
+    if (!map?.latLngToLayerPoint || !map?.layerPointToLatLng || !window?.L) {
+      return {
+        roofId: String(roof.id),
+        requestedCount: 0,
+        updatedCount: 0,
+        rejectedCount: 0,
+        reason: "map-not-available"
+      };
+    }
+
+    const panels = this.ensureRoofPanels(roof).filter((panel) => panel?.locked !== true);
+    if (!panels.length) {
+      return {
+        roofId: String(roof.id),
+        requestedCount: 0,
+        updatedCount: 0,
+        rejectedCount: 0,
+        reason: "no-panels"
+      };
+    }
+
+    const slopeDegrees = Number.isFinite(Number(options?.slopeDegrees))
+      ? Math.abs(Number(options.slopeDegrees))
+      : (Number.isFinite(Number(options?.slopePercent))
+        ? slopePercentToDegreesV41(Math.abs(Number(options.slopePercent)))
+        : getRoofSlopeDegreesV41(roof));
+    roof.slopeDegrees = slopeDegrees;
+    const slopeAngleDeg = slopeDegrees;
+    const slopePercent = Math.tan(slopeDegrees * Math.PI / 180) * 100;
+    roof.slopePercent = slopePercent;
+
+    const frame = createRoofFrameV41({ roof, map });
+    if (!frame) {
+      return {
+        roofId: String(roof.id),
+        requestedCount: panels.length,
+        updatedCount: 0,
+        rejectedCount: panels.length,
+        reason: "local-frame-missing"
+      };
+    }
+
+    const pixelsPerMeter = getPixelsPerMeterV41({
+      referenceLatLng: frame.originLatLng,
+      map
+    });
+
+    if (!(Number(pixelsPerMeter?.x) > 0) || !(Number(pixelsPerMeter?.y) > 0)) {
+      return {
+        roofId: String(roof.id),
+        requestedCount: panels.length,
+        updatedCount: 0,
+        rejectedCount: panels.length,
+        reason: "pixels-per-meter-invalid"
+      };
+    }
+
+    const roofAxisAngleDeg = Number(frame.angleDeg) || 0;
+    const updates = [];
+
+    panels.forEach((panel) => {
+      const physical = getPhysicalPanelDimensionsV41(panel || {});
+      const local = getPanelLocalDimensionsV41({
+        orientation: panel?.orientation,
+        physicalLengthMeters: physical.lengthMeters,
+        physicalWidthMeters: physical.widthMeters
+      });
+
+      const absoluteRotationDeg = Number.isFinite(Number(panel?.rotationDeg))
+        ? Number(panel.rotationDeg)
+        : roofAxisAngleDeg;
+      const relativeRotationDeg = absoluteRotationDeg - roofAxisAngleDeg;
+
+      const projection = computePanelTopViewProjectionV41({
+        physicalWidthM: local.localWidthMeters,
+        physicalLengthM: local.localHeightMeters,
+        inclinationDeg: slopeAngleDeg,
+        panelRotationDeg: relativeRotationDeg,
+        roofSlopeAxisDeg: 90
+      });
+
+      const centerLatLng = normalizeLatLng(panel?.latLng) || getGeometryCenter(panel?.latLngs ?? panel?.geometry ?? null);
+      if (!centerLatLng) {
+        return;
+      }
+
+      const centerLayerPoint = map.latLngToLayerPoint(centerLatLng);
+      const geometry = createProjectedPanelGeometryFromLocalFrameV41({
+        frame,
+        centerLayerPoint,
+        widthVectorMeters: projection.widthVectorMeters,
+        lengthVectorMeters: projection.lengthVectorMeters,
+        pixelsPerMeter,
+        map
+      });
+
+      if (!Array.isArray(geometry) || geometry.length < 3) {
+        return;
+      }
+
+      updates.push({
+        panelId: String(panel.id),
+        latLng: centerLatLng,
+        geometry,
+        widthMeters: projection.footprintSpanXMeters,
+        heightMeters: projection.footprintSpanYMeters,
+        projectedWidthMeters: projection.footprintSpanXMeters,
+        projectedHeightMeters: projection.footprintSpanYMeters,
+        physicalLengthMeters: physical.lengthMeters,
+        physicalWidthMeters: physical.widthMeters,
+        slopeDegrees,
+        slopePercent,
+        slopeAngleDeg
+      });
+    });
+
+    if (!updates.length) {
+      return {
+        roofId: String(roof.id),
+        requestedCount: panels.length,
+        updatedCount: 0,
+        rejectedCount: panels.length,
+        reason: "no-updates-built"
+      };
+    }
+
+    const updatedPanelIds = this.updatePanelGeometries(updates);
+    const updatedCount = Array.isArray(updatedPanelIds) ? updatedPanelIds.length : 0;
+
+    return {
+      roofId: String(roof.id),
+      requestedCount: updates.length,
+      updatedCount,
+      rejectedCount: Math.max(0, updates.length - updatedCount),
+      slopePercent,
+      slopeAngleDeg,
+      updatedPanelIds: Array.isArray(updatedPanelIds) ? updatedPanelIds : []
+    };
+  }
+
   getPanelCornersLatLng(panel, map = null) {
     const roof = this.getRoofById(panel?.roofId);
     if (!roof) {
@@ -2247,6 +2617,7 @@ export class PanelV41Manager {
       physicalWidthMeters: panel.physicalWidthMeters,
       projectedWidthMeters: panel.projectedWidthMeters,
       projectedHeightMeters: panel.projectedHeightMeters,
+      slopeDegrees: panel.slopeDegrees ?? panel.slopeAngleDeg ?? 0,
       slopePercent: panel.slopePercent,
       slopeAngleDeg: panel.slopeAngleDeg,
       powerWp: Number.isFinite(Number(panel.powerWp)) ? Number(panel.powerWp) : null,
@@ -2298,5 +2669,8 @@ export class PanelV41Manager {
 export {
   PANEL_DIMENSIONS_METERS,
   PANEL_V41_GAP_METERS,
-  PANEL_LAYOUT_DEFAULTS
+  PANEL_LAYOUT_DEFAULTS,
+  normalizeInclinationToDegreesV41,
+  computePanelTopViewProjectionV41,
+  getRoofSlopeDegreesV41
 };

@@ -11,4 +11,24 @@
   .pdf-page {
     margin: 0;
   }
+
+  .pdf-section-title,
+  h3,
+  h4 {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  img,
+  figure,
+  .pdf-card,
+  .quote-totals,
+  .quote-payment,
+  .signature-group,
+  .annex-item,
+  .production-chart,
+  tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
 }

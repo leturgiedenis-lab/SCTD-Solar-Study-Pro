@@ -60,9 +60,11 @@
 
 .crm-clients-table-v1 td,
 .crm-clients-table-v1 th {
-  padding: 11px 12px;
+  padding: 7px 9px;
   border-bottom: 1px solid #e7ece9;
   vertical-align: middle;
+  line-height: 1.2;
+  font-size: 0.82rem;
 }
 
 .crm-clients-table-v1 tbody tr:hover {
@@ -80,8 +82,8 @@
   background: #eaf2ff;
   color: #1f4f9a;
   border-radius: 999px;
-  padding: 0.2rem 0.55rem;
-  font-size: 0.8rem;
+  padding: 0.12rem 0.44rem;
+  font-size: 0.74rem;
   white-space: nowrap;
 }
 
@@ -98,13 +100,14 @@
 
 .crm-client-actions-v1 {
   display: flex;
-  gap: 0.3rem;
-  flex-wrap: wrap;
+  gap: 0.2rem;
+  flex-wrap: nowrap;
 }
 
 .crm-client-actions-v1 .secondary-action {
-  padding: 0.2rem 0.42rem;
-  font-size: 0.74rem;
+  padding: 0.12rem 0.35rem;
+  font-size: 0.7rem;
+  line-height: 1.1;
 }
 
 .crm-table-sort-button-v1 {

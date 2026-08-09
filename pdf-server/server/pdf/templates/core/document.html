@@ -15,41 +15,56 @@
 </head>
 <body>
   <main class="pdf-document" data-document-type="{{ document.type }}">
+    {% if modules.cover and cover.enabled %}
+      {% include "partials/cover-sctd-v1.html" %}
+    {% endif %}
+
     {% if modules.company %}
       {% include "partials/company.html" %}
     {% endif %}
 
     {% if modules.summary %}
+      <!-- PDF_SECTION_START:summary -->
       {% include "partials/project-summary.html" %}
+      <!-- PDF_SECTION_END:summary -->
     {% endif %}
 
     {% if modules.layout and project.hasRenderableLayout %}
+      <!-- PDF_SECTION_START:panel_layout -->
       {% include "partials/layout.html" %}
+      <!-- PDF_SECTION_END:panel_layout -->
     {% endif %}
 
     {% if modules.production and production.available %}
+      <!-- PDF_SECTION_START:production -->
       {% include "partials/production.html" %}
+      <!-- PDF_SECTION_END:production -->
     {% endif %}
 
     {% if modules.equipment and equipment.length %}
       {% include "partials/equipment.html" %}
     {% endif %}
 
-    {% if modules.finance and finance.available %}
-      {% include "partials/finance.html" %}
-    {% endif %}
-
-    {% if modules.quote and quote.lines.length %}
-      {% include "partials/quote.html" %}
-      {% include "partials/quote-summary.html" %}
-      {% include "partials/signatures.html" %}
-      {% include "partials/cgv.html" %}
-      {% include "partials/withdrawal-form.html" %}
-    {% endif %}
-
     {% if modules.annexes and annexes.length %}
       {% include "partials/annexes-index.html" %}
     {% endif %}
+
+    {% if modules.finance and financeAllowedByConsumption %}
+      <!-- PDF_SECTION_START:financial_analysis -->
+      {% include "partials/finance.html" %}
+      <!-- PDF_SECTION_END:financial_analysis -->
+    {% endif %}
+
+    {% if modules.quote and quote.lines.length %}
+      <!-- PDF_SECTION_START:quote -->
+      {% include "partials/quote.html" %}
+      {% include "partials/resources-catalog.html" %}
+      {% if quote.hasTerms or quote.termsHtml or quote.hasWithdrawalForm or quote.withdrawalFormHtml %}
+        {% include "partials/cgv-withdrawal.html" %}
+      {% endif %}
+      <!-- PDF_SECTION_END:quote -->
+    {% endif %}
+
   </main>
 
   <script>
@@ -64,10 +79,67 @@
         });
       }
 
+      function computeFillRatio(page) {
+        const content = page.querySelector('.pdf-page__content');
+        if (!content || content.clientHeight <= 0) {
+          return 0;
+        }
+        return Math.min(1, Math.max(0, content.scrollHeight / content.clientHeight));
+      }
+
+      function optimizeSinglePageFit() {
+        const pages = Array.from(document.querySelectorAll('.pdf-page'));
+
+        pages.forEach((page) => {
+          const content = page.querySelector('.pdf-page__content');
+          if (!content) {
+            return;
+          }
+
+          let level = 0;
+          const maxLevel = 6;
+          while (level < maxLevel) {
+            const overflowPx = content.scrollHeight - content.clientHeight;
+            if (overflowPx <= 1) {
+              break;
+            }
+            if (level === 0 && overflowPx > 210) {
+              break;
+            }
+            level += 1;
+            page.dataset.compact = String(level);
+          }
+        });
+
+        // If one page is very sparse and the previous is almost full,
+        // compact the previous page first to pull more content forward.
+        for (let i = 1; i < pages.length; i += 1) {
+          const page = pages[i];
+          const previous = pages[i - 1];
+          const ratio = computeFillRatio(page);
+          const previousRatio = computeFillRatio(previous);
+          if (ratio < 0.4 && previousRatio > 0.82) {
+            const currentLevel = Number(previous.dataset.compact || 0);
+            if (currentLevel < 6) {
+              previous.dataset.compact = String(currentLevel + 1);
+            }
+          }
+        }
+
+        // Align sparse pages content closer to the top when sections are short.
+        pages.forEach((page) => {
+          const ratio = computeFillRatio(page);
+          if (ratio > 0 && ratio < 0.62) {
+            page.dataset.sparse = 'true';
+          }
+        });
+      }
+
       window.addEventListener('load', async () => {
         if (document.fonts && document.fonts.ready) {
           await document.fonts.ready;
         }
+        optimizeSinglePageFit();
         applyPageNumbers();
         document.documentElement.dataset.pdfReady = 'true';
       });

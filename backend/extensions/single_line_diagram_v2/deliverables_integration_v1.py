@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import base64
+import json
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -164,6 +166,26 @@ def _crm_summary_from_bom(bom: dict[str, Any], validation: dict[str, Any]) -> di
     }
 
 
+def _build_schema_json_artifact(twin: dict[str, Any], project_id: str) -> dict[str, Any]:
+    payload = {
+        "projectId": twin.get("projectId") or project_id,
+        "projectReference": twin.get("projectReference") or "",
+        "graph": twin.get("graph") or {},
+        "topology": twin.get("topology") or {},
+        "cables": list(twin.get("cables") or []),
+        "protections": list(twin.get("protections") or []),
+        "validation": twin.get("validation") or {},
+        "billOfMaterial": twin.get("billOfMaterial") or {},
+        "consuel": twin.get("consuel") or {},
+    }
+    raw = json.dumps(payload, ensure_ascii=True, separators=(",", ":")).encode("utf-8")
+    return {
+        "filename": "schema_unifilaire.json",
+        "mimeType": "application/json",
+        "contentBase64": base64.b64encode(raw).decode("ascii"),
+    }
+
+
 def build_digital_twin_deliverables_v1(
     db: Session,
     *,
@@ -185,6 +207,25 @@ def build_digital_twin_deliverables_v1(
     installed_map = _installed_quantities(state)
 
     diffs = _diff_rows(graph_map, quote_map, ordered_map, delivered_map, installed_map)
+    exports = twin.get("exports") if isinstance(twin.get("exports"), dict) else {}
+    schema_artifacts = {
+        "schema_unifilaire.svg": {
+            "filename": "schema_unifilaire.svg",
+            "mimeType": str((exports.get("svg") or {}).get("mimeType") or "image/svg+xml"),
+            "contentBase64": str((exports.get("svg") or {}).get("contentBase64") or ""),
+        },
+        "schema_unifilaire.pdf": {
+            "filename": "schema_unifilaire.pdf",
+            "mimeType": str((exports.get("pdf") or {}).get("mimeType") or "application/pdf"),
+            "contentBase64": str((exports.get("pdf") or {}).get("contentBase64") or ""),
+        },
+        "schema_unifilaire.png": {
+            "filename": "schema_unifilaire.png",
+            "mimeType": str((exports.get("png") or {}).get("mimeType") or "image/png"),
+            "contentBase64": str((exports.get("png") or {}).get("contentBase64") or ""),
+        },
+        "schema_unifilaire.json": _build_schema_json_artifact(twin, project_id),
+    }
 
     pdf_quote_from_graph = [
         {
@@ -232,10 +273,17 @@ def build_digital_twin_deliverables_v1(
         "sourceOfTruth": "ElectricalGraph",
         "graph": twin.get("graph") or {},
         "topology": twin.get("topology") or {},
+        "validation": validation,
         "protections": list(twin.get("protections") or []),
         "cables": list(twin.get("cables") or []),
         "billOfMaterial": bom,
         "consuel": twin.get("consuel") or {},
+        "artifacts": schema_artifacts,
+        "digitalTwinModel": twin.get("digitalTwinModel") or {},
+        "businessAudit": twin.get("businessAudit") or {},
+        "dataLineage": list(twin.get("dataLineage") or []),
+        "schemaBlocked": bool(twin.get("schemaBlocked")),
+        "schemaStatus": str(twin.get("schemaStatus") or "OK"),
         "pdf": {
             "quoteFromGraph": pdf_quote_from_graph,
             "singleLineSvg": twin.get("svg") or "",

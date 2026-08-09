@@ -1,4 +1,5 @@
 import { getOfficialSctdLogoUrl } from "../branding/BrandingManager.js";
+import { normalizeFrenchAddress } from "../pdf-html/SctdPdfSanitizer.js";
 
 function toNumberOrNull(value) {
   const parsed = Number(value);
@@ -8,6 +9,17 @@ function toNumberOrNull(value) {
 function toTextOr(value, fallback = "") {
   const text = String(value ?? "").trim();
   return text || fallback;
+}
+
+function parsePhaseToken(value = "") {
+  const text = String(value || "").toLowerCase();
+  if (/(triph|tri\s*phase|3\s*ph|3p\b)/i.test(text)) {
+    return "triphase";
+  }
+  if (/(mono\s*phase|1\s*ph|1p\b)/i.test(text)) {
+    return "monophase";
+  }
+  return "";
 }
 
 export function createDefaultSingleLineDiagramStateV1() {
@@ -187,7 +199,7 @@ export function buildSingleLineDiagramClientDataV1(context) {
     address,
     postalCode,
     city,
-    fullAddress: [address, postalCode, city].filter(Boolean).join(", ") || "Adresse non renseignée"
+    fullAddress: normalizeFrenchAddress([address, postalCode, city].filter(Boolean).join(" ")) || "Adresse non renseignée"
   };
 }
 
@@ -343,6 +355,17 @@ export function validateSingleLineDiagramDataV1(data) {
     warnings.push("Répartition des strings absente.");
   }
 
+  const inverterPhase = parsePhaseToken(data?.inverter?.phaseType || data?.inverter?.model || "");
+  const acPhase = parsePhaseToken([
+    data?.acProtection?.cabinetReference,
+    data?.acProtection?.breakerPoles,
+    data?.acProtection?.breakerReference,
+    data?.acProtection?.surgeProtectorReference
+  ].join(" "));
+  if (inverterPhase && acPhase && inverterPhase !== acPhase) {
+    warnings.push("AC_PROTECTION_PHASE_WARNING: Vérifiez la compatibilité entre l'onduleur et le coffret AC.");
+  }
+
   return {
     valid: errors.length === 0,
     errors,
@@ -363,6 +386,38 @@ function resolvePanelUnitPowerWp(context, panels) {
   }
 
   return 500;
+}
+
+function inferPanelCountFromQuoteItemsV1(items = []) {
+  return (Array.isArray(items) ? items : []).reduce((sum, item) => {
+    const blob = `${item?.designation || ""} ${item?.description || ""} ${item?.category || ""}`.toLowerCase();
+    if (!(blob.includes("panneau") || blob.includes("panel") || blob.includes("module"))) {
+      return sum;
+    }
+    const qty = Number(item?.quantity || 0);
+    return Number.isFinite(qty) && qty > 0 ? sum + qty : sum;
+  }, 0);
+}
+
+function resolveFallbackPanelCountV1(context) {
+  const projectState = context?.projectState || {};
+  const quote = projectState?.quote || {};
+  const fromQuote = Number(quote?.panelCount);
+  if (Number.isFinite(fromQuote) && fromQuote > 0) {
+    return Math.round(fromQuote);
+  }
+
+  const fromItems = inferPanelCountFromQuoteItemsV1(quote?.items);
+  if (fromItems > 0) {
+    return Math.round(fromItems);
+  }
+
+  const fromProduction = Number(projectState?.production?.totals?.panelCount);
+  if (Number.isFinite(fromProduction) && fromProduction > 0) {
+    return Math.round(fromProduction);
+  }
+
+  return 0;
 }
 
 function buildEquipmentPlaceholders() {
@@ -410,11 +465,14 @@ export function buildSingleLineDiagramDataV1(context) {
   const project = buildSingleLineDiagramProjectDataV1(context);
   const panels = getActivePanelsForSingleLineDiagramV1(context);
   const unitPowerWp = resolvePanelUnitPowerWp(context, panels);
-  const panelCount = panels.length;
-  const installedPowerWp = panels.reduce((sum, panel) => {
-    const power = Number(panel?.powerWp);
-    return sum + (Number.isFinite(power) && power > 0 ? power : unitPowerWp);
-  }, 0);
+  const fallbackPanelCount = resolveFallbackPanelCountV1(context);
+  const panelCount = panels.length > 0 ? panels.length : fallbackPanelCount;
+  const installedPowerWp = panels.length > 0
+    ? panels.reduce((sum, panel) => {
+        const power = Number(panel?.powerWp);
+        return sum + (Number.isFinite(power) && power > 0 ? power : unitPowerWp);
+      }, 0)
+    : panelCount * unitPowerWp;
 
   const selectedPanel = context?.selectedPanel || {};
   const selectedInverter = context?.selectedInverter || {};
@@ -432,7 +490,10 @@ export function buildSingleLineDiagramDataV1(context) {
     quantity: Math.max(1, Number(selectedInverter.quantity) || 1)
   };
 
-  const strings = buildPvStringsV1(panels, inverter);
+  const virtualPanels = panels.length > 0
+    ? panels
+    : Array.from({ length: Math.max(0, panelCount) }, () => ({ deleted: false, valid: true }));
+  const strings = buildPvStringsV1(virtualPanels, inverter);
   const placeholders = buildEquipmentPlaceholders();
 
   return {

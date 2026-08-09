@@ -165,6 +165,14 @@ def _safe_number(value: Any) -> float:
         return 0.0
 
 
+def _to_pdf_cp1252_text_v1(value: Any) -> str:
+    """Normalize PDF text to a Windows-1252 compatible payload without accent loss."""
+    text = str(value or "").replace("\r", " ").replace("\n", " ").strip()
+    if not text:
+        return ""
+    return text.encode("cp1252", errors="replace").decode("cp1252")
+
+
 def _normalize_quote_status_v1(value: Any) -> str:
     probe = _normalize_search_text(value)
     if probe in {"valide", "validated", "valid", "accepte", "accepted", "signe", "signed"}:
@@ -430,6 +438,8 @@ def _aggregate_row_v1(
 
     return {
         "clientId": client.get("id"),
+        "projectId": client.get("projectId"),
+        "projectReference": client.get("projectReference") or client.get("reference"),
         "dossierReference": client.get("projectReference") or client.get("reference"),
         "clientReference": client.get("reference"),
         "fullName": display_name,
@@ -863,6 +873,7 @@ def get_crm_clients_table_v1(
         client_payload = {
             "id": client.id,
             "reference": client.reference,
+            "projectId": project.id if project else None,
             "projectReference": project.reference if project else client.reference,
             "firstName": client.prenom or "",
             "lastName": client.nom or "",
@@ -1072,9 +1083,43 @@ def get_crm_clients_table_v1(
     }
 
 
+def _find_crm_client_row_by_id_v1(db: Session, client_id: str) -> dict[str, Any] | None:
+    """Find a CRM table row by client ID without being limited by a single page."""
+    safe_client_id = str(client_id or "").strip()
+    if not safe_client_id:
+        return None
+
+    page = 1
+    page_size = 200
+    total = None
+    scanned = 0
+
+    while True:
+        data = get_crm_clients_table_v1(db, page=page, page_size=page_size)
+        rows = data.get("rows") if isinstance(data, dict) else []
+        rows = rows if isinstance(rows, list) else []
+
+        target = next((row for row in rows if str(row.get("clientId") or "") == safe_client_id), None)
+        if target is not None:
+            return target
+
+        if total is None:
+            try:
+                total = max(0, int(data.get("total") or 0))
+            except (TypeError, ValueError):
+                total = 0
+
+        scanned += len(rows)
+        if not rows or scanned >= total:
+            break
+
+        page += 1
+
+    return None
+
+
 def get_crm_client_folder_v1(db: Session, client_id: str) -> dict[str, Any]:
-    data = get_crm_clients_table_v1(db, page=1, page_size=500)
-    target = next((row for row in data["rows"] if row.get("clientId") == client_id), None)
+    target = _find_crm_client_row_by_id_v1(db, client_id)
     if target is None:
         raise LookupError("Client introuvable pour le dossier CRM V1.")
 
@@ -2052,8 +2097,9 @@ def export_installer_dossier_v2(
         raise ValueError("Format export supporte: pdf ou zip.")
 
     if export_format_norm == "pdf":
-        client_name = str(payload.get("client", {}).get("name") or "Client")[:60].replace("(", " ").replace(")", " ")
-        project_ref = str(payload.get("meta", {}).get("projectReference") or "N/A")[:60]
+        client_name = _to_pdf_cp1252_text_v1(str(payload.get("client", {}).get("name") or "Client")[:60]).replace("(", "[").replace(")", "]")
+        project_ref = _to_pdf_cp1252_text_v1(str(payload.get("meta", {}).get("projectReference") or "N/A")[:60]).replace("(", "[").replace(")", "]")
+        generated_at = _to_pdf_cp1252_text_v1(now_iso).replace("(", "[").replace(")", "]")
         pdf_lines = [
             "BT",
             "/F1 12 Tf",
@@ -2062,10 +2108,10 @@ def export_installer_dossier_v2(
             "0 -20 Td",
             f"(Client: {client_name}) Tj",
             "0 -20 Td",
-            f"(Genere le: {now_iso}) Tj",
+            f"(Généré le: {generated_at}) Tj",
             "ET",
         ]
-        content_stream = "\n".join(pdf_lines).encode("latin-1", errors="ignore")
+        content_stream = "\n".join(pdf_lines).encode("cp1252", errors="replace")
         pdf = (
             b"%PDF-1.4\n"
             b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n"

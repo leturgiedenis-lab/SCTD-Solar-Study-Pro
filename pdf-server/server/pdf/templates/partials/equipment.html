@@ -3,16 +3,24 @@
     {% set moduleTitle = "Matériels sélectionnés" %}
     {% include "partials/header.html" %}
     <h2 class="pdf-section-title">Matériels sélectionnés</h2>
+    <h3 class="pdf-subsection-title">ÉQUIPEMENTS PRINCIPAUX</h3>
     <div class="equipment-grid">
       {% for item in equipment %}
       <article class="equipment-card">
-        <div class="equipment-card__visual">SCTD</div>
+        <div class="equipment-card__visual">
+          {% if item.imageUrl and item.hasRealProductVisual %}
+          <img src="{{ item.imageUrl }}" alt="{{ item.name }}">
+          {% else %}
+          SCTD
+          {% endif %}
+        </div>
         <div>
           <h3>{{ item.name }}</h3>
           {% if item.reference %}<p>Référence : {{ item.reference }}</p>{% endif %}
           <p>Quantité : {{ item.quantity }}</p>
           {% if item.warranty %}<p>Garantie : {{ item.warranty }}</p>{% endif %}
           {% if item.characteristics %}<p>{{ item.characteristics }}</p>{% endif %}
+          {% if item.datasheetUrl %}<p><a href="{{ item.datasheetUrl }}" target="_blank" rel="noopener noreferrer" class="equipment-card__link">Télécharger la fiche technique</a></p>{% endif %}
         </div>
       </article>
       {% endfor %}

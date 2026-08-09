@@ -3,12 +3,22 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .env
+.env.*
 database/*.db
+database/*.db-journal
+database/*.sqlite
+database/*.sqlite3
+database/gmail_imports/
+database/wattuneed/
 .vscode/
 # Sauvegardes locales
 BACKUP_*/
 backup_*/
+backup_after_*/
+backup_targeted_*/
+restore_*/
 diagnostic_backup_*/
+stability_milestones/
 .checkpoint/
 
 # Workspace cleanup (2026-07-31)
@@ -24,9 +34,43 @@ __pycache__/
 .pytest_cache/
 *.pyc
 
+# Données clients — NE JAMAIS VERSIONNER
+database/clients/
+database/devis/
+database/dp_mairie/
+database/documents/
+logs/
+temp/
+
 # Local supplier artifacts (kept local by default)
 database/wattuneed/orders/**/*.pdf
 database/wattuneed/orders/**/raw/
 
 # Local secrets / env
-.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+supabase/
+symbol_library_v1/
+# Fichiers d'état OAuth et données runtime (jamais versionner)
+database/products/google_drive_documents_oauth.json
+database/products/wattuneed_proposals.json
+# Artefacts Vite (build local)
+frontend/.vite/
+# PDFs de prévisualisation locale (pas de valeur dans le dépôt)
+cover_sctd_*.pdf
+cover_sctd_*.png
+cover_sctd_*_updated.pdf
+# Fichiers temporaires de travail
+temp_*.js
+temp_run.txt
+fix_img_section.js
+cleanup_dp6.py
+test-dp6-photomontage.html
+test_engine.mjs
+# Scripts d'automatisation locale (contiennent des chemins absolus Windows)
+.drive-sync-smoke.cmd
+.pytest-drive-sync*
+.run_drive_tests.cmd
+.githooks/

@@ -1,21 +1,42 @@
 :root {
   --pdf-page-width: 210mm;
   --pdf-page-min-height: 297mm;
-  --pdf-padding-top: 18mm;
-  --pdf-padding-right: 16mm;
-  --pdf-padding-bottom: 18mm;
-  --pdf-padding-left: 16mm;
-  --pdf-footer-safe-space: 15mm;
+  --pdf-padding-top: 14mm;
+  --pdf-padding-right: 12mm;
+  --pdf-padding-bottom: 14mm;
+  --pdf-padding-left: 12mm;
+  --pdf-footer-safe-space: 11mm;
   --pdf-footer-bottom: 8mm;
-  --color-primary: #123d32;
-  --color-accent: #24a57a;
-  --color-text: #17251f;
-  --color-muted: #61716c;
-  --color-border: #d7e0dc;
-  --color-surface: #f7faf8;
-  --color-surface-alt: #fafcfb;
+  --color-primary: #0f3f4c;
+  --color-accent: #f08c3a;
+  --color-text: #1a2a2e;
+  --color-muted: #556a70;
+  --color-border: #cfdde1;
+  --color-surface: #eef5f7;
+  --color-surface-alt: #f8fbfc;
   --color-warning: #fff4ed;
   --color-warning-border: #f79009;
   --font-body: "Segoe UI", "Trebuchet MS", sans-serif;
   --font-heading: "Trebuchet MS", "Segoe UI", sans-serif;
+
+  /* Unified PDF type scale */
+  --font-size-title: 16pt;
+  --font-size-section: 12.5pt;
+  --font-size-subtitle: 10.5pt;
+  --font-size-body: 9.5pt;
+  --font-size-table: 8.6pt;
+  --font-size-footnote: 8pt;
+
+  --line-height-body: 1.28;
+  --line-height-dense: 1.18;
+
+  --space-xxs: 0.8mm;
+  --space-xs: 1.5mm;
+  --space-sm: 2.2mm;
+  --space-md: 3mm;
+  --space-lg: 4.5mm;
+
+  /* Dynamic fit controls (default = full quality) */
+  --pdf-body-scale: 1;
+  --pdf-block-spacing-scale: 1;
 }

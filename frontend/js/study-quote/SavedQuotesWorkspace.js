@@ -159,7 +159,12 @@ export function createSavedQuotesWorkspace(options = {}) {
     const addressQuery = normalizeText(state.filters.address);
 
     state.filteredRows = state.rows.filter((row) => {
-      if (!isQuoteVisibleInMainLists(row.statusRaw, state.filters.includeDrafts === true)) return false;
+      // Brouillons inclus si : Statut=Tous, Statut=Brouillon, ou case "Afficher aussi les brouillons" cochée.
+      const effectiveIncludeDrafts =
+        state.filters.status === "all" ||
+        state.filters.status === "Brouillon" ||
+        state.filters.includeDrafts === true;
+      if (!isQuoteVisibleInMainLists(row.statusRaw, effectiveIncludeDrafts)) return false;
       if (clientQuery && !normalizeText(row.clientLabel).includes(clientQuery)) return false;
       if (numberQuery && !normalizeText(row.quoteNumber).includes(numberQuery)) return false;
       if (addressQuery && !normalizeText(row.address).includes(addressQuery)) return false;
@@ -289,7 +294,7 @@ export function createSavedQuotesWorkspace(options = {}) {
     actions.className = "saved-quotes-actions-cell";
 
     actions.appendChild(createActionButton("Ouvrir", "secondary-action", async () => onOpenQuote(row)));
-    actions.appendChild(createActionButton("Modifier", "secondary-action", async () => onEditQuote(row)));
+    actions.appendChild(createActionButton("\u270F Modifier l'\u00e9tude", "primary-action saved-quotes-edit-btn", async () => onEditQuote(row)));
     actions.appendChild(createActionButton("Dupliquer", "secondary-action", async () => onDuplicateQuote(row)));
     actions.appendChild(createActionButton("Utiliser pour DP", "primary-action", async () => onUseQuoteForDp(row)));
     actions.appendChild(createActionButton("Telecharger PDF", "secondary-action", async () => onDownloadQuote(row)));

@@ -1,19 +1,53 @@
-"""FastAPI application entry point."""
+﻿"""FastAPI application entry point."""
 
+import asyncio
+from html import escape
 import logging
+import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend.config import settings
 from backend.database import init_db
+from backend.google_drive_documents import run_google_drive_documents_startup_sync_safe
 from backend.routes import router
 
 logger = logging.getLogger(__name__)
+_FRONTEND_INDEX_PATH = Path(settings.frontend_dir) / "index.html"
+_GOOGLE_MAPS_META_PATTERN = re.compile(r'(<meta\s+name="google-maps-api-key"\s+content=")[^"]*("\s*/?>)', re.IGNORECASE)
+_DOCUMENT_PUBLIC_BASE_URL_META_PATTERN = re.compile(r'(<meta\s+name="document-public-base-url"\s+content=")[^"]*("\s*/?>)', re.IGNORECASE)
+
+# Préfixes d'API autorisés sans authentification en production publique
+_PUBLIC_API_PREFIXES = (
+    "/api/health",
+    "/api/simulator/",
+    "/api/production/pvgis-v1/",
+    # /api/internal/ : NON listé — protégé par token Bearer, pas par le guard SCTD_ENV
+)
+
+
+def _is_internal_api(path: str) -> bool:
+    """Retourne True si la route est une API interne à bloquer en production."""
+    if not path.startswith("/api/"):
+        return False
+    return not any(path.startswith(p) for p in _PUBLIC_API_PREFIXES)
+
+
+async def _google_drive_documents_sync_loop() -> None:
+    interval_minutes = max(1, int(settings.google_drive_sync_interval_minutes or 30))
+    while True:
+        try:
+            await asyncio.to_thread(run_google_drive_documents_startup_sync_safe)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Google Drive documents periodic sync failed")
+        await asyncio.sleep(interval_minutes * 60)
 
 
 @asynccontextmanager
@@ -24,7 +58,15 @@ async def lifespan(_: FastAPI):
     except Exception:
         logger.exception("Echec de l'initialisation de la base de donnees")
         raise
-    yield
+    sync_task = asyncio.create_task(_google_drive_documents_sync_loop())
+    try:
+        yield
+    finally:
+        sync_task.cancel()
+        try:
+            await sync_task
+        except asyncio.CancelledError:
+            pass
 
 
 app = FastAPI(
@@ -42,19 +84,35 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+@app.middleware("http")
+async def production_route_guard(request: Request, call_next):
+    """En production, refuse toutes les routes API internes (non simulateur)."""
+    if settings.sctd_env == "production" and _is_internal_api(request.url.path):
+        return JSONResponse(status_code=403, content={"detail": "Accès non autorisé."})
+    return await call_next(request)
+
+
+def _render_frontend_index_with_runtime_config() -> str:
+    content = _FRONTEND_INDEX_PATH.read_text(encoding="utf-8")
+    api_key = escape(str(settings.google_maps_api_key or "").strip(), quote=True)
+    document_public_base_url = escape(str(settings.document_public_base_url or "").strip(), quote=True)
+    content = _GOOGLE_MAPS_META_PATTERN.sub(rf'\1{api_key}\2', content, count=1)
+    return _DOCUMENT_PUBLIC_BASE_URL_META_PATTERN.sub(rf'\1{document_public_base_url}\2', content, count=1)
+
+
+@app.get("/", include_in_schema=False)
+def frontend_index(_: Request) -> HTMLResponse:
+    return HTMLResponse(content=_render_frontend_index_with_runtime_config())
+
+
+@app.get("/simulateur", include_in_schema=False)
+@app.get("/simulateur/", include_in_schema=False)
+def simulateur_redirect(_: Request) -> HTMLResponse:
+    """URL propre pour le simulateur public : /simulateur → simulator.html."""
+    simulator_path = Path(settings.frontend_dir) / "simulator.html"
+    return HTMLResponse(content=simulator_path.read_text(encoding="utf-8"))
+
+
 app.include_router(router, prefix="/api")
-
-
-@app.get("/dp-mairie{full_path:path}", response_class=HTMLResponse, include_in_schema=False)
-def dp_mairie_frontend_route(full_path: str = "") -> HTMLResponse:
-    index_path = Path(settings.frontend_dir) / "index.html"
-    return HTMLResponse(content=index_path.read_text(encoding="utf-8"))
-
-
-@app.get("/devis/enregistres{full_path:path}", response_class=HTMLResponse, include_in_schema=False)
-def saved_quotes_frontend_route(full_path: str = "") -> HTMLResponse:
-    index_path = Path(settings.frontend_dir) / "index.html"
-    return HTMLResponse(content=index_path.read_text(encoding="utf-8"))
-
-
 app.mount("/", StaticFiles(directory=settings.frontend_dir, html=True), name="frontend")

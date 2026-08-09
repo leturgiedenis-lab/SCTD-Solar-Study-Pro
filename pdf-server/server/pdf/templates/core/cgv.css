@@ -1,13 +1,190 @@
+.cgv-content {
+  font-size: calc(7.7pt * var(--pdf-body-scale));
+  line-height: 1.14;
+  color: var(--color-text);
+  column-count: 2;
+  column-gap: 4mm;
+  column-fill: auto;
+}
+
+.cgv-lead {
+  margin: 0 0 2.5mm;
+  font-size: calc(8.4pt * var(--pdf-body-scale));
+  color: var(--color-muted);
+}
+
+.cgv-content h2,
+.cgv-content h3 {
+  color: var(--color-primary);
+  break-after: avoid;
+  page-break-after: avoid;
+}
+
+.cgv-content p,
+.cgv-content li {
+  orphans: 3;
+  widows: 3;
+}
+
 .terms-article {
-  margin-bottom: 4mm;
+  margin-bottom: 1.4mm;
+  break-inside: auto;
+  page-break-inside: auto;
 }
 
 .terms-article h3 {
   color: var(--color-primary);
-  margin: 0 0 1.5mm;
+  margin: 0 0 .8mm;
+  font-size: calc(8.8pt * var(--pdf-body-scale));
 }
 
 .terms-article p {
   margin: 0;
-  line-height: 1.45;
+  line-height: 1.2;
+}
+
+.equipment-summary {
+  margin: 0 0 2.2mm;
+  color: var(--color-muted);
+  font-size: calc(9pt * var(--pdf-body-scale));
+}
+
+.withdrawal-form-grid {
+  margin-top: 2mm;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2.2mm;
+}
+
+.withdrawal-form-grid h3 {
+  margin: 0 0 1mm;
+  font-size: calc(9pt * var(--pdf-body-scale));
+}
+
+.withdrawal-form-sheet {
+  border: 1px solid var(--color-border);
+  border-radius: 3.2mm;
+  background: #ffffff;
+  padding: 3.2mm;
+}
+
+.withdrawal-form-cell {
+  border: 1px solid var(--color-border);
+  border-radius: 2mm;
+  padding: 2mm;
+  background: var(--color-surface-alt);
+}
+
+.withdrawal-form-cell--wide {
+  grid-column: 1 / -1;
+}
+
+.withdrawal-form-cell p {
+  margin: 0 0 .7mm;
+  font-size: calc(8pt * var(--pdf-body-scale));
+}
+
+.withdrawal-form-lead {
+  margin: 0 0 2.2mm;
+  font-size: calc(8.4pt * var(--pdf-body-scale));
+  color: var(--color-muted);
+}
+
+.withdrawal-title {
+  margin-top: 2.6mm;
+  break-after: avoid;
+  page-break-after: avoid;
+}
+
+.withdrawal-form-table th {
+  width: 36%;
+  white-space: normal;
+  background: var(--color-surface);
+  color: var(--color-primary);
+  font-weight: 700;
+  font-size: calc(8pt * var(--pdf-body-scale));
+}
+
+.withdrawal-form-table td {
+  min-height: 8.5mm;
+  font-size: calc(8pt * var(--pdf-body-scale));
+}
+
+.withdrawal-signature-slot {
+  min-height: 13mm;
+}
+
+.withdrawal-form-legal-note {
+  margin-top: 2.2mm;
+  padding-top: 1.8mm;
+  border-top: 1px dashed var(--color-border);
+  font-size: calc(7.3pt * var(--pdf-body-scale));
+  line-height: 1.16;
+}
+
+.resources-catalog-title {
+  margin: 0 0 1.8mm;
+  font-family: var(--font-heading);
+  font-size: calc(16.5pt * var(--pdf-body-scale));
+  line-height: 1.1;
+  color: var(--color-primary);
+  letter-spacing: -0.01em;
+}
+
+.resources-catalog-list {
+  margin-top: 1.8mm;
+}
+
+.resources-doc-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 2.2mm;
+}
+
+.resources-doc-card {
+  border: 1px solid var(--color-border);
+  border-radius: 2.8mm;
+  background: linear-gradient(180deg, #ffffff 0%, #f8fbfc 100%);
+  padding: 2.6mm;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.resources-doc-card h3 {
+  margin: 0 0 1.2mm;
+  color: var(--color-primary);
+  font-size: calc(10.6pt * var(--pdf-body-scale));
+  line-height: 1.2;
+}
+
+.resources-doc-meta {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: calc(8.6pt * var(--pdf-body-scale));
+}
+
+.resources-doc-description {
+  margin: 1.2mm 0 0;
+  color: var(--color-text);
+  font-size: calc(8.6pt * var(--pdf-body-scale));
+  line-height: 1.25;
+}
+
+.resources-doc-actions {
+  margin-top: 1.8mm;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.5mm;
+}
+
+.resources-doc-link {
+  display: inline-block;
+  text-decoration: underline;
+  color: #0b63ce;
+  font-weight: 700;
+  font-size: calc(8.7pt * var(--pdf-body-scale));
+}
+
+.resources-doc-link--download {
+  color: #0056d6;
 }

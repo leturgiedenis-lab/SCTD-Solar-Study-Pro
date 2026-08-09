@@ -1,0 +1,18 @@
+{
+  "sourceFilename": "shopping-redimensionne-taille-1000x1000.jpeg",
+  "category": "Structure de pose",
+  "subCategory": "Structure de pose",
+  "brand": "",
+  "model": "",
+  "productName": "Structure de pose toiture TUILE",
+  "sourceType": "user_upload",
+  "sha256": "b28faa8e0e18eeb29890c2d2ffe8bee6ad9970e4e6e091653a5f2f64fc961503",
+  "importedAt": "2026-08-01T14:00:10.488323+00:00",
+  "originalWidth": 1000,
+  "originalHeight": 1000,
+  "mainImagePath": "main.webp",
+  "thumbnailPath": "thumbnail.webp",
+  "isProduct": true,
+  "isResource": false,
+  "validated": true
+}

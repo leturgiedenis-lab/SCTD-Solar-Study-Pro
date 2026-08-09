@@ -3,11 +3,21 @@
     {% set moduleTitle = "Synthèse du projet" %}
     {% include "partials/header.html" %}
     <h2 class="pdf-section-title">Synthèse du projet</h2>
+    <section class="project-summary-banner" aria-label="Synthese rapide">
+      <div>
+        <span>Vue d’ensemble</span>
+        <strong>{{ project.powerKwc if project.powerKwc else "À renseigner" }}</strong>
+      </div>
+      <div>
+        <span>Production estimée</span>
+        <strong>{{ production.annualKwh if production.annualKwh else "-" }}</strong>
+      </div>
+    </section>
     <div class="pdf-grid-4">
-      <div class="pdf-kpi"><span class="pdf-kpi__label">Puissance</span><span class="pdf-kpi__value">{{ project.powerKwc if project.powerKwc else "À renseigner" }}</span></div>
-      <div class="pdf-kpi"><span class="pdf-kpi__label">Panneaux</span><span class="pdf-kpi__value">{{ project.panelCount if project.panelCount else "-" }}</span></div>
-      <div class="pdf-kpi"><span class="pdf-kpi__label">Production annuelle</span><span class="pdf-kpi__value">{{ production.annualKwh if production.annualKwh else "-" }}</span></div>
-      <div class="pdf-kpi"><span class="pdf-kpi__label">Économies annuelles</span><span class="pdf-kpi__value">{{ finance.annualSavings if finance.annualSavings else "-" }}</span></div>
+      <div class="pdf-kpi pdf-kpi--green"><span class="pdf-kpi__label">Puissance</span><span class="pdf-kpi__value">{{ project.powerKwc if project.powerKwc else "À renseigner" }}</span></div>
+      <div class="pdf-kpi pdf-kpi--orange"><span class="pdf-kpi__label">Panneaux</span><span class="pdf-kpi__value">{{ project.panelCount if project.panelCount else "-" }}</span></div>
+      <div class="pdf-kpi pdf-kpi--blue"><span class="pdf-kpi__label">Production annuelle</span><span class="pdf-kpi__value">{{ production.annualKwh if production.annualKwh else "-" }}</span></div>
+      <div class="pdf-kpi pdf-kpi--gold"><span class="pdf-kpi__label">Économies annuelles possibles</span><span class="pdf-kpi__value">{{ finance.annualSavings if finance.annualSavings else "-" }}</span></div>
     </div>
     <div class="pdf-grid-2" style="margin-top:6mm;">
       <article class="pdf-card">
@@ -21,8 +31,14 @@
         <h3>Projet</h3>
         <p>Référence : {{ project.reference }}</p>
         <p>Type : {{ project.installationType }}</p>
-        {% if project.orientation %}<p>Orientation : {{ project.orientation }}</p>{% endif %}
-        {% if project.slope %}<p>Pente : {{ project.slope }}</p>{% endif %}
+        {% if project.hasMultipleRoofs and project.roofs.length %}
+          {% for roof in project.roofs %}
+            <p>{{ roof.name }} : {{ roof.orientation if roof.orientation else "-" }}{% if roof.slope and roof.slope != "-" %} | {{ roof.slope }}{% endif %}</p>
+          {% endfor %}
+        {% else %}
+          {% if project.orientation %}<p>Orientation : {{ project.orientation }}</p>{% endif %}
+          {% if project.slope %}<p>Pente : {{ project.slope }}</p>{% endif %}
+        {% endif %}
       </article>
     </div>
     {% if not production.available %}

@@ -1,0 +1,18 @@
+{
+  "sourceFilename": "media-redimensionne-taille-1000x1000.jpeg",
+  "category": "Structure de pose",
+  "subCategory": "Structure de pose",
+  "brand": "",
+  "model": "",
+  "productName": "Structure de pose Ardoise",
+  "sourceType": "user_upload",
+  "sha256": "f2290c2b053e20365a488b1783d0238684210204106d46050c8fcaaf48890ec1",
+  "importedAt": "2026-08-01T14:02:00.267026+00:00",
+  "originalWidth": 1000,
+  "originalHeight": 1000,
+  "mainImagePath": "main.webp",
+  "thumbnailPath": "thumbnail.webp",
+  "isProduct": true,
+  "isResource": false,
+  "validated": true
+}

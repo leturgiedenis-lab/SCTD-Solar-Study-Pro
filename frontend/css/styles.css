@@ -277,6 +277,24 @@ body.is-dragging-panels * {
   min-width: 110px;
 }
 
+.roof-v41-slope-control {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 1px solid #b6d4bf;
+  border-radius: 10px;
+  background: rgba(240, 250, 244, 0.95);
+}
+
+.roof-v41-slope-control .floating-field-block {
+  min-width: 120px;
+}
+
+.roof-v41-slope-control .floating-field-block input {
+  max-width: 100px;
+}
+
 .panel-v41-controls .floating-button {
   min-height: 28px;
   height: 28px;

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="736" height="330" viewBox="0 0 736 330" role="img" aria-label="Tampon SCTD Industries">
+  <rect width="736" height="330" fill="#ffffff"/>
+  <text x="368" y="58" text-anchor="middle" font-family="Arial Black, Impact, sans-serif" font-size="62" font-weight="900" fill="#0f0f10" letter-spacing="1">SCTD INDUSTRIES</text>
+  <line x1="190" y1="66" x2="546" y2="66" stroke="#0f0f10" stroke-width="4"/>
+  <text x="368" y="120" text-anchor="middle" font-family="Times New Roman, Georgia, serif" font-size="52" fill="#111214">699 route des 4 Marronniers</text>
+  <text x="368" y="197" text-anchor="middle" font-family="Times New Roman, Georgia, serif" font-size="52" fill="#111214">74800 St pierre en Faucigny</text>
+  <path d="M84 154 C160 138, 228 176, 318 164 C406 151, 492 179, 648 162" stroke="#1a1b1f" stroke-width="2.4" fill="none" opacity="0.85"/>
+  <path d="M92 213 C188 188, 286 232, 374 213 C450 197, 532 238, 642 218" stroke="#1a1b1f" stroke-width="2.4" fill="none" opacity="0.85"/>
+  <path d="M116 150 C196 214, 262 214, 336 146" stroke="#1a1b1f" stroke-width="2.2" fill="none" opacity="0.75"/>
+  <text x="368" y="300" text-anchor="middle" font-family="Times New Roman, Georgia, serif" font-size="53" fill="#121314">SIRET : 45386482900016</text>
+</svg>

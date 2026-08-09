@@ -32,9 +32,25 @@ class SingleLineDiagramEquipmentMapperV2:
         reference = str(row.get("reference") or row.get("productReference") or row.get("supplierReference") or "").strip()
         sku = str(row.get("sku") or row.get("supplierSku") or row.get("ean") or "").strip()
         brand = str(row.get("brand") or row.get("manufacturer") or "").strip()
-        model = str(row.get("model") or row.get("productName") or row.get("label") or "").strip()
-        category_text = " ".join([reference, sku, brand, model])
-        category = self.rules.detect_category(category_text)
+        model = str(
+            row.get("model")
+            or row.get("productName")
+            or row.get("designation")
+            or row.get("description")
+            or row.get("label")
+            or ""
+        ).strip()
+        category_hint = str(row.get("category") or row.get("productFamily") or row.get("type") or "").strip()
+        category_text = " ".join([
+            reference,
+            sku,
+            brand,
+            model,
+            str(row.get("designation") or "").strip(),
+            str(row.get("description") or "").strip(),
+            category_hint,
+        ])
+        category = self.rules.detect_category(category_text, hinted_category=category_hint)
 
         technical = row.get("technical") if isinstance(row.get("technical"), dict) else {}
         for candidate in ("mpptCount", "voc", "vmp", "isc", "imp", "phaseType", "supportsBattery", "stringCount"):
@@ -62,6 +78,8 @@ class SingleLineDiagramEquipmentMapperV2:
             model=model,
             category=category,
             power=self._extract_power(row),
+            source=source,
+            label=(model or str(row.get("designation") or "").strip() or reference or category),
             technical=technical,
             quoteLink=quote_link,
             wattuneedLink=wattuneed_link,
@@ -78,5 +96,5 @@ class SingleLineDiagramEquipmentMapperV2:
             nodes.append(self._to_node(context.project_id, "installer", row))
 
         # Deduplicate by UUID to keep a single equipment identity in the graph.
-        by_id = {node.uuid: node for node in nodes if node.category != "unknown"}
+        by_id = {node.uuid: node for node in nodes if self.rules.is_supported_category(node.category)}
         return list(by_id.values())

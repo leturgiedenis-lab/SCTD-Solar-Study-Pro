@@ -1,6 +1,7 @@
 import fs from "fs/promises";
 import path from "path";
 import { fileURLToPath } from "url";
+import { runAcPhaseCompatibilityTest } from "./acPhaseCompatibilityTest.js";
 
 const thisFilePath = fileURLToPath(import.meta.url);
 const rootDir = path.resolve(path.dirname(thisFilePath), "..", "..");
@@ -26,7 +27,9 @@ async function main() {
     await assertExists(item);
   }
 
-  console.log(JSON.stringify({ ok: true, checked: required.length }));
+  const acPhaseTest = runAcPhaseCompatibilityTest();
+
+  console.log(JSON.stringify({ ok: true, checked: required.length, acPhaseTest }));
 }
 
 main().catch((error) => {

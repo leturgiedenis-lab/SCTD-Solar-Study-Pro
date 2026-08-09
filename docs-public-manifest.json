@@ -1,0 +1,68 @@
+﻿[
+    {
+        "documentId":  "utilisation-d-une-centrale-solaire-photovoltaique",
+        "title":  "UTILISATION D\u0027UNE CENTRALE SOLAIRE PHOTOVOLTAIQUE",
+        "sourcePath":  "database/products/resources/utilisation-d-une-centrale-solaire-photovoltaique/datasheet.pdf",
+        "publicPath":  "/guides/guide-pratique-solaire-photovoltaique.pdf",
+        "publicUrl":  "https://docs.sctd-industries.fr/guides/guide-pratique-solaire-photovoltaique.pdf",
+        "mimeType":  "application/pdf",
+        "sizeBytes":  480466,
+        "sha256":  "2084c8e05d3bcd9df2a3c2b711e8952216149600c8b6b25e187907a63b651e8b",
+        "active":  true
+    },
+    {
+        "documentId":  "guide-onduleur-deye-hybride",
+        "title":  "GUIDE ONDULEUR DEYE HYBRIDE",
+        "sourcePath":  "database/products/resources/guide-onduleur-deye-hybride/datasheet.pdf",
+        "publicPath":  "/onduleurs/guide-deye-hybride.pdf",
+        "publicUrl":  "https://docs.sctd-industries.fr/onduleurs/guide-deye-hybride.pdf",
+        "mimeType":  "application/pdf",
+        "sizeBytes":  480236,
+        "sha256":  "ca0b30f5c52644f2d26c60fa6372371bbcef8f7c6dc74a1e5ccd8cf6fe34ec52",
+        "active":  true
+    },
+    {
+        "documentId":  "onduleur-centralise-ou-micro-onduleur",
+        "title":  "ONDULEUR CENTRALISE OU MICRO-ONDULEUR ?",
+        "sourcePath":  "database/products/resources/onduleur-centralise-ou-micro-onduleur/datasheet.pdf",
+        "publicPath":  "/onduleurs/onduleur-centralise-ou-micro-onduleur.pdf",
+        "publicUrl":  "https://docs.sctd-industries.fr/onduleurs/onduleur-centralise-ou-micro-onduleur.pdf",
+        "mimeType":  "application/pdf",
+        "sizeBytes":  68781,
+        "sha256":  "3083d792bc490ff8871c4812192318a1da41adb3a76823ea29ca08bde38fb924",
+        "active":  true
+    },
+    {
+        "documentId":  "pack-serenite-restez-couvert-sur-les-pertes-financi-res",
+        "title":  "PACK SERENITE restez couvert sur les pertes financières",
+        "sourcePath":  "database/products/resources/pack-serenite-restez-couvert-sur-les-pertes-financi-res/datasheet.pdf",
+        "publicPath":  "/sav/pack-serenite-pertes-financieres.pdf",
+        "publicUrl":  "https://docs.sctd-industries.fr/sav/pack-serenite-pertes-financieres.pdf",
+        "mimeType":  "application/pdf",
+        "sizeBytes":  151285,
+        "sha256":  "3d71eccdeeb6a5bfc3e4e4cb3f3c24c64a40a567163297b0b34cf08f53665cbf",
+        "active":  true
+    },
+    {
+        "documentId":  "guide-des-garanties",
+        "title":  "GUIDE DES GARANTIES",
+        "sourcePath":  "database/products/resources/guide-des-garanties/datasheet.pdf",
+        "publicPath":  "/garanties/guide-des-garanties.pdf",
+        "publicUrl":  "https://docs.sctd-industries.fr/garanties/guide-des-garanties.pdf",
+        "mimeType":  "application/pdf",
+        "sizeBytes":  686251,
+        "sha256":  "715264c342bcc70b4e40d14378d0ca2d6b16cc84f1368fbe465014987e60f4d4",
+        "active":  true
+    },
+    {
+        "documentId":  "evolution-batterie-de-votre-installation",
+        "title":  "EVOLUTION BATTERIE DE VOTRE INSTALLATION",
+        "sourcePath":  "database/products/resources/evolution-batterie-de-votre-installation/datasheet.pdf",
+        "publicPath":  "/batteries/evolution-batterie-installation.pdf",
+        "publicUrl":  "https://docs.sctd-industries.fr/batteries/evolution-batterie-installation.pdf",
+        "mimeType":  "application/pdf",
+        "sizeBytes":  322085,
+        "sha256":  "35e55e9cf7d14fac9bf7440177099fcffb36820b4cd159c1c9ad6f36b1a233ea",
+        "active":  true
+    }
+]

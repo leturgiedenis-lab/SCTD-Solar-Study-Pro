@@ -1,7 +1,7 @@
 .quote-header-grid {
   display: grid;
-  grid-template-columns: 1.1fr .9fr;
-  gap: 6mm;
+  grid-template-columns: 1fr 1fr;
+  gap: 2.1mm;
 }
 
 .quote-company-box,
@@ -12,19 +12,26 @@
 .quote-totals,
 .signature-group {
   border: 1px solid var(--color-border);
-  border-radius: 4mm;
+  border-radius: 3mm;
   background: #ffffff;
-  padding: 4mm;
+  padding: calc(2.3mm * var(--pdf-block-spacing-scale));
+}
+
+.quote-meta-box p {
+  margin: 0 0 .45mm;
+  font-size: calc(8pt * var(--pdf-body-scale));
 }
 
 .quote-table__description {
-  width: 52%;
+  width: 43%;
 }
 
 .quote-line-title {
   font-weight: 700;
   color: var(--color-primary);
-  margin-bottom: 1mm;
+  margin-bottom: .35mm;
+  font-size: calc(7.8pt * var(--pdf-body-scale));
+  line-height: 1.16;
 }
 
 .quote-line-description,
@@ -33,28 +40,35 @@
   white-space: normal;
   overflow: visible;
   text-overflow: clip;
+  font-size: calc(7.2pt * var(--pdf-body-scale));
+  line-height: 1.24;
+}
+
+.quote-line-reference {
+  margin-bottom: .2mm;
+  font-size: calc(6.9pt * var(--pdf-body-scale));
 }
 
 .quote-line-bullets {
-  margin: 1.2mm 0 0 4mm;
+  margin: .8mm 0 0 3.4mm;
   padding: 0;
 }
 
 .quote-line-bullets li {
-  margin-bottom: .8mm;
+  margin-bottom: .45mm;
 }
 
 .quote-summary-grid {
   display: grid;
   grid-template-columns: 1fr .9fr;
-  gap: 6mm;
+  gap: 2.8mm;
 }
 
 .quote-totals__net {
-  margin-top: 3mm;
-  padding-top: 2mm;
+  margin-top: 1.2mm;
+  padding-top: 1mm;
   border-top: 2px solid var(--color-primary);
-  font-size: 15px;
+  font-size: calc(10.8pt * var(--pdf-body-scale));
   font-weight: 800;
   color: var(--color-primary);
 }
@@ -62,13 +76,35 @@
 .signature-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6mm;
+  gap: 2.8mm;
 }
 
 .signature-box {
-  min-height: 34mm;
+  min-height: 13mm;
   border: 1px solid var(--color-border);
-  border-radius: 4mm;
-  margin-top: 3mm;
-  padding: 4mm;
+  border-radius: 3mm;
+  margin-top: .8mm;
+  padding: 1.5mm;
+}
+
+.signature-box--sctd {
+  display: grid;
+  gap: 1.1mm;
+}
+
+.signature-stamp-image {
+  width: 64mm;
+  max-width: 100%;
+  max-height: 22mm;
+  object-fit: contain;
+}
+
+.quote-table {
+  margin-top: 2.2mm !important;
+}
+
+.quote-company-box,
+.quote-client-box {
+  font-size: calc(7.6pt * var(--pdf-body-scale));
+  line-height: 1.2;
 }

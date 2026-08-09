@@ -49,24 +49,44 @@ function pushUniqueImage(target, type, title, url) {
   target.push({ type, title, url: normalizedUrl });
 }
 
+function svgMarkupToDataUrl(svgMarkup = "") {
+  const cleanMarkup = String(svgMarkup || "").trim();
+  if (!cleanMarkup) {
+    return "";
+  }
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(cleanMarkup)}`;
+}
+
 export function createProjectContext(sourceContext = {}, options = {}) {
   const quote = cloneJson(sourceContext.quote, {});
   const branding = cloneJson(sourceContext.branding, {});
   const client = cloneJson(sourceContext.client, {});
   const production = cloneJson(sourceContext.production, {});
-  const profitability = cloneJson(sourceContext.profitability, {});
-  const profitabilityYearly = cloneJson(sourceContext.profitabilityYearly, []);
+  const profitability = cloneJson(sourceContext.profitability ?? sourceContext.finance?.summary, {});
+  const profitabilityYearly = cloneJson(sourceContext.profitabilityYearly ?? sourceContext.finance?.yearly, []);
   const layoutState = cloneJson(sourceContext.layoutState, {});
   const capture = cloneJson(sourceContext.capture, {});
-  const productionRoofs = dedupeBy(cloneJson(sourceContext.productionRoofs, []), (roof, index) => roof?.name || `roof-${index}`);
+  const productionRoofs = dedupeBy(cloneJson(sourceContext.productionRoofs ?? sourceContext.project?.productionRoofs, []), (roof, index) => roof?.name || `roof-${index}`);
   const materials = buildEquipmentFromQuote(quote);
   const annexes = [];
 
-  pushUniqueImage(annexes, "layout", "Calepinage", capture?.dataUrl || layoutState?.studyImage || "");
-  pushUniqueImage(annexes, "schema", "Schema unifilaire", layoutState?.singleLineDiagramV1?.pngDataUrl || "");
+  pushUniqueImage(
+    annexes,
+    "schema",
+    "Schéma unifilaire électrique professionnel",
+    svgMarkupToDataUrl(layoutState?.singleLineDiagramV1?.svgMarkup || "") || layoutState?.singleLineDiagramV1?.pngDataUrl
+  );
 
   return {
+    allowIncoherentPdf: sourceContext?.allowIncoherentPdf === true,
+    traceId: String(sourceContext?.traceId || sourceContext?.pdfTrace?.traceId || "").trim(),
+    pdfTrace: cloneJson(sourceContext?.pdfTrace, null),
+    projectContext: cloneJson(sourceContext?.projectContext, {}),
     applicationState: cloneJson(sourceContext.applicationState, {}),
+    profitability,
+    profitabilityYearly,
+    roofMeta: cloneJson(sourceContext.roofMeta ?? sourceContext.project?.roofMeta, {}),
+    heroImageUrl: sourceContext.heroImageUrl || "",
     branding: {
       ...branding,
       logoUrl: branding.logoUrl || ""
@@ -83,13 +103,15 @@ export function createProjectContext(sourceContext = {}, options = {}) {
       equipment: materials
     },
     quote,
+    productCatalog: cloneJson(sourceContext.productCatalog, []),
+    resourceDocuments: cloneJson(sourceContext.resourceDocuments, []),
     finance: {
       summary: profitability,
       yearly: profitabilityYearly
     },
     schema: {
       inverter: cloneJson(sourceContext.inverter, null),
-      imageUrl: layoutState?.singleLineDiagramV1?.pngDataUrl || ""
+      imageUrl: svgMarkupToDataUrl(layoutState?.singleLineDiagramV1?.svgMarkup || "") || layoutState?.singleLineDiagramV1?.pngDataUrl
     },
     annexes,
     logo: branding.logoUrl || "",
@@ -110,20 +132,62 @@ export function buildProjectViewModel(projectContext = {}, options = {}) {
   const requestedModules = projectContext?.requestedModules && typeof projectContext.requestedModules === "object"
     ? projectContext.requestedModules
     : {};
+  const clientConsumption = Number(
+    projectContext?.client?.annualConsumptionKwh
+    || projectContext?.applicationState?.financialData?.clientConsumption?.annualConsumptionKwh
+    || projectContext?.finance?.summary?.annualConsumptionKwh
+    || 0
+  );
+  const financeAllowedByConsumption = Number.isFinite(clientConsumption) && clientConsumption > 0;
+
+  const mergedModules = {
+    ...(viewModel.modules || {}),
+    ...requestedModules
+  };
+  const electricalDiagramRequested = (
+    requestedModules?.electricalDiagram === true
+    || requestedModules?.singleLineDiagram === true
+    || requestedModules?.single_line_diagram === true
+    || requestedModules?.schemaUnifilaire === true
+    || requestedModules?.schema_unifilaire === true
+  );
+
+  const hasRealSchemaAnnex = Array.isArray(viewModel?.annexes)
+    && viewModel.annexes.some((item) => {
+      const title = String(item?.title || "").toLowerCase();
+      const imageUrl = String(item?.imageUrl || "").trim();
+      return Boolean(imageUrl) && (title.includes("schéma unifilaire") || title.includes("schema unifilaire"));
+    });
+
+  if (!hasRealSchemaAnnex && !electricalDiagramRequested) {
+    mergedModules.electricalDiagram = false;
+    mergedModules.singleLineDiagram = false;
+    mergedModules.single_line_diagram = false;
+    mergedModules.schemaUnifilaire = false;
+    mergedModules.schema_unifilaire = false;
+  }
+
+  if (!financeAllowedByConsumption) {
+    mergedModules.finance = false;
+  }
+
+  const hasPanelLayoutImage = Boolean(String(viewModel?.panelLayout?.image || viewModel?.project?.layoutImageUrl || "").trim());
+  if (!hasPanelLayoutImage) {
+    mergedModules.layout = false;
+  }
 
   return {
     ...viewModel,
-    modules: {
-      ...(viewModel.modules || {}),
-      ...requestedModules
-    }
+    traceId: String(projectContext?.traceId || "").trim(),
+    pdfTrace: cloneJson(projectContext?.pdfTrace, null),
+    projectContext: cloneJson(projectContext?.projectContext, {}),
+    modules: mergedModules
   };
 }
 
 export function listProjectAssets(projectContext = {}) {
   const assets = [];
   pushUniqueImage(assets, "logo", "Logo", projectContext?.branding?.logoUrl || projectContext?.logo || "");
-  pushUniqueImage(assets, "layout", "Calepinage", projectContext?.images?.layout || "");
   (Array.isArray(projectContext?.annexes) ? projectContext.annexes : []).forEach((annexe) => {
     pushUniqueImage(assets, annexe.type || "annexe", annexe.title || "Annexe", annexe.url || "");
   });

@@ -99,6 +99,12 @@ function normalizePanelShape(panel, roofId) {
     projectedHeightMeters: toFiniteNumber(panel?.projectedHeightMeters, panel?.heightMeters),
     slopePercent: toFiniteNumber(panel?.slopePercent, 0),
     slopeAngleDeg: toFiniteNumber(panel?.slopeAngleDeg, 0),
+    // Migration: slopeDegrees est la source officielle V41 ; fallback sur slopeAngleDeg puis slopePercent.
+    slopeDegrees: Number.isFinite(Number(panel?.slopeDegrees))
+      ? Math.max(0, Math.min(89.9, Number(panel.slopeDegrees)))
+      : (Number.isFinite(Number(panel?.slopeAngleDeg))
+        ? Math.max(0, Math.min(89.9, Number(panel.slopeAngleDeg)))
+        : 0),
     locked: panel?.locked === true,
     selected: panel?.selected === true
   };
@@ -118,7 +124,11 @@ function normalizeRoofShape(roof) {
     pointsLatLng: normalizedPoints,
     validated: roof?.validated === true,
     locked: roof?.locked === true,
-    slopePercent: toFiniteNumber(roof?.slopePercent, 30),
+    slopePercent: toFiniteNumber(roof?.slopePercent, 0),
+    // slopeDegrees : source de vérité V41. Migration depuis slopePercent si absent.
+    slopeDegrees: Number.isFinite(Number(roof?.slopeDegrees))
+      ? Math.max(0, Math.min(89.9, Number(roof.slopeDegrees)))
+      : Math.atan(Math.abs(toFiniteNumber(roof?.slopePercent, 0)) / 100) * 180 / Math.PI,
     azimuthDeg: toNullableFiniteNumber(roof?.azimuthDeg),
     orientationMethod: typeof roof?.orientationMethod === "string" ? roof.orientationMethod : null,
     orientationSegmentSource: roof?.orientationSegmentSource && typeof roof.orientationSegmentSource === "object"

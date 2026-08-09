@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="description" content="Shell principal de SCTD Solar Study Pro V40">
     <meta name="google-maps-api-key" content="">
+    <meta name="document-public-base-url" content="">
     <title>SCTD Solar Study Pro V40</title>
     <link rel="icon" type="image/jpeg" href="/assets/logo-officiel.jpg">
     <link
@@ -18,7 +19,7 @@
       href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css"
       crossorigin=""
     >
-    <link rel="stylesheet" href="/css/style.css?cb=20260729-address-verify-v1">
+    <link rel="stylesheet" href="/css/style.css?cb=20260803-color-refresh-v11">
     <link rel="stylesheet" href="/css/styles.css?cb=20260729-address-verify-v1">
     <link rel="stylesheet" href="/css/single-line-diagram-v1.css?cb=20260729-single-line-diagram-v1">
     <link rel="stylesheet" href="/css/single-line-diagram-v2.css?cb=20260731-digital-twin-v1">
@@ -41,16 +42,16 @@
           <nav>
             <p class="nav-section">Dossiers</p>
             <button class="nav-item" id="study-quote-main-button" type="button" data-main-workspace="studyQuote"><span class="nav-icon">SQ</span>ÉTUDE DEVIS</button>
+            <button class="nav-item" id="products-main-button" type="button" data-main-workspace="products"><span class="nav-icon">PR</span>PRODUITS</button>
             <button class="nav-item" id="crm-main-button" type="button" data-main-workspace="crm"><span class="nav-icon">CRM</span>CRM</button>
             <button class="nav-item" id="dp-mairie-main-button" type="button" data-main-workspace="dpMairie"><span class="nav-icon">DP</span>DP MAIRIE</button>
-            <div id="study-quote-step-proxy" class="is-hidden" aria-hidden="true" hidden>
+            <div id="study-quote-step-proxy" aria-hidden="false">
               <button class="nav-item is-active" id="client-step-button" type="button" data-step="client" data-page-target="client-page"><span class="nav-icon">01</span>1. Coordonnées client</button>
               <button class="nav-item" id="layout-step-button" type="button" data-step="layout" data-page-target="layout-page-v11"><span class="nav-icon">02</span>2. Localisation &amp; calepinage</button>
               <button class="nav-item" id="production-step-button" type="button" data-step="production" data-page-target="production-study-page"><span class="nav-icon">03</span>3. Étude de production</button>
               <button class="nav-item" id="quote-step-button" type="button" data-step="quote" data-page-target="quote-page"><span class="nav-icon">04</span>4. Devis</button>
               <button class="nav-item" id="saved-quotes-step-button" type="button" data-step="saved-quotes" data-page-target="saved-quotes-page"><span class="nav-icon">04B</span>DEVIS ENREGISTRES</button>
               <button class="nav-item" id="financial-step-button" type="button" data-step="financial" data-page-target="financial-data-page"><span class="nav-icon">05</span>5. Données financières</button>
-              <button class="nav-item" id="report-step-button" type="button" data-step="report" data-page-target="report-page"><span class="nav-icon">06</span>6. Étude client</button>
             </div>
             <span class="is-hidden" aria-hidden="true">4. Données financières</span>
           </nav>
@@ -91,21 +92,22 @@
                   <input id="client-city-input" type="text" placeholder="Ville">
                 </div>
                 <section class="client-raw-import" aria-label="Import client brut">
-                  <h3>Import infos client brutes</h3>
-                  <label for="client-raw-input">Collez les informations client (nom, adresse, telephone, email)</label>
+                  <h3>Assistant intelligent - description rapide</h3>
+                  <label for="client-raw-input">Décrivez rapidement le projet</label>
                   <textarea
                     id="client-raw-input"
-                    rows="5"
+                    rows="8"
                     placeholder="Exemple:\nJean Dupont\n12 rue des Lilas\n75015 Paris\n06 12 34 56 78\njean.dupont@email.fr"
                   ></textarea>
                   <div class="client-raw-import-actions">
-                    <button id="client-raw-parse-button" type="button" class="secondary-action">Analyser et remplir</button>
+                    <button id="client-raw-parse-button" type="button" class="secondary-action">Analyser le projet</button>
                   </div>
                   <p id="client-raw-parse-status" class="client-address-status" aria-live="polite"></p>
                 </section>
                 <div class="gps-actions">
+                  <button id="client-reset-project-button" type="button" class="secondary-action">Reinitialiser ce dossier</button>
                   <button id="client-verify-address-button" type="button" class="secondary-action">Verifier / corriger l'adresse</button>
-                  <button id="client-next-button" type="button">Continuer vers le calepinage</button>
+                  <button id="client-next-button" type="button" onclick="window.__SCTD_FORCE_LAYOUT_NAV__ && window.__SCTD_FORCE_LAYOUT_NAV__();">Continuer vers le calepinage</button>
                 </div>
                 <section class="layout-control-section" aria-label="Consommation électrique">
                   <h3>Consommation électrique</h3>
@@ -126,6 +128,9 @@
                   <small>Cette valeur sera utilisée pour l’étude de rentabilité.</small>
                 </section>
                 <p id="client-form-status" class="client-address-status" aria-live="polite"></p>
+                <div class="study-actions">
+                  <button id="client-next-button-bottom" type="button" class="primary-action" data-page-target="layout-page-v11" onclick="window.__SCTD_FORCE_LAYOUT_NAV__ && window.__SCTD_FORCE_LAYOUT_NAV__();">Valider et passer à l'étape suivante</button>
+                </div>
               </form>
             </section>
 
@@ -267,10 +272,6 @@
                             <strong id="floating-roof-area-value">-</strong>
                           </div>
                           <div class="floating-roof-kpi">
-                            <span>Orientation</span>
-                            <strong id="active-roof-azimuth-label">-</strong>
-                          </div>
-                          <div class="floating-roof-kpi">
                             <span>Pente</span>
                             <strong id="active-roof-tilt-label">16,7°</strong>
                           </div>
@@ -278,6 +279,14 @@
                             <span>État</span>
                             <strong id="active-roof-status" class="status-badge">Non dessinée</strong>
                           </div>
+                        </div>
+
+                        <div class="roof-v41-slope-control" aria-label="Inclinaison de la toiture active">
+                          <div class="floating-field-block">
+                            <label for="active-roof-inclination-degrees">Inclinaison toiture (°)</label>
+                            <input id="active-roof-inclination-degrees" type="number" min="0" max="90" step="0.5" value="0" placeholder="0">
+                          </div>
+                          <button id="save-roof-slope-button" type="button" class="secondary-button floating-button" title="Enregistrer l'inclinaison de cette toiture">Enregistrer</button>
                         </div>
                       </div>
 
@@ -304,11 +313,6 @@
                             <option value="portrait">Portrait</option>
                             <option value="landscape">Paysage</option>
                           </select>
-
-                          <div class="floating-field-block panel-v41-slope-field">
-                            <label for="active-roof-slope-percent">Pente (%)</label>
-                            <input id="active-roof-slope-percent" type="number" min="0" max="300" step="1" value="30">
-                          </div>
 
                           <div class="panel-v41-stack panel-v41-manual-stack">
                             <div class="floating-field-block floating-max-block">
@@ -357,10 +361,14 @@
                           role="status"
                           aria-live="polite"
                         ></div>
+                        <p id="layout-status" class="client-address-status" aria-live="polite"></p>
                       </div>
                     </section>
                   </main>
                 </section>
+                <div class="study-actions">
+                  <button id="layout-next-button" type="button" class="primary-action" data-page-target="production-study-page">Valider et passer à l'étape suivante</button>
+                </div>
               </section>
             </section>
 
@@ -412,7 +420,7 @@
                     <p>Panneaux : <strong id="production-summary-total-panels">0</strong></p>
                     <p>Puissance installée : <strong id="production-summary-installed-power">0.00 kWc</strong></p>
                     <p>Production annuelle : <strong id="production-summary-annual">0 kWh/an</strong></p>
-                    <p>Économie annuelle : <strong id="production-summary-savings">0 € / an</strong></p>
+                    <p>Économies annuelles possibles : <strong id="production-summary-savings">0 € / an</strong></p>
                     <p>Retour sur investissement : <strong id="production-summary-roi">-</strong></p>
                     <span id="production-total-panel-count" hidden>0</span>
                     <span id="production-total-installed-power" hidden>0.00 kWc</span>
@@ -465,6 +473,7 @@
                 <section class="production-grid">
                   <article class="production-card">
                     <h3>Graphiques mensuels</h3>
+                    <div id="production-monthly-curve" class="monthly-curve-chart"></div>
                     <div id="production-monthly-chart" class="monthly-chart-bars"></div>
                   </article>
                   <article class="production-card">
@@ -478,6 +487,9 @@
                     </ul>
                   </article>
                 </section>
+                <div class="study-actions">
+                  <button id="production-next-button" type="button" class="primary-action" data-page-target="quote-page">Valider et passer à l'étape suivante</button>
+                </div>
               </section>
             </section>
 
@@ -492,35 +504,6 @@
                     </div>
                   </div>
                 </header>
-
-                <section class="production-card" aria-label="Documents à inclure dans le rapport">
-                  <div class="production-card-header">
-                    <h3>DOCUMENTS À INCLURE DANS LE RAPPORT</h3>
-                    <div class="single-line-diagram-actions-v1">
-                      <button id="report-options-select-all-v1" type="button" class="secondary-action">Tout sélectionner</button>
-                      <button id="report-options-clear-all-v1" type="button" class="secondary-action">Tout désélectionner</button>
-                    </div>
-                  </div>
-                  <div class="report-options-grid-v1">
-                    <label><input type="checkbox" id="report-option-cover-v1"> Page de garde</label>
-                    <label><input type="checkbox" id="report-option-projectSummary-v1"> Synthèse du projet</label>
-                    <label><input type="checkbox" id="report-option-layout-v1"> Implantation photovoltaïque</label>
-                    <label><input type="checkbox" id="report-option-production-v1"> Étude de production</label>
-                    <label><input type="checkbox" id="report-option-finance-v1"> Analyse financière</label>
-                    <label><input type="checkbox" id="report-option-quotation-v1"> Devis</label>
-                    <label><input type="checkbox" id="report-option-electricalDiagram-v1"> Schéma unifilaire</label>
-                    <label><input type="checkbox" id="report-option-equipment-v1"> Matériels sélectionnés</label>
-                    <label><input type="checkbox" id="report-option-warranties-v1"> Garanties</label>
-                    <label><input type="checkbox" id="report-option-terms-v1"> Conditions générales</label>
-                    <label><input type="checkbox" id="report-option-annexes-v1"> Annexes techniques</label>
-                  </div>
-                  <div class="single-line-diagram-actions-v1">
-                    <button id="report-profile-commercial-v1" type="button" class="secondary-action">Profil commercial</button>
-                    <button id="report-profile-technical-v1" type="button" class="secondary-action">Profil technique</button>
-                    <button id="report-profile-complete-v1" type="button" class="secondary-action">Dossier complet</button>
-                    <button id="report-download-pdf-v1" type="button" class="primary-action">Générer le rapport PDF</button>
-                  </div>
-                </section>
 
                 <section class="production-card" aria-label="Facture et consommation du client">
                   <h3>Consommation client</h3>
@@ -594,7 +577,6 @@
                       <thead>
                         <tr>
                           <th>Année</th>
-                          <th>Consommation client</th>
                           <th>Production photovoltaïque</th>
                           <th>Autoconsommation directe</th>
                           <th>Énergie batterie</th>
@@ -608,7 +590,7 @@
                         </tr>
                       </thead>
                       <tbody id="financial-yearly-body">
-                        <tr><td colspan="12">Aucun calcul financier.</td></tr>
+                        <tr><td colspan="11">Aucun calcul financier.</td></tr>
                       </tbody>
                     </table>
                   </div>
@@ -620,6 +602,55 @@
                   <p id="financial-profile-type">Profil : estimé à partir de la consommation annuelle</p>
                   <div id="financial-report-summary"></div>
                 </section>
+
+                <section class="production-card" aria-label="Documents à inclure dans le rapport">
+                  <div class="production-card-header">
+                    <h3>DOCUMENTS À INCLURE DANS LE RAPPORT</h3>
+                    <div class="single-line-diagram-actions-v1">
+                      <button id="report-options-select-all-v1" type="button" class="secondary-action">Tout sélectionner</button>
+                      <button id="report-options-clear-all-v1" type="button" class="secondary-action">Tout désélectionner</button>
+                    </div>
+                  </div>
+                  <div id="pdf-generation-progress-v1" class="pdf-generation-progress-v1 is-hidden" aria-live="polite" aria-hidden="true" hidden>
+                    <div id="pdf-generation-progress-label-v1" class="pdf-generation-progress-v1__label">Préparation du PDF...</div>
+                    <div class="pdf-generation-progress-v1__bar" aria-hidden="true"><span></span></div>
+                  </div>
+                  <div class="report-options-grid-v1">
+                    <label><input type="checkbox" id="report-option-cover-v1"> Page de garde</label>
+                    <label><input type="checkbox" id="report-option-coverWithHeroImage-v1"> Couverture avec grande photographie</label>
+                    <label><input type="checkbox" id="report-option-coverShowCompanyPresentation-v1"> Afficher l'argumentaire societe</label>
+                    <label><input type="checkbox" id="report-option-coverShowBenefits-v1"> Afficher les benefices</label>
+                    <label><input type="checkbox" id="report-option-coverShowSoftwareDesignStatement-v1"> Afficher "Logiciel concu par SCTD Industries"</label>
+                    <label><input type="checkbox" id="report-option-projectSummary-v1"> Synthèse du projet</label>
+                    <label><input type="checkbox" id="report-option-layout-v1"> Implantation photovoltaïque</label>
+                    <label><input type="checkbox" id="report-option-production-v1"> Étude de production</label>
+                    <label><input type="checkbox" id="report-option-finance-v1"> Analyse financière</label>
+                    <label><input type="checkbox" id="report-option-quotation-v1"> Devis</label>
+                    <label><input type="checkbox" id="report-option-equipment-v1"> Matériels sélectionnés</label>
+                    <label><input type="checkbox" id="report-option-warranties-v1"> Garanties</label>
+                    <label><input type="checkbox" id="report-option-terms-v1"> Conditions générales</label>
+                    <label><input type="checkbox" id="report-option-annexes-v1"> Annexes techniques</label>
+                  </div>
+                  <div class="financial-grid" aria-label="Parametres de couverture">
+                    <label for="report-cover-variant-v1">Style de couverture
+                      <select id="report-cover-variant-v1">
+                        <option value="premium">A. Premium avec grande photo</option>
+                        <option value="institutional">B. Institutionnelle sobre</option>
+                        <option value="technical">C. Technique minimaliste</option>
+                      </select>
+                    </label>
+                    <label for="report-cover-version-v1">Version couverture
+                      <input id="report-cover-version-v1" type="text" value="V1" maxlength="12">
+                    </label>
+                  </div>
+                  <div class="single-line-diagram-actions-v1">
+                    <button id="report-profile-commercial-v1" type="button" class="secondary-action">Profil commercial</button>
+                    <button id="report-profile-technical-v1" type="button" class="secondary-action">Profil technique</button>
+                    <button id="report-profile-complete-v1" type="button" class="secondary-action">Dossier complet</button>
+                    <button id="generate-project-pdf-btn" type="button" class="primary-action">Generer le dossier PDF</button>
+                    <button id="send-study-client-btn" type="button" class="secondary-action" disabled>Envoyer l'etude au client</button>
+                  </div>
+                </section>
               </section>
             </section>
 
@@ -627,6 +658,7 @@
             <section id="saved-quotes-page" class="application-step-view application-page is-hidden" aria-label="Espace devis enregistres" aria-hidden="true" hidden></section>
             <section id="report-page" class="application-step-view application-page is-hidden" aria-label="Étape rapport" aria-hidden="true" hidden></section>
             <section id="study-quote-page" class="application-step-view application-page is-hidden" aria-label="Espace étude devis" aria-hidden="true" hidden></section>
+            <section id="products-page" class="application-step-view application-page is-hidden" aria-label="Catalogue produits" aria-hidden="true" hidden></section>
             <section id="crm-page" class="application-step-view application-page is-hidden" aria-label="Espace CRM" aria-hidden="true" hidden></section>
             <section id="dp-mairie-page" class="application-step-view application-page is-hidden" aria-label="Espace DP Mairie" aria-hidden="true" hidden></section>
           </section>
@@ -636,6 +668,123 @@
             <span id="app-footer-reference">Référence : -</span>
           </footer>
           <section class="module-placeholder is-hidden" aria-live="polite"><div class="placeholder-symbol" aria-hidden="true">+</div><h2 id="placeholder-title">Module Projets</h2><p id="placeholder-message">Cet espace accueillera prochainement les écrans du module.</p><span class="development-label">Module en cours de développement</span></section>
+          <section id="pdf-report-preview-modal-v1" class="pdf-report-preview-modal-v1 is-hidden" aria-hidden="true" hidden>
+            <div class="pdf-report-preview-panel-v1">
+              <header class="pdf-report-preview-header-v1">
+                <h3>Aperçu du dossier PDF</h3>
+                <button id="pdf-report-preview-close-v1" type="button" class="secondary-action">Fermer</button>
+              </header>
+              <div id="pdf-report-preview-meta-v1" class="pdf-report-preview-meta-v1"></div>
+              <div id="pdf-report-preview-progress-v1" class="pdf-generation-progress-v1 is-hidden" aria-live="polite" aria-hidden="true" hidden>
+                <div id="pdf-report-preview-progress-label-v1" class="pdf-generation-progress-v1__label">Chargement de l’aperçu PDF...</div>
+                <div class="pdf-generation-progress-v1__bar" aria-hidden="true"><span></span></div>
+              </div>
+              <iframe id="pdf-report-preview-frame-v1" title="Aperçu PDF dossier client"></iframe>
+              <div class="single-line-diagram-actions-v1">
+                <button id="pdf-report-preview-regenerate-v1" type="button" class="secondary-action">Régénérer</button>
+                <button id="pdf-report-preview-download-v1" type="button" class="primary-action">Télécharger le dossier PDF</button>
+              </div>
+            </div>
+          </section>
+          <section id="quote-pdf-options-modal-v1" class="pdf-report-preview-modal-v1 is-hidden" aria-hidden="true" hidden>
+            <div class="pdf-report-preview-panel-v1">
+              <header class="pdf-report-preview-header-v1">
+                <h3>Pages à inclure dans le PDF du devis</h3>
+                <button id="quote-pdf-options-close-v1" type="button" class="secondary-action">Fermer</button>
+              </header>
+              <div class="pdf-report-preview-meta-v1">
+                <p>Les derniers choix sont conservés pour les prochains téléchargements.</p>
+              </div>
+              <div class="report-options-grid-v1">
+                <label><input type="checkbox" id="quote-pdf-option-companyPresentation-v1"> Présentation société</label>
+                <label><input type="checkbox" id="quote-pdf-option-study-v1"> Étude</label>
+                <label><input type="checkbox" id="quote-pdf-option-layout-v1"> Calepinage</label>
+                <label><input type="checkbox" id="quote-pdf-option-finance-v1"> Analyse financière</label>
+                <label><input type="checkbox" id="quote-pdf-option-quotation-v1"> Devis</label>
+                <label><input type="checkbox" id="quote-pdf-option-cgv-v1"> Conditions générales</label>
+                <label><input type="checkbox" id="quote-pdf-option-annexes-v1"> Annexes</label>
+              </div>
+              <div class="single-line-diagram-actions-v1">
+                <button id="quote-pdf-options-download-v1" type="button" class="primary-action">Télécharger le devis</button>
+              </div>
+            </div>
+          </section>
+          <section id="client-parse-review-modal-v1" class="pdf-report-preview-modal-v1 is-hidden" aria-hidden="true" hidden>
+            <div class="pdf-report-preview-panel-v1 client-parse-review-panel-v1" role="dialog" aria-modal="true" aria-labelledby="client-parse-review-title-v1">
+              <header class="pdf-report-preview-header-v1">
+                <h3 id="client-parse-review-title-v1">Vérifier les données détectées</h3>
+                <button id="client-parse-review-close-v1" type="button" class="secondary-action">Fermer</button>
+              </header>
+              <div id="client-parse-review-technical-v1" class="pdf-report-preview-meta-v1"></div>
+              <div class="single-line-diagram-actions-v1">
+                <button id="client-parse-review-select-all-v1" type="button" class="secondary-action">Tout sélectionner</button>
+                <button id="client-parse-review-select-none-v1" type="button" class="secondary-action">Tout désélectionner</button>
+              </div>
+              <div id="client-parse-review-list-v1" class="client-parse-review-list-v1" aria-live="polite"></div>
+              <div id="client-parse-review-products-v1" class="client-parse-review-products-v1" aria-live="polite"></div>
+              <div class="single-line-diagram-actions-v1">
+                <button id="client-parse-review-cancel-v1" type="button" class="secondary-action">Annuler</button>
+                <button id="client-parse-review-apply-v1" type="button" class="primary-action">Appliquer</button>
+              </div>
+            </div>
+          </section>
+          <section id="study-send-modal-v1" class="pdf-report-preview-modal-v1 is-hidden" aria-hidden="true" hidden>
+            <div class="pdf-report-preview-panel-v1" role="dialog" aria-modal="true" aria-labelledby="study-send-title-v1">
+              <header class="pdf-report-preview-header-v1">
+                <h3 id="study-send-title-v1">Envoyer l'etude au client</h3>
+                <button id="study-send-close-v1" type="button" class="secondary-action">Fermer</button>
+              </header>
+              <div id="study-send-test-banner-v1" style="display:none;padding:8px 10px;margin-bottom:10px;background:#b00020;color:#fff;font-weight:700;border-radius:8px;">MODE TEST - AUCUN ENVOI CLIENT</div>
+              <div class="pdf-report-preview-meta-v1" id="study-send-meta-v1"></div>
+              <div class="financial-grid" aria-label="Verification avant envoi">
+                <label>Client
+                  <input id="study-send-client-v1" type="text" readonly>
+                </label>
+                <label>E-mail
+                  <input id="study-send-email-v1" type="email">
+                </label>
+                <label>Telephone
+                  <input id="study-send-phone-v1" type="tel">
+                </label>
+                <label>Reference devis
+                  <input id="study-send-quote-reference-v1" type="text" readonly>
+                </label>
+                <label>Version devis
+                  <input id="study-send-quote-version-v1" type="text" readonly>
+                </label>
+                <label>Date generation PDF
+                  <input id="study-send-generated-at-v1" type="text" readonly>
+                </label>
+                <label>PDF joint
+                  <input id="study-send-pdf-v1" type="text" readonly>
+                </label>
+                <label>Objet e-mail
+                  <input id="study-send-subject-v1" type="text">
+                </label>
+              </div>
+              <div class="financial-grid" aria-label="Contenu des messages">
+                <label>Message e-mail
+                  <textarea id="study-send-email-text-v1" rows="10"></textarea>
+                </label>
+                <label>Message SMS
+                  <textarea id="study-send-sms-text-v1" rows="4"></textarea>
+                </label>
+              </div>
+              <p id="study-send-sms-metrics-v1" class="client-address-status" aria-live="polite"></p>
+              <div class="single-line-diagram-actions-v1">
+                <button id="study-send-sms-refresh-v1" type="button" class="secondary-action">Actualiser le solde SMS</button>
+              </div>
+              <p id="study-send-status-v1" class="client-address-status" aria-live="polite"></p>
+              <div class="report-options-grid-v1" aria-label="Canaux d'envoi">
+                <label><input id="study-send-email-enabled-v1" type="checkbox" checked> Envoyer l'e-mail</label>
+                <label><input id="study-send-sms-enabled-v1" type="checkbox" checked> Envoyer le SMS apres succes de l'e-mail</label>
+              </div>
+              <div class="single-line-diagram-actions-v1">
+                <button id="study-send-cancel-v1" type="button" class="secondary-action">Annuler</button>
+                <button id="study-send-confirm-v1" type="button" class="primary-action">Confirmer l'envoi réel au client</button>
+              </div>
+            </div>
+          </section>
         </main>
       </div>
     </div>
@@ -650,6 +799,11 @@
       src="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.js"
       crossorigin=""
     ></script>
+    <script
+      defer
+      src="https://unpkg.com/leaflet.gridlayer.googlemutant@0.14.0/dist/Leaflet.GoogleMutant.js"
+      crossorigin=""
+    ></script>
     <script>
       window.__APP_CONFIG__ = window.__APP_CONFIG__ || {};
       window.__APP_CONFIG__.googleMapsApiKey =
@@ -657,8 +811,78 @@
         document.querySelector('meta[name="google-maps-api-key"]')?.content || "";
       window.__APP_CONFIG__.officialLogoUrl =
         window.__APP_CONFIG__.officialLogoUrl ||
-        "/assets/logo-officiel.jpg";
+        "/assets/logo-sctd-client.png";
+      window.__APP_CONFIG__.documentPublicBaseUrl =
+        window.__APP_CONFIG__.documentPublicBaseUrl ||
+        document.querySelector('meta[name="document-public-base-url"]')?.content ||
+        window.location.origin;
+
+      (function installClientNextFallbackV1() {
+        function isStepStillBlocked() {
+          const clientPage = document.getElementById('client-page');
+          const layoutPage = document.getElementById('layout-page-v11');
+          if (!clientPage || !layoutPage) {
+            return false;
+          }
+
+          const clientVisible = clientPage.hidden !== true && !clientPage.classList.contains("is-hidden");
+          const layoutVisible = layoutPage.hidden !== true && !layoutPage.classList.contains("is-hidden");
+          return clientVisible && !layoutVisible;
+        }
+
+        function forceSwitchToLayout() {
+          const clientPage = document.getElementById('client-page');
+          const layoutPage = document.getElementById('layout-page-v11');
+          if (!clientPage || !layoutPage) {
+            return;
+          }
+
+          clientPage.hidden = true;
+          clientPage.classList.add("is-hidden");
+          clientPage.setAttribute('aria-hidden', 'true');
+
+          layoutPage.hidden = false;
+          layoutPage.classList.remove("is-hidden");
+          layoutPage.setAttribute('aria-hidden', 'false');
+
+          const stepButton = document.getElementById('layout-step-button');
+          stepButton?.classList?.add('active');
+
+          if (window.location.hash !== '#layout-page-v11') {
+            window.location.hash = 'layout-page-v11';
+          }
+        }
+
+        window.__SCTD_FORCE_LAYOUT_NAV__ = function () {
+          window.setTimeout(() => {
+            if (isStepStillBlocked()) {
+              forceSwitchToLayout();
+            }
+          }, 0);
+        };
+
+        function bind() {
+          const nextButton = document.getElementById('client-next-button');
+          if (!nextButton || nextButton.dataset.page2FallbackBound === '1') {
+            return;
+          }
+
+          nextButton.dataset.page2FallbackBound = '1';
+          nextButton.addEventListener("click", window.__SCTD_FORCE_LAYOUT_NAV__);
+
+          if (window.location.hash === '#layout-page-v11' && isStepStillBlocked()) {
+            forceSwitchToLayout();
+          }
+        }
+
+        if (document.readyState === "loading") {
+          document.addEventListener("DOMContentLoaded", bind, { once: true });
+          return;
+        }
+
+        bind();
+      }());
     </script>
-    <script type="module" defer src="/js/app.js?cb=20260730-pdf-v2-final-validation"></script>
+    <script type="module" defer src="/js/app.js?cb=20260809-annotation-integration-v1"></script>
   </body>
 </html>

@@ -46,21 +46,22 @@ class ElectricalTopology:
         for node in graph.nodes:
             by_category[node.category].append(node)
 
-        graph.edges = []
-        for left, right in zip(order, order[1:]):
-            sources = by_category.get(left, [])
-            targets = by_category.get(right, [])
-            if not sources or not targets:
-                continue
-            for index, source in enumerate(sources):
-                destination = targets[min(index, len(targets) - 1)]
-                graph.edges.append(
-                    EquipmentEdgeV2(
-                        source=source.uuid,
-                        destination=destination.uuid,
-                        relation=self._relation(left, right),
+        if not graph.edges:
+            present_order = [category for category in order if by_category.get(category)]
+            for left, right in zip(present_order, present_order[1:]):
+                sources = by_category.get(left, [])
+                targets = by_category.get(right, [])
+                if not sources or not targets:
+                    continue
+                for index, source in enumerate(sources):
+                    destination = targets[min(index, len(targets) - 1)]
+                    graph.edges.append(
+                        EquipmentEdgeV2(
+                            source=source.uuid,
+                            destination=destination.uuid,
+                            relation=self._relation(left, right),
+                        )
                     )
-                )
 
         # Fallback for quote-only systems without explicit string or protections.
         if not graph.edges:
@@ -297,6 +298,8 @@ class SingleLineRenderer:
         graph: ElectricalGraph,
         layout: list[LayoutNodeV2],
         cables: list[CableV2],
+        model: dict[str, Any] | None = None,
+        metadata: dict[str, Any] | None = None,
     ) -> str:
         return self._renderer.render(
             project_reference=project_reference,
@@ -304,6 +307,8 @@ class SingleLineRenderer:
             edges=graph.edges,
             layout=layout,
             cables=cables,
+            model=model,
+            metadata=metadata,
         )
 
 

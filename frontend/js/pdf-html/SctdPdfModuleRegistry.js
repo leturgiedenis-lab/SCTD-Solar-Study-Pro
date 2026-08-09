@@ -1,4 +1,5 @@
 export const SCTD_PDF_MODULE_REGISTRY = Object.freeze([
+  { id: "cover", label: "Couverture SCTD", enabled: true, order: 5 },
   { id: "company", label: "Présentation société", enabled: true, order: 10 },
   { id: "summary", label: "Synthèse projet", enabled: true, order: 20 },
   { id: "layout", label: "Calepinage", enabled: true, order: 30 },

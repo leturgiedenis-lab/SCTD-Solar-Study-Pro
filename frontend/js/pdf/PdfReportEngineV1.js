@@ -11,6 +11,7 @@ import {
   renderPdfProductionSectionV1,
   renderPdfFinanceSectionV1,
   renderPdfQuotationSectionV1,
+  renderPdfResourcesSectionV1,
   renderPdfEquipmentSectionV1,
   renderPdfAnnexesSectionV1
 } from "./PdfReportSectionsV1.js?cb=20260730-pdf-rebuild-v112-hotfix1";
@@ -41,6 +42,7 @@ function buildSectionPlanV1(reportOptions) {
     { key: "equipment", enabled: reportOptions.equipment, orientation: "portrait", title: "Matériels sélectionnés", minHeight: 90, forceNewPage: true, render: renderPdfEquipmentSectionV1 },
     { key: "finance", enabled: reportOptions.finance, orientation: "portrait", title: "Analyse financière", minHeight: 120, forceNewPage: true, render: renderPdfFinanceSectionV1 },
     { key: "quotation", enabled: reportOptions.quotation, orientation: "portrait", title: "Devis complet", minHeight: 120, forceNewPage: true, render: renderPdfQuotationSectionV1 },
+    { key: "resources", enabled: reportOptions.annexes, orientation: "portrait", title: "Ressources et documents utiles", minHeight: 80, forceNewPage: true, render: renderPdfResourcesSectionV1 },
     { key: "annexes", enabled: reportOptions.annexes, orientation: "portrait", title: "Annexes techniques", minHeight: 40, forceNewPage: true, render: renderPdfAnnexesSectionV1 }
   ];
 }
@@ -54,6 +56,7 @@ function sectionHasRenderableContentV1(sectionKey, reportData) {
     equipment: "equipment",
     finance: "finance",
     quotation: "quote",
+    resources: "resources",
     annexes: "annexes"
   };
 

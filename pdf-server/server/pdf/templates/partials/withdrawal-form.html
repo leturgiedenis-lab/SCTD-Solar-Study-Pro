@@ -2,7 +2,67 @@
   <div class="pdf-page__content">
     {% set moduleTitle = "Bordereau de rétractation" %}
     {% include "partials/header.html" %}
-    <div class="cgv-content">{{ quote.withdrawalFormHtml | safe }}</div>
+    <h2 class="pdf-section-title">Bordereau de rétractation</h2>
+    <p class="withdrawal-form-lead">A compléter et renvoyer uniquement si vous souhaitez exercer votre droit de rétractation dans le délai légal.</p>
+    <section class="withdrawal-form-sheet" aria-label="Formulaire de rétractation client">
+      <div class="withdrawal-form-grid">
+        <div class="withdrawal-form-cell withdrawal-form-cell--wide">
+          <h3>Destinataire</h3>
+          <p><strong>{{ company.name }}</strong></p>
+          <p>{{ company.address }}</p>
+          <p>{% if company.email %}Email: {{ company.email }}{% endif %}</p>
+        </div>
+        <div class="withdrawal-form-cell">
+          <h3>Référence devis</h3>
+          <p>{{ quote.number or "-" }}</p>
+        </div>
+        <div class="withdrawal-form-cell">
+          <h3>Date du devis</h3>
+          <p>{{ quote.date or "-" }}</p>
+        </div>
+        <div class="withdrawal-form-cell withdrawal-form-cell--wide">
+          <h3>Client</h3>
+          <p>{{ client.fullName or "Nom client" }}</p>
+          <p>{{ client.address or "Adresse" }} {{ client.postalCode or "" }} {{ client.city or "" }}</p>
+          <p>{% if client.email %}Email: {{ client.email }}{% endif %}{% if client.phone %} {% if client.email %}|{% endif %} Tél: {{ client.phone }}{% endif %}</p>
+        </div>
+      </div>
+
+      <table class="withdrawal-form-table" aria-label="Champs de rétractation">
+        <tbody>
+          <tr>
+            <th>Je notifie par la présente ma rétractation du contrat portant sur :</th>
+            <td>................................................................................................................................................................</td>
+          </tr>
+          <tr>
+            <th>Commande signée le :</th>
+            <td>................................................................................................................................................................</td>
+          </tr>
+          <tr>
+            <th>Nom du consommateur :</th>
+            <td>................................................................................................................................................................</td>
+          </tr>
+          <tr>
+            <th>Adresse du consommateur :</th>
+            <td>................................................................................................................................................................</td>
+          </tr>
+          <tr>
+            <th>Date de la demande :</th>
+            <td>................................................................................................................................................................</td>
+          </tr>
+          <tr>
+            <th>Signature du consommateur :</th>
+            <td class="withdrawal-signature-slot">\n\n\n</td>
+          </tr>
+        </tbody>
+      </table>
+
+      {% if quote.withdrawalFormHtml %}
+      <div class="withdrawal-form-legal-note">
+        {{ quote.withdrawalFormHtml | safe }}
+      </div>
+      {% endif %}
+    </section>
   </div>
   {% include "partials/footer.html" %}
 </section>

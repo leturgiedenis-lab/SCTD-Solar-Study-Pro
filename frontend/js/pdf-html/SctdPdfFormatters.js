@@ -55,6 +55,15 @@ export function formatPercentFr(value, digits = 1) {
   return label ? `${label} %` : "";
 }
 
+export function formatVatRateFr(value) {
+  const parsed = safeNumber(value);
+  if (parsed === null) {
+    return "";
+  }
+  const normalized = parsed > 1 ? parsed : parsed * 100;
+  return `${formatNumberFr(normalized, 2)} %`;
+}
+
 export function formatPhoneFr(value) {
   return sanitizeNullableText(value, "");
 }

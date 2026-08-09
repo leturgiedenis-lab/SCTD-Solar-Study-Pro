@@ -1,0 +1,18 @@
+<section class="pdf-page">
+  <div class="pdf-page__content">
+    {% set moduleTitle = "Ressources utiles" %}
+    {% include "partials/header.html" %}
+
+    <h1 class="resources-catalog-title">Ressources et documents utiles</h1>
+    <p class="cgv-lead">Documents du catalogue joints au dossier client pour faciliter la lecture du devis.</p>
+    {% if quote.resourcesHtml %}
+      <div class="resources-catalog-list">{{ quote.resourcesHtml | safe }}</div>
+    {% else %}
+      <div class="pdf-card">
+        <h3>Aucun document supplementaire detecte</h3>
+        <p>La page est reservee aux fiches et documents complementaires du catalogue. Ajoutez un document dans l'onglet Produits puis regenerez le rapport.</p>
+      </div>
+    {% endif %}
+  </div>
+  {% include "partials/footer.html" %}
+</section>

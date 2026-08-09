@@ -1,0 +1,396 @@
+<section class="pdf-page" data-pdf-page="cover">
+  <style>
+    .cover-v4r {
+      height: 100%;
+      display: grid;
+      grid-template-rows: 34% 28% 13% 25%;
+      --cover-font-scale: 1.15;
+      background: #ffffff;
+      color: #173d32;
+      font-family: Arial, sans-serif;
+      page-break-inside: avoid;
+      overflow: hidden;
+    }
+
+    .cover-v4r * {
+      box-sizing: border-box;
+    }
+
+    .cover-v4r-top {
+      display: grid;
+      grid-template-columns: 1.4fr 1fr;
+      gap: 7mm;
+      padding: 4.5mm 6mm 2.6mm;
+      border-bottom: 0.3mm solid #d2ded8;
+      background:
+        radial-gradient(circle at 30% 0%, rgba(243, 208, 171, 0.45) 0%, rgba(243, 208, 171, 0) 45%),
+        linear-gradient(180deg, #ffffff 0%, #fbfdfc 100%);
+    }
+
+    .cover-v4r-left {
+      display: grid;
+      grid-template-rows: auto 1fr;
+      gap: 3.5mm;
+    }
+
+    .cover-v4r-logo {
+      width: 40mm;
+      height: 14mm;
+      object-fit: contain;
+    }
+
+    .cover-v4r-brand {
+      margin: 0;
+      font-size: calc(9.8px * var(--cover-font-scale));
+      letter-spacing: 0.2em;
+      font-weight: 700;
+    }
+
+    .cover-v4r-title h1 {
+      margin: 0;
+      font-size: calc(21.5px * var(--cover-font-scale));
+      line-height: 1.05;
+      letter-spacing: -0.02em;
+      font-weight: 800;
+      text-transform: uppercase;
+      color: #113d34;
+    }
+
+    .cover-v4r-title p {
+      margin: 2mm 0 0;
+      font-size: calc(10.8px * var(--cover-font-scale));
+      color: #345049;
+    }
+
+    .cover-v4r-line {
+      margin-top: 2.2mm;
+      width: 13mm;
+      height: 0.8mm;
+      border-radius: 999px;
+      background: #2f8f67;
+    }
+
+    .cover-v4r-by {
+      margin: 2.2mm 0 0;
+      font-size: calc(10.5px * var(--cover-font-scale));
+      color: #2e4e46;
+      font-weight: 700;
+    }
+
+    .cover-v4r-right {
+      border-left: 0.3mm solid #d2ded8;
+      padding-left: 6mm;
+      display: grid;
+      grid-template-rows: auto auto 1fr;
+      gap: 1.2mm;
+      align-content: start;
+    }
+
+    .cover-v4r-ref {
+      justify-self: end;
+      border: 0.25mm solid #b9cbc2;
+      border-radius: 2mm;
+      padding: 1.5mm 2.3mm;
+      min-width: 34mm;
+      text-align: center;
+    }
+
+    .cover-v4r-ref span {
+      display: block;
+      font-size: calc(7.6px * var(--cover-font-scale));
+      color: #526760;
+      letter-spacing: 0.12em;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+
+    .cover-v4r-ref strong {
+      display: block;
+      margin-top: 0.8mm;
+      font-size: calc(10.8px * var(--cover-font-scale));
+      color: #173d32;
+    }
+
+    .cover-v4r-date {
+      margin: 0;
+      text-align: right;
+      color: #4f655e;
+      font-size: calc(8.6px * var(--cover-font-scale));
+      font-weight: 700;
+    }
+
+    .cover-v4r-meta {
+      display: grid;
+      gap: 1.4mm;
+    }
+
+    .cover-v4r-meta div {
+      display: grid;
+      gap: 0.6mm;
+    }
+
+    .cover-v4r-meta span {
+      font-size: calc(7.6px * var(--cover-font-scale));
+      color: #526760;
+      letter-spacing: 0.12em;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+
+    .cover-v4r-meta strong {
+      font-size: calc(9.4px * var(--cover-font-scale));
+      line-height: 1.16;
+      color: #153c33;
+      font-weight: 700;
+    }
+
+    .cover-v4r-hero {
+      position: relative;
+      overflow: hidden;
+      background: #ffffff;
+      padding: 2.2mm 4.2mm 1.8mm;
+    }
+
+    .cover-v4r-hero img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      border-radius: 12mm 4.5mm 10mm 5.5mm;
+      box-shadow: 0 1.1mm 3.2mm rgba(9, 28, 24, 0.2);
+    }
+
+    .cover-v4r-hero::after {
+      content: "";
+      position: absolute;
+      inset: 2.2mm 4.2mm 1.8mm;
+      border-radius: 12mm 4.5mm 10mm 5.5mm;
+      background: linear-gradient(90deg, rgba(9, 18, 16, 0.38) 0%, rgba(9, 18, 16, 0.08) 42%, rgba(9, 18, 16, 0.28) 100%);
+    }
+
+    .cover-v4r-quote {
+      position: absolute;
+      left: 8mm;
+      bottom: 6mm;
+      z-index: 2;
+      color: #ffffff;
+      font-size: calc(13.8px * var(--cover-font-scale));
+      line-height: 1.25;
+      font-style: italic;
+      text-shadow: 0 0.8mm 1.8mm rgba(0, 0, 0, 0.3);
+    }
+
+    .cover-v4r-benefits {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 0;
+      background: #ffffff;
+      border-top: 0.3mm solid #e3ece8;
+      border-bottom: 0.3mm solid #e3ece8;
+    }
+
+    .cover-v4r-benefit {
+      padding: 2.2mm 2.2mm;
+      border-right: 0.25mm solid #d7e3de;
+      text-align: center;
+      display: grid;
+      gap: 1mm;
+      align-content: start;
+    }
+
+    .cover-v4r-benefit:last-child {
+      border-right: 0;
+    }
+
+    .cover-v4r-benefit b {
+      font-size: calc(9.8px * var(--cover-font-scale));
+      line-height: 1.2;
+      color: #173d32;
+    }
+
+    .cover-v4r-benefit p {
+      margin: 0;
+      font-size: calc(8.4px * var(--cover-font-scale));
+      line-height: 1.22;
+      color: #4f655e;
+    }
+
+    .cover-v4r-bottom {
+      display: grid;
+      grid-template-rows: 1fr auto;
+      gap: 1.4mm;
+      padding: 2mm 5mm 2.4mm;
+      background: #ffffff;
+    }
+
+    .cover-v4r-card {
+      border: 0.25mm solid #c8d7d0;
+      border-radius: 3mm;
+      background: #f8fbf9;
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 4mm;
+      padding: 1.8mm 2.8mm;
+    }
+
+    .cover-v4r-card-left strong {
+      font-size: calc(13.2px * var(--cover-font-scale));
+      color: #173d32;
+    }
+
+    .cover-v4r-card-left p,
+    .cover-v4r-card-right p {
+      margin: 0.9mm 0 0;
+      font-size: calc(10.2px * var(--cover-font-scale));
+      line-height: 1.22;
+      color: #40554d;
+    }
+
+    .cover-v4r-card-left ul {
+      margin: 0.8mm 0 0;
+      padding-left: 4mm;
+      font-size: calc(8.8px * var(--cover-font-scale));
+      line-height: 1.18;
+      color: #2f4a42;
+    }
+
+    .cover-v4r-card-right {
+      border-left: 0.25mm solid #d8e3de;
+      padding-left: 3.6mm;
+      display: grid;
+      align-content: space-between;
+      gap: 2mm;
+    }
+
+    .cover-v4r-card-right em {
+      color: #5d8b71;
+      font-size: calc(9.6px * var(--cover-font-scale));
+      text-align: right;
+      font-style: italic;
+    }
+
+    .cover-v4r-foot {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 4mm;
+      align-items: end;
+    }
+
+    .cover-v4r-foot span {
+      display: block;
+      font-size: calc(8.9px * var(--cover-font-scale));
+      color: #526760;
+      letter-spacing: 0.12em;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+
+    .cover-v4r-foot p {
+      margin: 0.45mm 0 0;
+      font-size: calc(9.8px * var(--cover-font-scale));
+      color: #223f37;
+      line-height: 1.18;
+    }
+
+    .cover-v4r-foot-right {
+      text-align: right;
+    }
+
+    .cover-v4r-foot-right p {
+      font-size: calc(13.6px * var(--cover-font-scale));
+      font-weight: 800;
+      color: #173d32;
+    }
+  </style>
+
+  <div class="pdf-page__content cover-v4r">
+    <section class="cover-v4r-top">
+      <div class="cover-v4r-left">
+        <div>
+          {% if cover.logoUrl %}
+            <img class="cover-v4r-logo" src="{{ cover.logoUrl }}" alt="Logo SCTD">
+          {% else %}
+            <div style="font-weight:800;font-size:18px;color:#173d32;">SCTD</div>
+          {% endif %}
+          <p class="cover-v4r-brand">SCTD INDUSTRIES</p>
+        </div>
+        <div class="cover-v4r-title">
+          <h1>{{ cover.softwareModule.title or cover.title or "SCTD SOLAR STUDY PRO" }}</h1>
+          <p>{{ cover.subtitle or "Logiciel d'etude et de conception photovoltaique" }}</p>
+          <div class="cover-v4r-line"></div>
+          <p class="cover-v4r-by">{{ cover.softwareDesignStatement or "Developpe par SCTD INDUSTRIES" }}</p>
+        </div>
+      </div>
+
+      <aside class="cover-v4r-right" aria-label="Informations dossier">
+        <div class="cover-v4r-ref">
+          <span>Reference</span>
+          <strong>{{ cover.projectBox.reference or "-" }}</strong>
+        </div>
+        <p class="cover-v4r-date">{{ cover.projectBox.date or "-" }}</p>
+        <div class="cover-v4r-meta">
+          <div>
+            <span>Client</span>
+            <strong>{{ cover.projectBox.client or "-" }}</strong>
+          </div>
+          <div>
+            <span>Adresse du projet</span>
+            <strong>{{ cover.projectBox.address or "-" }}</strong>
+          </div>
+          <div>
+            <span>Puissance installee</span>
+            <strong>{{ cover.projectBox.power or cover.projectBox.project or "-" }}</strong>
+          </div>
+          <div>
+            <span>Document</span>
+            <strong>{{ cover.projectBox.document or "-" }}<br>Version {{ cover.projectBox.version or "-" }}</strong>
+          </div>
+        </div>
+      </aside>
+    </section>
+
+    <section class="cover-v4r-hero">
+      <img src="{{ cover.heroImageUrl or '/assets/cover_hero_sctd_homepage.png?v=20260804-cover-fix-4' }}" alt="Visuel projet photovoltaïque">
+      <div class="cover-v4r-quote">Concevoir aujourd'hui<br>l'energie de demain,<br>pour votre famille.</div>
+    </section>
+
+    <section class="cover-v4r-benefits" aria-label="Points forts">
+      {% for benefit in (cover.benefits or []) %}
+        <article class="cover-v4r-benefit">
+          <b>{{ benefit.code|replace("_", " ") }}</b>
+          <p>{{ benefit.text }}</p>
+        </article>
+      {% endfor %}
+    </section>
+
+    <section class="cover-v4r-bottom">
+      <div class="cover-v4r-card">
+        <div class="cover-v4r-card-left">
+          <strong>SCTD SOLAR STUDY PRO</strong>
+          <p>Logiciel metier dedie aux professionnels du photovoltaique</p>
+          <ul>
+            <li>Etude complete de A a Z</li>
+            <li>Conception technique avancee</li>
+            <li>Generation automatique des documents</li>
+            <li>Suivi de projet et historique</li>
+          </ul>
+        </div>
+        <div class="cover-v4r-card-right">
+          <p>Une plateforme unique pour gagner du temps, securiser vos etudes et offrir a vos clients des solutions solaires adaptees et fiables.</p>
+          <em>Developpe avec passion par SCTD</em>
+        </div>
+      </div>
+
+      <div class="cover-v4r-foot">
+        <div>
+          <span>SCTD INDUSTRIES</span>
+          <p>699 Route des 4 Marronniers<br>74800 Saint-Pierre-en-Faucigny<br>04 84 80 01 28<br>contact@sctd.fr<br>www.sctd.fr</p>
+        </div>
+        <div class="cover-v4r-foot-right">
+          <span>Version du logiciel</span>
+          <p>{{ cover.projectBox.version or "-" }}</p>
+        </div>
+      </div>
+    </section>
+  </div>
+</section>

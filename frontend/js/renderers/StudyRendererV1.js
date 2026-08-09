@@ -330,6 +330,7 @@ export class StudyRendererV1 {
   async generate(layoutState) {
     const roofs = Array.isArray(layoutState?.roofs) ? layoutState.roofs : [];
     const panels = Array.isArray(layoutState?.panels) ? layoutState.panels : flattenPanelsFromRoofs(roofs);
+    const cleanVisualMode = String(layoutState?.renderMode || "").trim().toLowerCase() === "pdf-clean";
 
     const anchor = this.resolveAnchor(layoutState, roofs);
     const frame = this.buildFrame(layoutState, anchor);
@@ -355,31 +356,31 @@ export class StudyRendererV1 {
       ctx.fillRect(0, 0, this.width, this.height);
     }
 
-    roofs.forEach((roof) => {
-      const ring = normalizeLatLngRing(roof?.points);
-      const projectedRoofPoints = ring.map((latLng) => projectLatLngToCanvas(latLng, frame));
-      if (projectedRoofPoints.length < 3) {
-        return;
-      }
-
-      ctx.save();
-      ctx.beginPath();
-      projectedRoofPoints.forEach((point, index) => {
-        if (index === 0) {
-          ctx.moveTo(point.x, point.y);
-        } else {
-          ctx.lineTo(point.x, point.y);
+    if (!cleanVisualMode) {
+      roofs.forEach((roof) => {
+        const ring = normalizeLatLngRing(roof?.points);
+        const projectedRoofPoints = ring.map((latLng) => projectLatLngToCanvas(latLng, frame));
+        if (projectedRoofPoints.length < 3) {
+          return;
         }
+
+        ctx.save();
+        ctx.beginPath();
+        projectedRoofPoints.forEach((point, index) => {
+          if (index === 0) {
+            ctx.moveTo(point.x, point.y);
+          } else {
+            ctx.lineTo(point.x, point.y);
+          }
+        });
+        ctx.closePath();
+        ctx.fillStyle = "transparent";
+        ctx.strokeStyle = "rgba(20, 80, 60, 0.65)";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.restore();
       });
-      ctx.closePath();
-      // Aucun remplissage vert
-      ctx.fillStyle = "transparent";
-      // Contour discret
-      ctx.strokeStyle = "rgba(20, 80, 60, 0.65)";
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      ctx.restore();
-    });
+    }
 
     panels.forEach((panel) => {
       const ring = normalizeLatLngRing(panel?.points || panel?.latLngs || panel?.latLngCorners || panel?.polygon);
@@ -387,8 +388,10 @@ export class StudyRendererV1 {
       this.drawPolygon(ctx, points, "rgba(0, 0, 0, 0.82)", "rgba(173, 181, 189, 0.95)", 1.4);
     });
 
-    this.drawNorthArrow(ctx);
-    await this.drawTitleAndTexts(ctx, layoutState, roofs.length, panels.length);
+    if (!cleanVisualMode) {
+      this.drawNorthArrow(ctx);
+      await this.drawTitleAndTexts(ctx, layoutState, roofs.length, panels.length);
+    }
 
     return {
       dataUrl: canvas.toDataURL("image/png"),

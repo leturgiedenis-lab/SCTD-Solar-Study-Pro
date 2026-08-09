@@ -46,6 +46,7 @@ const PDF_PAGE_REGISTRY = Object.freeze([
   createModuleV1({ id: "equipment", label: "Matériels", enabled: true, order: 50, reportOptions: { equipment: true } }),
   createRendererModuleV1(FinancialPdfRenderer, { id: "finance", label: "Analyse financière", enabled: true, order: 60, reportOptions: { finance: true } }),
   createRendererModuleV1(QuotePdfRenderer, { id: "quote", label: "Devis complet", enabled: true, order: 70, reportOptions: { quotation: true } }),
+  createModuleV1({ id: "resources", label: "Ressources utiles", enabled: true, order: 75, reportOptions: { annexes: true } }),
   createRendererModuleV1(AnnexesPdfRenderer, { id: "annexes", label: "Annexes techniques", enabled: true, order: 80, reportOptions: { annexes: true } })
 ]);
 

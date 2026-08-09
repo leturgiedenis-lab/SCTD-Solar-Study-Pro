@@ -265,13 +265,31 @@ export function buildPdfWarrantyDataV1(context = {}) {
 }
 
 export function buildPdfTermsDataV1(context = {}) {
+  const resources = Array.isArray(context.productCatalog)
+    ? context.productCatalog
+      .filter((item) => item?.isResource === true)
+      .sort((left, right) => Number(left?.displayOrder || 0) - Number(right?.displayOrder || 0))
+      .map((item) => ({
+        id: textOr(item.productId, ""),
+        title: textOr(item.designation || item.model, "Document utile"),
+        description: textOr(item.description, ""),
+        resourceType: textOr(item.resourceType, "document"),
+        publicUrl: textOr(item.publicUrl, ""),
+        fileUrl: textOr(item.datasheetUrl, ""),
+        includeByDefault: Boolean(item.includeByDefault),
+        displayOrder: toNumber(item.displayOrder, 0),
+        productFamilies: Array.isArray(item.productFamilies) ? item.productFamilies : []
+      }))
+    : [];
+
   return {
     cgvText: textOr(context.cgvText, "Conditions generales non disponibles."),
     annexes: [
       "Hypotheses de calcul de production",
       "Hypotheses financieres",
       "Repartition technique par toiture"
-    ]
+    ],
+    resourceDocuments: resources
   };
 }
 

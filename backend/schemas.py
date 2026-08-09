@@ -900,6 +900,69 @@ class DataPurgeExecuteResponse(BaseModel):
     dryRun: Optional[dict] = None
 
 
+class StoragePolicyRead(BaseModel):
+    mode: str = "production"
+    cleanupOnStartup: bool = True
+    cleanupOnShutdown: bool = True
+    cleanupOnPdfSuccess: bool = True
+    weeklyMaintenanceEnabled: bool = True
+    thresholds: dict = Field(default_factory=dict)
+
+
+class StoragePolicyUpdateRequest(BaseModel):
+    mode: Optional[str] = None
+    cleanupOnStartup: Optional[bool] = None
+    cleanupOnShutdown: Optional[bool] = None
+    cleanupOnPdfSuccess: Optional[bool] = None
+    weeklyMaintenanceEnabled: Optional[bool] = None
+    thresholds: Optional[dict] = None
+
+
+class StorageMetricBucketRead(BaseModel):
+    path: str
+    sizeBytes: int = 0
+    exists: bool = False
+
+
+class StorageMetricsResponse(BaseModel):
+    generatedAt: str
+    diskTotalBytes: int = 0
+    diskUsedBytes: int = 0
+    diskFreeBytes: int = 0
+    warningMessage: Optional[str] = None
+    suggestSecureCleanup: bool = False
+    sizes: dict[str, StorageMetricBucketRead] = Field(default_factory=dict)
+    lastCleanupAt: Optional[str] = None
+    lastWeeklyMaintenanceAt: Optional[str] = None
+    lastStartupCheck: Optional[dict] = None
+    lastCleanupSummary: Optional[dict] = None
+
+
+class StorageActionRequest(BaseModel):
+    reason: str = "manual"
+
+
+class StorageActionResponse(BaseModel):
+    status: str
+    action: str
+    mode: str
+    startedAt: str
+    finishedAt: str
+    reason: str
+    removedFiles: int = 0
+    removedDirs: int = 0
+    reclaimedBytes: int = 0
+    actions: list[dict] = Field(default_factory=list)
+    errors: list[str] = Field(default_factory=list)
+
+
+class StoragePdfSuccessEventRequest(BaseModel):
+    documentType: Optional[str] = None
+    generatedBytes: int = 0
+    requestId: Optional[str] = None
+    jobId: Optional[str] = None
+
+
 class BusinessDeleteQuoteRequest(BaseModel):
     projectId: str
     quoteId: str
@@ -1215,6 +1278,33 @@ class ProjectOrchestratorActionResponseV1(BaseModel):
     version: int
     eventType: str
     actions: list[str] = Field(default_factory=list)
+    state: dict = Field(default_factory=dict)
+
+
+class DpMissingDataPatchRequestV1(BaseModel):
+    missingItemCode: str = Field(min_length=2, max_length=80)
+    editorType: str = Field(min_length=2, max_length=80)
+    dpProjectId: str = Field(min_length=2, max_length=80)
+    projectId: str = Field(min_length=2, max_length=80)
+    clientId: str | None = None
+    quoteId: str | None = None
+    layoutId: str | None = None
+    source: str = Field(default="dp-mairie-ui", min_length=2, max_length=80)
+    actor: str = Field(default="dp-mairie-ui", min_length=1, max_length=120)
+    modifiedAt: str | None = None
+    values: dict = Field(default_factory=dict)
+
+
+class DpMissingDataPatchResponseV1(BaseModel):
+    ok: bool = True
+    projectId: str
+    version: int
+    eventType: str
+    missingItemCode: str
+    editorType: str
+    savedAt: str
+    checklist: dict = Field(default_factory=dict)
+    regeneratedPieces: list[str] = Field(default_factory=list)
     state: dict = Field(default_factory=dict)
 
 

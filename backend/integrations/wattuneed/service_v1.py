@@ -715,13 +715,20 @@ def _fetch_latest_wattuneed_orders_from_account_v1(session: WattuneedSession, li
     collected: list[dict[str, Any]] = []
     seen_refs: set[str] = set()
     debug_stats = {"rows_seen": 0, "refs_accepted": 0, "dates_parsed": 0, "orders_collected": 0}
+    last_url = ""
+    last_title = ""
 
-    with sync_playwright() as pw:
-        browser = pw.chromium.launch(headless=True)
+    playwright = None
+    browser = None
+    context = None
+    page = None
+    child_pages: list[Any] = []
+
+    try:
+        playwright = sync_playwright().start()
+        browser = playwright.chromium.launch(headless=True)
         context = browser.new_context(storage_state=state)
         page = context.new_page()
-        last_url = ""
-        last_title = ""
 
         rows_found = False
         for target in history_urls:
@@ -775,7 +782,6 @@ def _fetch_latest_wattuneed_orders_from_account_v1(session: WattuneedSession, li
                 break
 
         if not rows_found:
-            browser.close()
             return []
 
         for _ in range(0, 8):
@@ -893,6 +899,7 @@ def _fetch_latest_wattuneed_orders_from_account_v1(session: WattuneedSession, li
                 if detail_url:
                     try:
                         detail_page = context.new_page()
+                        child_pages.append(detail_page)
                         detail_page.goto(detail_url, wait_until="domcontentloaded", timeout=60000)
 
                         parsed_items = _parse_order_detail_items(detail_page, detail_selectors, site_root)
@@ -960,7 +967,13 @@ def _fetch_latest_wattuneed_orders_from_account_v1(session: WattuneedSession, li
                             except Exception:
                                 continue
 
-                        detail_page.close()
+                        try:
+                            detail_page.close()
+                        except Exception:
+                            pass
+                        finally:
+                            if detail_page in child_pages:
+                                child_pages.remove(detail_page)
                     except Exception:
                         pass
 
@@ -1010,7 +1023,36 @@ def _fetch_latest_wattuneed_orders_from_account_v1(session: WattuneedSession, li
             except Exception:
                 break
 
-        browser.close()
+    finally:
+        for child_page in reversed(child_pages):
+            try:
+                child_page.close()
+            except Exception:
+                pass
+
+        if page is not None:
+            try:
+                page.close()
+            except Exception:
+                pass
+
+        if context is not None:
+            try:
+                context.close()
+            except Exception:
+                pass
+
+        if browser is not None:
+            try:
+                browser.close()
+            except Exception:
+                pass
+
+        if playwright is not None:
+            try:
+                playwright.stop()
+            except Exception:
+                pass
 
     if not collected:
         raise RuntimeError(
@@ -1334,8 +1376,15 @@ def connect_wattuneed_account_v1(db: Session, user_id: str) -> dict[str, Any]:
     except Exception as exc:
         raise RuntimeError("Playwright backend indisponible. Installez playwright et le navigateur Chromium.") from exc
 
-    with sync_playwright() as pw:
-        browser = pw.chromium.launch(headless=False)
+    playwright = None
+    browser = None
+    context = None
+    page = None
+    state = None
+
+    try:
+        playwright = sync_playwright().start()
+        browser = playwright.chromium.launch(headless=False)
         context = browser.new_context()
         page = context.new_page()
         page.goto(urljoin(settings.wattuneed_login_url, "/fr/historique-commandes"), wait_until="domcontentloaded", timeout=120000)
@@ -1369,11 +1418,36 @@ def connect_wattuneed_account_v1(db: Session, user_id: str) -> dict[str, Any]:
             page.wait_for_timeout(1000)
 
         if not authenticated:
-            browser.close()
             raise RuntimeError("Authentification requise: ouvrez le compte Wattuneed puis l'historique des commandes avant de relancer.")
 
         state = context.storage_state()
-        browser.close()
+    finally:
+        if page is not None:
+            try:
+                page.close()
+            except Exception:
+                pass
+
+        if context is not None:
+            try:
+                context.close()
+            except Exception:
+                pass
+
+        if browser is not None:
+            try:
+                browser.close()
+            except Exception:
+                pass
+
+        if playwright is not None:
+            try:
+                playwright.stop()
+            except Exception:
+                pass
+
+    if not state:
+        raise RuntimeError("Authentification Wattuneed: etat de session introuvable apres connexion.")
 
     session = _get_or_create_session(db, user_id)
     session.account_label = "Compte Wattuneed connecte"

@@ -6,22 +6,22 @@
     <div class="pdf-grid-4">
       <div class="pdf-kpi"><span class="pdf-kpi__label">Production annuelle</span><span class="pdf-kpi__value">{{ production.annualKwh if production.annualKwh else "-" }}</span></div>
       <div class="pdf-kpi"><span class="pdf-kpi__label">Productible</span><span class="pdf-kpi__value">{{ production.specificYield if production.specificYield else "-" }}</span></div>
-      <div class="pdf-kpi"><span class="pdf-kpi__label">Autoconsommation</span><span class="pdf-kpi__value">{{ production.selfConsumptionRate if production.selfConsumptionRate else "-" }}</span></div>
-      <div class="pdf-kpi"><span class="pdf-kpi__label">Autonomie</span><span class="pdf-kpi__value">{{ production.autonomyRate if production.autonomyRate else "-" }}</span></div>
     </div>
-    {% for chart in production.charts %}
-      <section class="production-chart" style="margin-top:6mm;">
-        <h3>{{ chart.title }}</h3>
-        {{ chart.svg | safe }}
-      </section>
-    {% endfor %}
+    {% if production.charts.length %}
+      {% for chart in production.charts %}
+        <section class="production-chart" style="margin-top:6mm;">
+          <h3>{{ chart.title }}</h3>
+          {{ chart.svg | safe }}
+        </section>
+      {% endfor %}
+    {% endif %}
     {% if production.monthly.length %}
       <table class="pdf-table" style="margin-top:6mm;">
         <thead><tr><th>Mois</th><th>Production</th></tr></thead>
         <tbody>
           {% set labels = ["Janvier","Février","Mars","Avril","Mai","Juin","Juillet","Août","Septembre","Octobre","Novembre","Décembre"] %}
           {% for monthValue in production.monthly %}
-          <tr><td>{{ labels[loop.index0] }}</td><td>{{ monthValue }}</td></tr>
+          <tr><td>{{ labels[loop.index0] }}</td><td>{{ monthValue | round(0, "floor") }} kWh</td></tr>
           {% endfor %}
         </tbody>
       </table>

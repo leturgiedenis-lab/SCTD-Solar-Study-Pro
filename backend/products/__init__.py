@@ -1,0 +1,1 @@
+"""Local product catalog helpers."""

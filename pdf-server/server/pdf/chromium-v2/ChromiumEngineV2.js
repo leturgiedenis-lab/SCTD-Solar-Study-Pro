@@ -30,26 +30,46 @@ export class ChromiumEngineV2 {
     this.browserPool = options.browserPool;
   }
 
-  async generate({ html = "" } = {}) {
-    return this.browserPool.withPage(async (page) => {
-      await page.setContent(html, { waitUntil: "networkidle0" });
-      await page.emulateMediaType("print");
-      await waitForPageAssets(page);
+  async generate({ html = "", jobId = "unknown" } = {}) {
+    let screenshotBuffers = [];
+    let renderedPages = [];
+    let pdfBuffer = null;
 
-      const pageInfo = await page.evaluate(() => ({
-        bodyTextLength: String(document.body?.innerText || "").trim().length,
-        imageCount: document.images.length,
-        pageCountHint: document.querySelectorAll(".pdf-page, [data-pdf-page], main section, .page-break").length
-      }));
+    try {
+      return await this.browserPool.withPage(async ({ page }) => {
+        await page.setContent(html, { waitUntil: "networkidle0" });
+        await page.emulateMediaType("print");
+        await waitForPageAssets(page);
 
-      const screenshot = await page.screenshot({ type: "png", fullPage: true });
-      const pdfBytes = await page.pdf(createPuppeteerPdfOptions());
+        const pageInfo = await page.evaluate(() => ({
+          bodyTextLength: String(document.body?.innerText || "").trim().length,
+          imageCount: document.images.length,
+          pageCountHint: document.querySelectorAll(".pdf-page, [data-pdf-page], main section, .page-break").length
+        }));
+        renderedPages.push(pageInfo);
 
-      return {
-        pageInfo,
-        screenshotBuffer: Buffer.from(screenshot),
-        pdfBuffer: Buffer.from(pdfBytes)
-      };
-    });
+        let screenshot = Buffer.alloc(0);
+        try {
+          // Full-page screenshots are diagnostic only and can destabilize Chromium on heavy pages.
+          // Keep rendering robust by making this step best-effort.
+          screenshot = await page.screenshot({ type: "png", fullPage: false });
+        } catch (error) {
+          console.warn("[pdf-server] screenshot capture skipped:", error?.message || error);
+        }
+        screenshotBuffers.push(screenshot || Buffer.alloc(0));
+        const pdfBytes = await page.pdf(createPuppeteerPdfOptions());
+        pdfBuffer = Buffer.isBuffer(pdfBytes) ? pdfBytes : Buffer.from(pdfBytes || []);
+
+        return {
+          pageInfo,
+          screenshotBuffer: Buffer.isBuffer(screenshot) ? screenshot : Buffer.from(screenshot || []),
+          pdfBuffer
+        };
+      }, { jobId });
+    } finally {
+      screenshotBuffers = [];
+      renderedPages = [];
+      pdfBuffer = null;
+    }
   }
 }

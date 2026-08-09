@@ -91,7 +91,7 @@ def _json_read(path: Path, fallback: Any) -> Any:
 
 def _json_write(path: Path, payload: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, ensure_ascii=True, indent=2), encoding="utf-8")
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 def _cause_probable(field: str, severity: str) -> str:
@@ -574,13 +574,21 @@ def build_final_validation_report_v1(format_name: str) -> dict[str, Any]:
         # Keep PDF generation non-intrusive: deliver a deterministic PDF payload without changing PDF V2 engine.
         text = [
             "Rapport final de validation Digital Twin",
-            f"Genere le: {payload.get('generatedAt')}",
+            f"Généré le: {payload.get('generatedAt')}",
         ]
         for row in payload.get("dossiers") or []:
             text.append(
                 f"{row.get('dossier')} | init:{row.get('ecartsInitiaux')} | ouverts:{len(row.get('ecartsRestantOuverts') or [])} | {row.get('statutFinal')}"
             )
-        stream = "\n".join(text).encode("latin-1", errors="ignore")
+        normalized = [
+            str(line)
+            .replace("\r", " ")
+            .replace("\n", " ")
+            .replace("(", "[")
+            .replace(")", "]")[:240]
+            for line in text
+        ]
+        stream = "\n".join(normalized).encode("cp1252", errors="replace")
         pdf = (
             b"%PDF-1.4\n"
             b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n"

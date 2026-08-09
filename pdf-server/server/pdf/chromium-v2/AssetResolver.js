@@ -4,6 +4,15 @@ function isAbsoluteHttpUrl(value) {
   return /^https?:\/\//i.test(String(value || ""));
 }
 
+function isImageDataUrl(value) {
+  return /^data:image\/[a-zA-Z0-9.+-]+;base64,/i.test(String(value || "").trim());
+}
+
+function isAllowedPublicPath(value) {
+  const raw = String(value || "").trim();
+  return raw.startsWith("/") || raw.startsWith("assets/");
+}
+
 export class AssetResolver {
   constructor(options = {}) {
     this.rootDir = options.rootDir || process.cwd();
@@ -13,13 +22,31 @@ export class AssetResolver {
 
   resolvePublicUrl(value) {
     const raw = String(value || "").trim();
-    if (!raw || raw.startsWith("data:") || isAbsoluteHttpUrl(raw)) {
+    if (!raw || isImageDataUrl(raw) || isAbsoluteHttpUrl(raw)) {
       return raw;
+    }
+    if (raw.startsWith("data:")) {
+      return "";
     }
     if (raw.startsWith("/")) {
       return `${this.frontendBaseUrl}${raw}`;
     }
     return `${this.frontendBaseUrl}/${raw.replace(/^\/+/, "")}`;
+  }
+
+  resolveLogoUrl(value) {
+    const raw = String(value || "").trim();
+    const fallback = `${this.frontendBaseUrl}/assets/logo-sctd-client.png`;
+    if (!raw) {
+      return fallback;
+    }
+    if (isImageDataUrl(raw) || isAbsoluteHttpUrl(raw)) {
+      return raw;
+    }
+    if (isAllowedPublicPath(raw)) {
+      return this.resolvePublicUrl(raw);
+    }
+    return fallback;
   }
 
   resolveTemplateAsset(relativePath) {
@@ -34,8 +61,14 @@ export class AssetResolver {
   resolveViewModelAssets(viewModel = {}) {
     const cloned = JSON.parse(JSON.stringify(viewModel || {}));
 
-    if (cloned?.company?.logoUrl) {
-      cloned.company.logoUrl = this.resolvePublicUrl(cloned.company.logoUrl);
+    if (cloned?.company) {
+      cloned.company.logoUrl = this.resolveLogoUrl(cloned.company.logoUrl);
+    }
+    if (cloned?.cover) {
+      cloned.cover.logoUrl = this.resolveLogoUrl(cloned.cover.logoUrl || cloned?.company?.logoUrl);
+    }
+    if (cloned?.cover?.heroImageUrl) {
+      cloned.cover.heroImageUrl = this.resolvePublicUrl(cloned.cover.heroImageUrl);
     }
     if (cloned?.project?.layoutImageUrl) {
       cloned.project.layoutImageUrl = this.resolvePublicUrl(cloned.project.layoutImageUrl);
@@ -67,6 +100,7 @@ export class AssetResolver {
     };
 
     push("logo", "Logo", viewModel?.company?.logoUrl || "");
+    push("cover", "Couverture hero", viewModel?.cover?.heroImageUrl || "");
     push("layout", "Calepinage", viewModel?.project?.layoutImageUrl || "");
     (Array.isArray(viewModel?.annexes) ? viewModel.annexes : []).forEach((item) => {
       push(item?.type || "annexe", item?.title || "Annexe", item?.imageUrl || item?.url || "");

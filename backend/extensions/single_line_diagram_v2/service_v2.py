@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -8,6 +9,7 @@ from backend.extensions.single_line_diagram_v2.ai_v2 import SingleLineDiagramAiE
 from backend.extensions.single_line_diagram_v2.cable_engine_v2 import CableEngineV2
 from backend.extensions.single_line_diagram_v2.consistency_v2 import ConsistencyEngineV2
 from backend.extensions.single_line_diagram_v2.context_v2 import build_single_line_context_v2
+from backend.extensions.single_line_diagram_v2.digital_twin_model_v1 import build_digital_twin_business_audit_v1, build_digital_twin_lineage_v1, build_digital_twin_model_v1
 from backend.extensions.single_line_diagram_v2.electrical_core_v1 import (
     BillOfMaterial,
     CableEngine,
@@ -30,6 +32,20 @@ from backend.extensions.single_line_diagram_v2.symbol_engine_v2 import SymbolEng
 from backend.extensions.single_line_diagram_v2.validator_v2 import SingleLineDiagramValidatorV2
 from backend.extensions.single_line_diagram_v2.version_v2 import VersionEngineV2
 from backend.orchestrator.project_orchestrator_v1 import apply_project_state_patch_v1, get_project_state_v1
+
+
+def _edge_to_dict(edge: Any) -> dict[str, Any]:
+    if isinstance(edge, dict):
+        return {
+            "source": edge.get("source"),
+            "destination": edge.get("destination"),
+            "relation": edge.get("relation"),
+        }
+    return {
+        "source": getattr(edge, "source", None),
+        "destination": getattr(edge, "destination", None),
+        "relation": getattr(edge, "relation", None),
+    }
 
 
 def _build_stack() -> tuple[SingleLineDiagramEngineV2, SingleLineDiagramRendererV2, SingleLineDiagramExportV2, ConsistencyEngineV2, VersionEngineV2, SingleLineDiagramAiEngineV2]:
@@ -58,6 +74,21 @@ def build_digital_twin_electrical_v1(
 ) -> dict[str, Any]:
     payload = get_project_state_v1(db, project_id)
     context = build_single_line_context_v2(payload)
+    state = payload.get("state") if isinstance(payload.get("state"), dict) else {}
+
+    dossier_type = "technique"
+    if isinstance(state.get("documentProfile"), dict):
+        candidate = str((state.get("documentProfile") or {}).get("dossierType") or "").strip().lower()
+        if candidate:
+            dossier_type = candidate
+    if isinstance(state.get("deliverable"), dict):
+        candidate = str((state.get("deliverable") or {}).get("target") or "").strip().lower()
+        if candidate:
+            dossier_type = candidate
+    if isinstance(state.get("singleLinePreferences"), dict):
+        candidate = str((state.get("singleLinePreferences") or {}).get("schemaVariant") or "").strip().lower()
+        if candidate:
+            dossier_type = candidate
 
     engine, _, export_engine, consistency_engine, version_engine, _ = _build_stack()
     computed = engine.build(context)
@@ -104,12 +135,102 @@ def build_digital_twin_electrical_v1(
         validation=validation,
         bill_of_material=bom,
     )
+    business_audit = build_digital_twin_business_audit_v1(
+        context=context,
+        state=state,
+        graph_nodes=graph.nodes,
+        graph_edges=graph.edges,
+        cables=cables,
+        protections=protections,
+        validation=validation,
+    )
+    digital_twin_model = build_digital_twin_model_v1(
+        context=context,
+        state=state,
+        graph_nodes=graph.nodes,
+        graph_edges=graph.edges,
+        cables=cables,
+        protections=protections,
+        validation=validation,
+    )
+    render_model = {
+        "meta": {
+            "status": "A VERIFIER" if str(state.get("digitalTwinElectricalV1", {}).get("review", {}).get("status") or "").strip().upper() != "VALIDATED_SCTD" else "VALIDE PAR SCTD",
+            "architecture": "AUTOCONSOMMATION AVEC BATTERIE" if bool((validation.get("stats") or {}).get("batteries")) else "AUTOCONSOMMATION SANS BATTERIE",
+            "phaseType": "Triphase" if any("tri" in str((node.technical or {}).get("phaseType") or "").lower() for node in graph.nodes if node.category == "inverter") else "Monophase",
+            "battery": "Presente" if bool((validation.get("stats") or {}).get("batteries")) else "Absente",
+            "backup": "A confirmer",
+            "installedPower": f"{round(sum(float(node.power or 0.0) for node in graph.nodes if node.category == 'panel') / 1000.0, 2)} kWc",
+            "quoteReference": context.project_reference,
+            "date": datetime.now(timezone.utc).strftime("%d/%m/%Y"),
+            "version": f"V{int((validation.get('stats') or {}).get('nodes') or 1)}",
+            "index": "A",
+            "client": context.client_name if hasattr(context, "client_name") else "A confirmer",
+            "siteAddress": context.site_address if hasattr(context, "site_address") else "A confirmer",
+            "mode": "Autoconsommation avec injection",
+            "gridMode": "Reseau public",
+            "injectionMode": "Injection possible",
+            "dossierType": dossier_type,
+            "schemaVariant": "client" if dossier_type in {"client", "commercial", "devis"} else "technique",
+            "author": "SCTD",
+            "revision": "A",
+            "digitalTwinVersion": f"V{int(context.state_version or 1)}",
+            "rendererVersion": "single_line_diagram_v2",
+            "schemaVersion": "schema_v3",
+        },
+        "technical": digital_twin_model,
+        "audit": business_audit,
+        "traceability": [
+            {
+                "element": "Panneaux",
+                "devis": context.project_reference,
+                "produit": (business_audit.get("exactPanelProduct") or {}).get("model") if isinstance(business_audit.get("exactPanelProduct"), dict) else "A confirmer",
+                "calepinage": len(digital_twin_model.get("modules") or []),
+                "digitalTwin": len(digital_twin_model.get("modules") or []),
+                "value": len(digital_twin_model.get("modules") or []),
+                "status": "A VERIFIER",
+            },
+            {
+                "element": "Onduleur",
+                "devis": context.project_reference,
+                "produit": (business_audit.get("exactInverterProduct") or {}).get("model") if isinstance(business_audit.get("exactInverterProduct"), dict) else "A confirmer",
+                "calepinage": (business_audit.get("derivedElectricalDesign") or {}).get("mpptCount") if isinstance(business_audit.get("derivedElectricalDesign"), dict) else "A confirmer",
+                "digitalTwin": (business_audit.get("derivedElectricalDesign") or {}).get("mpptCount") if isinstance(business_audit.get("derivedElectricalDesign"), dict) else "A confirmer",
+                "value": (business_audit.get("exactInverterProduct") or {}).get("model") if isinstance(business_audit.get("exactInverterProduct"), dict) else "A confirmer",
+                "status": "A VERIFIER",
+            },
+        ],
+    }
+
+    review_status = ""
+    if isinstance(state.get("digitalTwinElectricalV1"), dict):
+        review = state.get("digitalTwinElectricalV1", {}).get("review")
+        if isinstance(review, dict):
+            review_status = str(review.get("status") or "").strip().upper()
+
+    if review_status == "VALIDATED_SCTD":
+        schema_status = "VALIDE PAR SCTD"
+    elif review_status == "LOCKED":
+        schema_status = "VERROUILLE"
+    else:
+        schema_status = "A VERIFIER"
 
     svg_markup = single_renderer.render(
         project_reference=context.project_reference,
         graph=graph,
         layout=layout,
         cables=cables,
+        model=render_model,
+        metadata={
+            "status": schema_status,
+            "dossierType": dossier_type,
+            "schemaVariant": "client" if dossier_type in {"client", "commercial", "devis"} else "technique",
+            "author": "SCTD",
+            "revision": "A",
+            "digitalTwinVersion": f"V{int(context.state_version or 1)}",
+            "rendererVersion": "single_line_diagram_v2",
+            "schemaVersion": "schema_v3",
+        },
     )
     principle_svg = principle_renderer.render(project_reference=context.project_reference, graph=graph)
     exports = export_engine.export_all(
@@ -123,6 +244,8 @@ def build_digital_twin_electrical_v1(
         context,
         graph.nodes,
     )
+    lineage = build_digital_twin_lineage_v1()
+    schema_blocked = bool(business_audit.get("blockingErrors"))
 
     existing = version_engine.extract_existing(payload.get("state", {}))
     patch, changed = version_engine.build_patch(
@@ -131,7 +254,7 @@ def build_digital_twin_electrical_v1(
         snapshot={
             "graph": {
                 "nodes": graph_nodes,
-                "edges": [edge.__dict__ for edge in graph.edges],
+                "edges": [_edge_to_dict(edge) for edge in graph.edges],
             },
             "validation": validation,
             "topology": topology,
@@ -139,6 +262,9 @@ def build_digital_twin_electrical_v1(
             "billOfMaterial": bom,
             "consuel": consuel.get("data") if isinstance(consuel, dict) else {},
             "consistency": consistency,
+            "digitalTwinModelV1": digital_twin_model,
+            "businessAuditV1": business_audit,
+            "lineage": lineage,
         },
         actor=actor,
     )
@@ -165,6 +291,38 @@ def build_digital_twin_electrical_v1(
         "version": active_version,
     }
 
+    if schema_blocked:
+        return {
+            "projectId": payload.get("projectId"),
+            "projectReference": payload.get("projectReference"),
+            "stateVersion": payload.get("version"),
+            "digitalTwinVersion": active_version,
+            "sourceSignature": context.source_signature(),
+            "graph": {
+                "nodes": graph_nodes,
+                "edges": [_edge_to_dict(edge) for edge in graph.edges],
+            },
+            "topology": topology,
+            "layout": layout_rows,
+            "cables": [item.__dict__ for item in cables],
+            "protections": [item.__dict__ for item in protections],
+            "validation": validation,
+            "billOfMaterial": bom,
+            "consuel": consuel,
+            "consistency": consistency,
+            "diagnostics": computed.get("diagnostics") or {},
+            "digitalTwinModel": digital_twin_model,
+            "businessAudit": business_audit,
+            "dataLineage": lineage,
+            "conformityReport": conformity,
+            "schemaBlocked": True,
+            "schemaStatus": "BLOQUE",
+            "schemaBlockReasons": business_audit.get("blockingErrors") or [],
+            "svg": "",
+            "principleSvg": "",
+            "exports": {},
+        }
+
     return {
         "projectId": payload.get("projectId"),
         "projectReference": payload.get("projectReference"),
@@ -173,7 +331,7 @@ def build_digital_twin_electrical_v1(
         "sourceSignature": context.source_signature(),
         "graph": {
             "nodes": graph_nodes,
-            "edges": [edge.__dict__ for edge in graph.edges],
+            "edges": [_edge_to_dict(edge) for edge in graph.edges],
         },
         "topology": topology,
         "layout": layout_rows,
@@ -183,7 +341,13 @@ def build_digital_twin_electrical_v1(
         "billOfMaterial": bom,
         "consuel": consuel,
         "consistency": consistency,
+        "diagnostics": computed.get("diagnostics") or {},
+        "digitalTwinModel": digital_twin_model,
+        "businessAudit": business_audit,
+        "dataLineage": lineage,
         "conformityReport": conformity,
+        "schemaBlocked": False,
+        "schemaStatus": "OK",
         "svg": svg_markup,
         "principleSvg": principle_svg,
         "exports": exports,

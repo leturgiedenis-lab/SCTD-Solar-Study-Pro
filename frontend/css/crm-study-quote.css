@@ -366,17 +366,41 @@
 .saved-quotes-table th,
 .saved-quotes-table td {
   border-bottom: 1px solid #e6eeea;
-  padding: 8px;
+  padding: 5px 7px;
   text-align: left;
-  vertical-align: top;
-  font-size: 0.84rem;
+  vertical-align: middle;
+  font-size: 0.8rem;
+  line-height: 1.18;
   white-space: nowrap;
 }
 
+.saved-quotes-table th:last-child {
+  position: sticky;
+  right: 0;
+  z-index: 3;
+  background: #f4f7f5;
+  box-shadow: -8px 0 10px -10px rgba(18, 61, 50, 0.45);
+}
+
 .saved-quotes-actions-cell {
-  display: grid;
-  gap: 6px;
-  min-width: 175px;
+  position: sticky;
+  right: 0;
+  z-index: 2;
+  background: #ffffff;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: flex-start;
+  align-items: center;
+  min-width: 280px;
+  box-shadow: -8px 0 10px -10px rgba(18, 61, 50, 0.45);
+}
+
+.saved-quotes-actions-cell .secondary-action,
+.saved-quotes-actions-cell .primary-action {
+  padding: 0.14rem 0.38rem;
+  font-size: 0.7rem;
+  line-height: 1.1;
 }
 
 .saved-quotes-empty {

@@ -1,0 +1,29 @@
+{
+  "categoryKeywords": {
+    "panel": ["panneau", "module pv", "photovolta", "solar panel"],
+    "string": ["string", "chaine"],
+    "dc_protection": ["coffret dc", "fusible dc", "sectionneur dc", "parafoudre dc"],
+    "inverter": ["onduleur", "inverter", "hybride"],
+    "battery": ["batterie", "battery", "bms"],
+    "ac_protection": ["coffret ac", "disjoncteur", "differentiel", "parafoudre ac"],
+    "meter": ["compteur", "smart meter", "meter"],
+    "grid": ["reseau", "grid", "enedis"]
+  },
+  "topologyOrder": [
+    "panel",
+    "string",
+    "dc_protection",
+    "inverter",
+    "battery",
+    "ac_protection",
+    "meter",
+    "grid"
+  ],
+  "defaultCableSectionsMm2": {
+    "dc": 6,
+    "ac": 10,
+    "signal": 1.5,
+    "battery": 25,
+    "ground": 16
+  }
+}

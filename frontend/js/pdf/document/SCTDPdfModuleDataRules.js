@@ -23,6 +23,10 @@ function hasRealAnnexes(reportData = {}) {
   return Array.isArray(reportData.terms?.annexes) && reportData.terms.annexes.length > 0;
 }
 
+function hasResourceDocuments(reportData = {}) {
+  return Array.isArray(reportData.terms?.resourceDocuments) && reportData.terms.resourceDocuments.length > 0;
+}
+
 export function hasRenderableContent(moduleId, reportData = {}) {
   const state = getModuleState(moduleId, reportData);
   return state !== "absent";
@@ -44,6 +48,7 @@ function getModuleState(moduleId, reportData = {}) {
     equipment: hasEquipmentItems(reportData) ? "partial" : "absent",
     finance: hasPositiveNumber(finance.installationCostTtc) || hasPositiveNumber(finance.annualSavingEuro) || hasAnyRows(finance.yearly) ? "partial" : "absent",
     quote: hasAnyRows(quotation.items) ? "partial" : "absent",
+    resources: hasResourceDocuments(reportData) ? "partial" : "absent",
     annexes: hasRealAnnexes(reportData) || hasNonEmptyText(reportData.electricalDiagram?.pngDataUrl) ? "partial" : "absent"
   };
 

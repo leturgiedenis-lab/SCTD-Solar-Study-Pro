@@ -1,0 +1,28 @@
+services:
+  - type: web
+    name: sctd-simulateur
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m uvicorn backend.app:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/simulator/health
+    envVars:
+      - key: SCTD_ENV
+        value: production
+      - key: DATABASE_URL
+        # PostgreSQL fourni par Render (à lier dans le dashboard)
+        fromDatabase:
+          name: sctd-simulator-db
+          property: connectionString
+      - key: CORS_ORIGINS
+        # Remplacer par le domaine final : ["https://simulateur.sctd.fr"]
+        value: '["https://sctd-simulateur.onrender.com"]'
+      - key: DOCUMENT_PUBLIC_BASE_URL
+        value: https://sctd-simulateur.onrender.com
+      - key: FRONTEND_BASE_URL
+        value: https://sctd-simulateur.onrender.com
+      # Variables optionnelles (laisser vides si non utilisées par le simulateur)
+      - key: BREVO_API_KEY
+        sync: false
+      - key: GOOGLE_MAPS_API_KEY
+        sync: false

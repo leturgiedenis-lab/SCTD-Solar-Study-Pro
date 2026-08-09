@@ -1,0 +1,17 @@
+buttonId=report-download-pdf-v1
+buttonLabel=Afficher le dossier PDF
+previewHandler=generateProfessionalPdfPreviewV1
+downloadHandler=runAutonomousPdfDownloadV2
+downloadFunction=downloadProfessionalPdfReportV1
+pipeline=generateCanonicalClientPdf
+engine=createPdfEngineV2
+renderer=createPdfRenderer
+frontendEndpoint=/api/pdf/generate
+backendPipeline=pdf-server/server/pdf/chromium-v2/PdfPipeline.js
+rendererVersion=chromium-v2
+traceIdSource=createPdfGenerationTraceIdV1
+lastObservedTraceId=PDFTRACE-20260804174543-9KMK
+selectionPath=frontend/js/pdf/ExportSelectionV1.js -> frontend/js/pdf-v2/PdfRenderer.js
+viewModelPath=frontend/js/app.js -> frontend/js/pdf-v2/PdfContext.js -> frontend/js/pdf-html/SctdPdfViewModel.js
+templatePath=pdf-server/server/pdf/templates/partials/layout.html
+notes=Active user-facing pipeline is V2 canonical flow; legacy names searched: generateLegacyPdf, downloadClientStudy, generateFinancialPdf, generateCompletePdf, exportPdfV1, exportPdfV2, generateCanonicalClientPdf.

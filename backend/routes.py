@@ -1,20 +1,30 @@
-"""HTTP routes for the Sprint 1 foundation."""
+﻿"""HTTP routes for the Sprint 1 foundation."""
 
 import json
 import logging
+import re
 import subprocess
 import sys
+import base64
+from uuid import uuid4
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
-from fastapi.responses import HTMLResponse
+import httpx
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile, status
+from fastapi.responses import FileResponse, HTMLResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
-from backend.config import settings
 from backend.database import get_db
+from backend.integrations.brevo_transactional_service import (
+    BrevoServiceError,
+    get_brevo_transactional_service,
+)
+from backend.models import Client, Projet, StudyTransmissionV1
 from backend.crm.clients_service_v1 import (
     add_crm_client_document_v1,
     add_crm_client_payment_v1,
@@ -51,20 +61,6 @@ from backend.crm.imported_data_repair import (
     maintenance_runs_history,
     repair_crm_imported_document_classification,
 )
-from backend.crm.data_governance_service_v1 import (
-    build_data_inventory_v1,
-    build_purge_dry_run_v1,
-    build_quote_persistence_diagnostic_v1,
-    create_backup_snapshot_v1,
-    delete_dp_business_v1,
-    delete_quote_business_v1,
-    execute_controlled_purge_v1,
-    restore_client_v1,
-    restore_project_v1,
-    restore_quote_business_v1,
-    soft_delete_client_v1,
-    soft_delete_project_v1,
-)
 from backend.extensions.crm_v2.client_sheet_service_v2 import get_client_sheet_v2, patch_client_sheet_tab_v2
 from backend.extensions.crm_v2.schemas_v2 import (
     ClientSheetReadResponseV2,
@@ -89,6 +85,7 @@ from backend.extensions.single_line_diagram_v2.validation_center_v1 import (
     list_validation_rows_v1,
 )
 from backend.extensions.dp_mairie_v1 import generate_dp_mairie_v1
+from backend.extensions.dp_mairie_v1.predictive_preparation_v1 import run_predictive_dp_preparation_v1
 from backend.extensions.single_line_diagram_v2.schemas_v2 import (
     SingleLineTwinBuildResponseV1,
     SingleLineTwinDeliverablesIntegrationResponseV1,
@@ -130,6 +127,17 @@ from backend.integrations.wattuneed import (
     refresh_wattuneed_order_detail_v1,
     sync_wattuneed_orders_v1,
 )
+from backend.integrations.google_sheets_prospects import (
+    GoogleSheetsProspectsError,
+    convert_prospect_to_client,
+    delete_prospect_request,
+    get_first_response_snapshot,
+    get_prospect,
+    get_sheet_status,
+    list_new_prospects,
+    prospects_counts,
+    update_prospect_status,
+)
 from backend.orchestrator import (
     apply_project_state_patch_v1,
     build_accounting_dashboard_v1,
@@ -142,6 +150,20 @@ from backend.orchestrator import (
     get_project_timeline_v1,
     sign_quote_workflow_v1,
 )
+from backend.products.catalog_service_v1 import (
+    build_photo_workspace_summary_v1,
+    create_product_v1,
+    delete_product_v1,
+    find_missing_photo_products_v1,
+    import_product_datasheet_v1,
+    import_product_photo_v1,
+    list_products_v1,
+    remove_product_datasheet_v1,
+    remove_product_photo_v1,
+    resolve_product_datasheet_path_v1,
+    resolve_product_image_path_v1,
+    update_product_v1,
+)
 from backend.gmail_oauth import (
     GmailOAuthConfigError,
     connection_status,
@@ -152,6 +174,15 @@ from backend.gmail_oauth import (
     handle_oauth_callback,
     refresh_authorization,
     sync_gmail_signed_quotes,
+)
+from backend.google_drive_documents import (
+    create_google_drive_connect_url,
+    detach_google_drive_document,
+    disconnect_google_drive,
+    google_drive_connection_status,
+    handle_google_drive_oauth_callback,
+    refresh_google_drive_document,
+    sync_google_drive_documents_folder,
 )
 from backend.schemas import (
     AddressUpdate,
@@ -188,23 +219,6 @@ from backend.schemas import (
     CrmMaintenanceRepairRequest,
     CrmMaintenanceRepairResponse,
     CrmMaintenanceRunsHistoryResponse,
-    QuotePersistenceDiagnosticRequest,
-    QuotePersistenceDiagnosticResponse,
-    DataPurgeInventoryResponse,
-    DataPurgeBackupRequest,
-    DataPurgeBackupResponse,
-    DataPurgeDryRunRequest,
-    DataPurgeDryRunResponse,
-    DataPurgeExecuteRequest,
-    DataPurgeExecuteResponse,
-    BusinessDeleteQuoteRequest,
-    BusinessRestoreQuoteRequest,
-    BusinessDeleteDpRequest,
-    BusinessDeleteProjectRequest,
-    BusinessRestoreProjectRequest,
-    BusinessDeleteClientRequest,
-    BusinessRestoreClientRequest,
-    BusinessDeleteResponse,
     ValidationCenterBatchDecisionRequest,
     ValidationCenterBatchDecisionResponse,
     ValidationCenterDecisionRequest,
@@ -272,6 +286,7 @@ from backend.services import (
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
+PROJECT_UUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$")
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 _HUMAN_INPUTS_PATH = _PROJECT_ROOT / "debug" / "digital_twin_real_validation_v1" / "human_validation_inputs_v1.json"
@@ -281,9 +296,9 @@ _HUMAN_REPORT_MD_PATH = _PROJECT_ROOT / "debug" / "digital_twin_real_validation_
 
 _ALLOWED_HUMAN_STATUSES = {
     "Valide conforme",
-    "Validé conforme",
+    "Valid├® conforme",
     "Correction technique approuvee",
-    "Correction technique approuvée",
+    "Correction technique approuv├®e",
     "En attente fiche technique",
     "En attente fournisseur",
     "En attente visite chantier",
@@ -300,11 +315,20 @@ _ALLOWED_RETAINED_SOURCES = {
     "Consuel",
 }
 
+
+class ProspectStatusUpdateRequest(BaseModel):
+    status: str = Field(min_length=1, max_length=80)
+    note: str | None = Field(default=None, max_length=1200)
+
+
+class ProspectConvertRequest(BaseModel):
+    forceCreate: bool = False
+
 _ACCEPTED_STATUSES = {
     "Valide conforme",
-    "Validé conforme",
+    "Valid├® conforme",
     "Correction technique approuvee",
-    "Correction technique approuvée",
+    "Correction technique approuv├®e",
 }
 
 _WAITING_STATUSES = {
@@ -347,14 +371,14 @@ def _save_json_file(path: Path, payload: dict[str, Any]) -> None:
 def _status_display(status_value: str) -> str:
     lowered = str(status_value or "").strip().lower()
     if lowered == "valide conforme":
-        return "Validé conforme"
+        return "Valid├® conforme"
     if lowered == "correction technique approuvee":
-        return "Correction technique approuvée"
+        return "Correction technique approuv├®e"
     return str(status_value or "").strip()
 
 
 def _is_critical_case(field: str, component: str) -> bool:
-    merged = f"{field} {component}".lower().replace("é", "e").replace("è", "e").replace("à", "a")
+    merged = f"{field} {component}".lower().replace("├®", "e").replace("├¿", "e").replace("├á", "a")
     return any(hint in merged for hint in _CRITICAL_FIELD_HINTS)
 
 
@@ -364,7 +388,7 @@ def _compute_progress(rows: list[dict[str, Any]]) -> dict[str, int]:
     maintained = 0
     for row in rows:
         status_value = _status_display(str(row.get("finalStatus") or ""))
-        if status_value in {"Validé conforme", "Correction technique approuvée"}:
+        if status_value in {"Valid├® conforme", "Correction technique approuv├®e"}:
             accepted += 1
         elif status_value in _WAITING_STATUSES:
             waiting += 1
@@ -409,7 +433,7 @@ def _validate_case_form(row: dict[str, Any], *, strict: bool) -> list[str]:
     if strict and not validation_date:
         errors.append("date de validation obligatoire")
 
-    if _status_display(status_value) in {"Validé conforme", "Correction technique approuvée"}:
+    if _status_display(status_value) in {"Valid├® conforme", "Correction technique approuv├®e"}:
         if validated_value in (None, ""):
             errors.append("valeur validee obligatoire pour un statut approuve")
 
@@ -495,6 +519,184 @@ def _persist_rows(base_payload: dict[str, Any], rows: list[dict[str, Any]]) -> N
     _save_json_file(_HUMAN_INPUTS_PATH, base_payload)
 
 
+@router.get("/products/v1", tags=["products-v1"])
+def list_products_route_v1(include_inactive: bool = Query(True)) -> dict[str, Any]:
+    items = list_products_v1(include_inactive=include_inactive)
+    return {"items": items, "count": len(items)}
+
+
+@router.get("/products/v1/summary", tags=["products-v1"])
+def products_summary_route_v1() -> dict[str, Any]:
+    summary = dict(build_photo_workspace_summary_v1())
+    summary.setdefault("photosToVerify", int(summary.get("productsPendingVerification", 0) or 0))
+    return summary
+
+
+@router.get("/products/v1/missing-photo", tags=["products-v1"])
+def products_missing_photo_route_v1() -> dict[str, Any]:
+    items = find_missing_photo_products_v1()
+    return {"items": items, "count": len(items)}
+
+
+@router.post("/products/v1", tags=["products-v1"])
+def create_product_route_v1(request: dict[str, Any]) -> dict[str, Any]:
+    actor = str(request.get("actor") or "system").strip() or "system"
+    return create_product_v1(request, actor=actor)
+
+
+@router.patch("/products/v1/{product_id}", tags=["products-v1"])
+def update_product_route_v1(product_id: str, request: dict[str, Any]) -> dict[str, Any]:
+    payload = dict(request or {})
+    actor = str(payload.pop("actor", "system") or "system").strip() or "system"
+    return update_product_v1(product_id, payload, actor=actor)
+
+
+@router.delete("/products/v1/{product_id}", tags=["products-v1"])
+def delete_product_route_v1(product_id: str, actor: str = Query("system")) -> dict[str, Any]:
+    return delete_product_v1(product_id, actor=actor)
+
+
+@router.post("/products/v1/{product_id}/photo", tags=["products-v1"])
+def upload_product_photo_route_v1(
+    product_id: str,
+    image: UploadFile = File(...),
+    source: str = Form("manual"),
+    source_url: str = Form(""),
+    license_label: str = Form(""),
+    actor: str = Form("system"),
+    slot: str = Form("main"),
+) -> dict[str, Any]:
+    return import_product_photo_v1(
+        product_id,
+        image,
+        source=source,
+        source_url=source_url,
+        license_label=license_label,
+        actor=actor,
+        slot=slot,
+    )
+
+
+@router.delete("/products/v1/{product_id}/photo", tags=["products-v1"])
+def delete_product_photo_route_v1(product_id: str, actor: str = Query("system")) -> dict[str, Any]:
+    return remove_product_photo_v1(product_id, actor=actor)
+
+
+@router.post("/products/v1/{product_id}/datasheet", tags=["products-v1"])
+def upload_product_datasheet_route_v1(
+    product_id: str,
+    file: UploadFile = File(...),
+    actor: str = Form("system"),
+) -> dict[str, Any]:
+    return import_product_datasheet_v1(product_id, file, actor=actor)
+
+
+@router.delete("/products/v1/{product_id}/datasheet", tags=["products-v1"])
+def delete_product_datasheet_route_v1(product_id: str, actor: str = Query("system")) -> dict[str, Any]:
+    return remove_product_datasheet_v1(product_id, actor=actor)
+
+
+@router.get("/products/v1/{product_id}/images/{filename}", tags=["products-v1"])
+def download_product_image_route_v1(product_id: str, filename: str) -> FileResponse:
+    image_path = resolve_product_image_path_v1(product_id, filename)
+    return FileResponse(path=image_path, filename=image_path.name)
+
+
+@router.get("/products/v1/{product_id}/datasheet/{filename}", tags=["products-v1"])
+def download_product_datasheet_route_v1(product_id: str, filename: str) -> FileResponse:
+    datasheet_path = resolve_product_datasheet_path_v1(product_id, filename)
+    return FileResponse(path=datasheet_path, media_type="application/pdf", filename=datasheet_path.name)
+
+
+@router.get("/products/v1/resources/google-drive/status", tags=["products-v1"])
+def google_drive_documents_status_route_v1() -> dict[str, Any]:
+    return google_drive_connection_status()
+
+
+@router.get("/products/v1/resources/google-drive/connect", tags=["products-v1"])
+def google_drive_documents_connect_route_v1() -> dict[str, Any]:
+    return create_google_drive_connect_url()
+
+
+@router.get("/products/v1/resources/google-drive/callback", response_class=HTMLResponse, tags=["products-v1"])
+def google_drive_documents_callback_route_v1(
+    code: str | None = Query(default=None),
+    state: str | None = Query(default=None),
+    error: str | None = Query(default=None),
+) -> HTMLResponse:
+    if error:
+        message_payload = json.dumps({"type": "google-drive-oauth", "ok": False, "error": error}, ensure_ascii=True)
+        html = (
+            "<html><body><script>"
+            "window.opener&&window.opener.postMessage(" + message_payload + ",'*');"
+            "window.close();"
+            "</script><p>Connexion Google Drive refusee. Vous pouvez fermer cette fenetre.</p></body></html>"
+        )
+        return HTMLResponse(content=html, status_code=400)
+
+    if not code or not state:
+        message_payload = json.dumps(
+            {"type": "google-drive-oauth", "ok": False, "error": "missing_code_or_state"}, ensure_ascii=True
+        )
+        return HTMLResponse(
+            content=(
+                "<html><body><script>"
+                "window.opener&&window.opener.postMessage(" + message_payload + ",'*');"
+                "window.close();"
+                "</script><p>Parametres OAuth manquants. Vous pouvez fermer cette fenetre.</p></body></html>"
+            ),
+            status_code=400,
+        )
+
+    try:
+        payload = handle_google_drive_oauth_callback(code=code, state_token=state)
+        status_value = str(payload.get("status") or "CONNECTED")
+        message_payload = json.dumps({"type": "google-drive-oauth", "ok": True, "status": status_value}, ensure_ascii=True)
+        html = (
+            "<html><body><script>"
+            "window.opener&&window.opener.postMessage(" + message_payload + ",'*');"
+            "window.close();"
+            "</script><p>Connexion Google Drive reussie. Vous pouvez fermer cette fenetre.</p></body></html>"
+        )
+        return HTMLResponse(content=html)
+    except Exception as callback_error:
+        detail = str(callback_error)
+        message_payload = json.dumps({"type": "google-drive-oauth", "ok": False, "error": detail}, ensure_ascii=True)
+        html = (
+            "<html><body><script>"
+            "window.opener&&window.opener.postMessage(" + message_payload + ",'*');"
+            "window.close();"
+            "</script><p>Echec de la connexion Google Drive. Vous pouvez fermer cette fenetre.</p></body></html>"
+        )
+        return HTMLResponse(content=html, status_code=400)
+
+
+@router.post("/products/v1/resources/google-drive/disconnect", tags=["products-v1"])
+def google_drive_documents_disconnect_route_v1() -> dict[str, Any]:
+    return disconnect_google_drive()
+
+
+@router.post("/products/v1/resources/google-drive/sync", tags=["products-v1"])
+def google_drive_documents_sync_route_v1() -> dict[str, Any]:
+    return sync_google_drive_documents_folder(actor="products-ui")
+
+
+@router.post("/products/v1/{product_id}/google-drive/refresh", tags=["products-v1"])
+def refresh_google_drive_document_route_v1(product_id: str) -> dict[str, Any]:
+    try:
+        return refresh_google_drive_document(product_id, actor="products-ui")
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+
+
+@router.post("/products/v1/{product_id}/google-drive/detach", tags=["products-v1"])
+def detach_google_drive_document_route_v1(product_id: str) -> dict[str, Any]:
+    try:
+        return detach_google_drive_document(product_id, actor="products-ui")
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+
+
 @router.get("/tools/human-validation/v1/payload", tags=["human-validation-v1"])
 def human_validation_payload_v1() -> dict[str, Any]:
     payload, rows = _load_human_rows()
@@ -504,8 +706,8 @@ def human_validation_payload_v1() -> dict[str, Any]:
         "rows": rows,
         "dossierOrder": dossier_order,
         "allowedStatuses": [
-            "Validé conforme",
-            "Correction technique approuvée",
+            "Valid├® conforme",
+            "Correction technique approuv├®e",
             "En attente fiche technique",
             "En attente fournisseur",
             "En attente visite chantier",
@@ -639,7 +841,7 @@ def human_validation_finalize_v1() -> dict[str, Any]:
 
     for item in history:
         status_value = _status_display(str(item.get("statutFinal") or ""))
-        if status_value in {"Validé conforme", "Correction technique approuvée"}:
+        if status_value in {"Valid├® conforme", "Correction technique approuv├®e"}:
             accepted += 1
         if status_value == "Bloquant maintenu":
             refused += 1
@@ -691,7 +893,7 @@ def _raise_mapped_email_error(error: Exception) -> None:
         raise HTTPException(status_code=400, detail=str(error)) from None
     if isinstance(error, LookupError):
         raise HTTPException(status_code=404, detail=str(error)) from None
-    logger.exception("Erreur OAuth Gmail non mappée", exc_info=error)
+    logger.exception("Erreur OAuth Gmail non mapp├®e", exc_info=error)
     raise HTTPException(status_code=502, detail="Erreur technique OAuth Gmail.") from None
 
 
@@ -704,7 +906,7 @@ def _raise_mapped_excel_error(error: Exception) -> None:
         raise HTTPException(status_code=400, detail=_human_excel_error(str(error))) from None
     if isinstance(error, LookupError):
         raise HTTPException(status_code=404, detail=str(error)) from None
-    logger.exception("Erreur OAuth Excel non mappée", exc_info=error)
+    logger.exception("Erreur OAuth Excel non mapp├®e", exc_info=error)
     raise HTTPException(status_code=502, detail="Erreur technique OAuth Excel Online.") from None
 
 
@@ -729,7 +931,7 @@ def create_client_route(payload: ClientCreate, db: Session = Depends(get_db)) ->
     try:
         return create_client(db, payload)
     except IntegrityError:
-        raise HTTPException(status_code=409, detail="Un client similaire existe déjà.") from None
+        raise HTTPException(status_code=409, detail="Un client similaire existe d├®j├á.") from None
 
 
 @router.get("/clients/{client_id}", response_model=ClientRead, tags=["clients"])
@@ -1043,6 +1245,610 @@ def delete_crm_client_route(
         raise HTTPException(status_code=404, detail=str(error)) from None
 
 
+@router.get("/prospects/google-sheets/status", tags=["prospects"])
+def prospects_google_sheets_status_route(
+    x_sctd_permissions: str | None = Header(default=None),
+) -> dict[str, Any]:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    try:
+        return get_sheet_status()
+    except GoogleSheetsProspectsError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from None
+
+
+@router.get("/prospects/google-sheets/first-response", tags=["prospects"])
+def prospects_google_sheets_first_response_route(
+    x_sctd_permissions: str | None = Header(default=None),
+) -> dict[str, Any]:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    try:
+        return get_first_response_snapshot()
+    except GoogleSheetsProspectsError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from None
+
+
+@router.get("/prospects", tags=["prospects"])
+def list_prospects_route(
+    status_filter: str | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=500),
+    x_sctd_permissions: str | None = Header(default=None),
+) -> dict[str, Any]:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    try:
+        return list_new_prospects(status_filter=status_filter, limit=limit)
+    except GoogleSheetsProspectsError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from None
+
+
+@router.get("/prospects/counts", tags=["prospects"])
+def prospects_counts_route(
+    x_sctd_permissions: str | None = Header(default=None),
+) -> dict[str, Any]:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    try:
+        return prospects_counts()
+    except GoogleSheetsProspectsError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from None
+
+
+@router.get("/prospects/{prospect_id}", tags=["prospects"])
+def get_prospect_route(
+    prospect_id: str,
+    x_sctd_permissions: str | None = Header(default=None),
+) -> dict[str, Any]:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    try:
+        return get_prospect(prospect_id)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+    except GoogleSheetsProspectsError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from None
+
+
+@router.post("/prospects/{prospect_id}/status", tags=["prospects"])
+def update_prospect_status_route(
+    prospect_id: str,
+    request: ProspectStatusUpdateRequest,
+    x_sctd_permissions: str | None = Header(default=None),
+) -> dict[str, Any]:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    try:
+        return update_prospect_status(
+            prospect_id,
+            status_value=request.status,
+            note=request.note,
+        )
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+    except GoogleSheetsProspectsError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from None
+
+
+@router.delete("/prospects/{prospect_id}", tags=["prospects"])
+def delete_prospect_route(
+    prospect_id: str,
+    x_sctd_permissions: str | None = Header(default=None),
+) -> dict[str, Any]:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    try:
+        return {
+            "ok": True,
+            "deleted": True,
+            "prospect": delete_prospect_request(prospect_id),
+        }
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+    except GoogleSheetsProspectsError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from None
+
+
+@router.post("/prospects/{prospect_id}/convert", tags=["prospects"])
+def convert_prospect_route(
+    prospect_id: str,
+    request: ProspectConvertRequest,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_permission("crm.clients.create", x_sctd_permissions)
+    try:
+        return convert_prospect_to_client(
+            db,
+            prospect_id=prospect_id,
+            force_create=bool(request.forceCreate),
+        )
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
+    except GoogleSheetsProspectsError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from None
+
+
+@router.post("/prospects/sync", tags=["prospects"])
+def sync_prospects_route(
+    x_sctd_permissions: str | None = Header(default=None),
+) -> dict[str, Any]:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    try:
+        recent = list_new_prospects(limit=20)
+        counts = prospects_counts()
+        return {
+            "ok": True,
+            "syncedAt": counts.get("syncedAt") or recent.get("syncedAt"),
+            "counts": counts.get("counts") or {},
+            "recent": recent.get("rows") or [],
+        }
+    except GoogleSheetsProspectsError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from None
+
+
+# ---------------------------------------------------------------------------
+# Simulateur Prospect Public — endpoints d'enregistrement et liste
+# ---------------------------------------------------------------------------
+
+@router.get("/simulator/prospects", tags=["simulator"])
+async def simulator_prospects_list_route(
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Liste les prospects créés via le simulateur public (source = simulateur-solaire)."""
+    import json as _json
+    from backend.models import Client, CrmClientProfile, Projet
+    from sqlalchemy import select
+    from sqlalchemy.orm import joinedload
+
+    rows_q = (
+        db.execute(
+            select(Client, CrmClientProfile)
+            .join(CrmClientProfile, CrmClientProfile.client_id == Client.id)
+            .where(CrmClientProfile.lead_origin == "simulateur-solaire")
+            .order_by(CrmClientProfile.date_creation.desc())
+            .limit(200)
+        )
+        .all()
+    )
+
+    prospects = []
+    for client, profile in rows_q:
+        sim_data: dict = {}
+        if profile.validated_fields_json:
+            try:
+                sim_data = _json.loads(profile.validated_fields_json)
+            except Exception:
+                pass
+
+        callback = sim_data.get("callbackRequested", False)
+        status_val = "À rappeler" if callback else "Nouveau"
+        if profile.workflow_status and profile.workflow_status not in ("Prospect",):
+            status_val = profile.workflow_status
+
+        prospects.append({
+            "id": f"sim-{client.id}",
+            "clientId": client.id,
+            "source": "simulateur-solaire",
+            "created_at": profile.date_creation.isoformat() if profile.date_creation else None,
+            "status": status_val,
+            "first_name": client.prenom or "",
+            "last_name": client.nom or "",
+            "name": f"{client.prenom or ''} {client.nom or ''}".strip(),
+            "email": client.email_principal or "",
+            "phone": client.telephone_principal or "",
+            "address": sim_data.get("address", ""),
+            "postal_code": sim_data.get("postalCode", ""),
+            "city": sim_data.get("city", ""),
+            "annual_consumption_kwh": sim_data.get("annualConsumptionKwh"),
+            "roof_type": sim_data.get("roofType", ""),
+            "electrical_phase": "Monophasee" if sim_data.get("phasing") == "mono" else "Triphasee" if sim_data.get("phasing") == "tri" else "",
+            "comment": profile.notes or "",
+            "callback_requested": callback,
+            "imported_into_sctd": profile.workflow_status not in ("Prospect", None),
+            "sctd_client_id": client.id,
+            "simulation_snapshot": sim_data,
+        })
+
+    return {"rows": prospects, "count": len(prospects), "source": "simulateur-solaire"}
+
+
+@router.post("/simulator/prospect/status", tags=["simulator"])
+async def simulator_prospect_status_route(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Met à jour le statut d'un prospect simulateur."""
+    from backend.models import CrmClientProfile
+    from sqlalchemy import select
+
+    body = await request.json()
+    client_id = str(body.get("clientId") or "").strip()
+    new_status = str(body.get("status") or "").strip()
+    if not client_id or not new_status:
+        raise HTTPException(status_code=422, detail="clientId et status requis.")
+
+    profile = db.execute(
+        select(CrmClientProfile).where(CrmClientProfile.client_id == client_id).limit(1)
+    ).scalar_one_or_none()
+    if not profile:
+        raise HTTPException(status_code=404, detail="Profil non trouvé.")
+    profile.workflow_status = new_status
+    from datetime import datetime, timezone
+    profile.date_modification = datetime.now(timezone.utc)
+    db.commit()
+    return {"ok": True, "clientId": client_id, "status": new_status}
+
+
+@router.get("/simulator/health", tags=["simulator"])
+def simulator_health_check() -> dict[str, str]:
+    """Health check public du simulateur — aucune donnée sensible."""
+    return {"status": "ok", "service": "sctd-public-simulator"}
+
+
+# ============================================================
+# API INTERNE — récupération prospects simulateur par le logiciel SCTD
+# Authentification Bearer token (INTERNAL_API_TOKEN en variable d'env)
+# JAMAIS exposée dans simulator.html — usage serveur à serveur uniquement
+# ============================================================
+def _require_internal_token(request: Request) -> None:
+    """Vérifie le token d'API interne. Lève 401 si invalide ou absent."""
+    from backend.config import settings
+    expected = getattr(settings, "internal_api_token", "") or ""
+    if not expected:
+        # Token non configuré → route désactivée
+        raise HTTPException(status_code=503, detail="API interne non configurée.")
+    auth = request.headers.get("Authorization", "")
+    if not auth.startswith("Bearer ") or auth[7:] != expected:
+        raise HTTPException(
+            status_code=401,
+            detail="Token d'accès invalide.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+
+@router.get("/internal/simulator/prospects", tags=["internal"], include_in_schema=False)
+async def internal_simulator_prospects_route(
+    request: Request,
+    since: str | None = Query(default=None, description="ISO datetime — récupère seulement les prospects plus récents"),
+    limit: int = Query(default=100, ge=1, le=500),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """
+    API serveur-à-serveur — SCTD interne lit les prospects simulateur depuis Render.
+    Nécessite : Authorization: Bearer <INTERNAL_API_TOKEN>
+    Non listée dans le schéma OpenAPI public.
+    """
+    _require_internal_token(request)
+
+    import json as _json
+    from datetime import datetime, timezone
+    from backend.models import Client, CrmClientProfile
+    from sqlalchemy import select
+
+    stmt = (
+        select(Client, CrmClientProfile)
+        .join(CrmClientProfile, CrmClientProfile.client_id == Client.id)
+        .where(CrmClientProfile.lead_origin == "simulateur-solaire")
+        .order_by(CrmClientProfile.date_creation.desc())
+        .limit(limit)
+    )
+    if since:
+        try:
+            since_dt = datetime.fromisoformat(since).replace(tzinfo=timezone.utc)
+            stmt = stmt.where(CrmClientProfile.date_creation >= since_dt)
+        except ValueError:
+            raise HTTPException(status_code=422, detail="Paramètre 'since' invalide (format ISO attendu).")
+
+    rows = db.execute(stmt).all()
+    prospects = []
+    for client, profile in rows:
+        sim_data: dict = {}
+        if profile.validated_fields_json:
+            try:
+                sim_data = _json.loads(profile.validated_fields_json)
+            except Exception:
+                pass
+        prospects.append({
+            "clientId": client.id,
+            "firstName": client.prenom or "",
+            "lastName": client.nom or "",
+            "email": client.email_principal or "",
+            "phone": client.telephone_principal or "",
+            "status": profile.workflow_status or "Nouveau",
+            "callbackRequested": sim_data.get("callbackRequested", False),
+            "createdAt": profile.date_creation.isoformat() if profile.date_creation else None,
+            "simulation": {
+                "address": sim_data.get("address"),
+                "powerKwc": sim_data.get("powerKwc"),
+                "annualProductionKwh": sim_data.get("annualProductionKwh"),
+                "saving": sim_data.get("saving"),
+                "priceTtc": sim_data.get("priceTtc"),
+                "azimuthDeg": sim_data.get("azimuthDeg"),
+                "azimuthLabel": sim_data.get("azimuthLabel"),
+                "tiltDeg": sim_data.get("tiltDeg"),
+                "phasing": sim_data.get("phasing"),
+                "batteryEnabled": sim_data.get("batteryEnabled"),
+                "roofType": sim_data.get("roofType"),
+                "annualConsumptionKwh": sim_data.get("annualConsumptionKwh"),
+                "latitude": sim_data.get("latitude"),
+                "longitude": sim_data.get("longitude"),
+            },
+        })
+    return {"ok": True, "count": len(prospects), "prospects": prospects}
+
+
+# Limite de fréquence simple par IP (en mémoire — remis à zéro au redémarrage)
+import time as _time
+_PROSPECT_IP_RATE: dict[str, list[float]] = {}
+_PROSPECT_RATE_WINDOW_S = 300   # 5 minutes
+_PROSPECT_RATE_MAX = 5          # max 5 soumissions par IP par fenêtre
+
+
+def _check_rate_limit(client_ip: str) -> bool:
+    """Retourne True si l'IP dépasse la limite. Thread-safe par GIL Python."""
+    now = _time.monotonic()
+    timestamps = [t for t in _PROSPECT_IP_RATE.get(client_ip, []) if now - t < _PROSPECT_RATE_WINDOW_S]
+    if len(timestamps) >= _PROSPECT_RATE_MAX:
+        return True
+    timestamps.append(now)
+    _PROSPECT_IP_RATE[client_ip] = timestamps
+    return False
+
+
+@router.post("/simulator/prospect", tags=["simulator"], status_code=201)
+async def simulator_prospect_route(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """
+    Enregistre un prospect issu du simulateur public dans le CRM SCTD.
+    Toutes les données de simulation (production, tarif, orientation, GPS…)
+    sont conservées pour pré-remplir l'étude commerciale.
+    """
+    # Limitation de fréquence par IP
+    client_ip = request.client.host if request.client else "unknown"
+    if _check_rate_limit(client_ip):
+        raise HTTPException(status_code=429, detail="Trop de soumissions. Réessayez dans quelques minutes.")
+
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(status_code=422, detail="Corps JSON invalide.") from None
+
+    # Protection taille payload
+    if len(str(body)) > 8000:
+        raise HTTPException(status_code=413, detail="Payload trop volumineux.")
+
+    # Honeypot anti-bot : champ invisible que les humains ne remplissent pas
+    if body.get("website") or body.get("url") or body.get("_hp"):
+        raise HTTPException(status_code=422, detail="Soumission refusée.")
+
+    first_name = str(body.get("firstName") or "").strip()[:80]
+    last_name = str(body.get("lastName") or "").strip()[:80]
+    phone = str(body.get("phone") or "").strip()[:30]
+    email = str(body.get("email") or "").strip()[:120] or None
+    address = str(body.get("address") or "").strip()[:200]
+    callback_requested = bool(body.get("callbackRequested"))
+
+    # Validation téléphone : au moins 6 chiffres
+    import re as _re
+    if phone and not _re.search(r'\d{6,}', phone.replace(" ", "").replace("-", "").replace(".", "")):
+        raise HTTPException(status_code=422, detail="Numéro de téléphone invalide.")
+
+    # Validation email basique
+    if email and not _re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]{2,}", email):
+        raise HTTPException(status_code=422, detail="Adresse email invalide.")
+
+    if not first_name or not last_name or not phone:
+        raise HTTPException(status_code=422, detail="firstName, lastName et phone sont obligatoires.")
+
+    import json as _json
+    import re
+
+    # Snapshot complet de la simulation (pour affichage CRM)
+    simulation_snapshot = {
+        "createdAt": body.get("createdAt"),
+        "address": address,
+        "latitude": body.get("latitude"),
+        "longitude": body.get("longitude"),
+        "roofAzimuthDegrees": body.get("roofAzimuthDegrees"),
+        "roofOrientationLabel": body.get("roofOrientationLabel"),
+        "roofPitchDegrees": body.get("roofPitchDegrees"),
+        "roofSurface": body.get("roofSurface"),
+        "annualConsumptionKwh": body.get("annualConsumptionKwh"),
+        "phasing": body.get("phasing"),
+        "roofType": body.get("roofType"),
+        "batteryEnabled": body.get("batteryEnabled"),
+        "recommendedPowerKwc": body.get("recommendedPowerKwc"),
+        "panelProductId": body.get("panelProductId"),
+        "panelWp": body.get("panelWp", 500),
+        "panelCount": body.get("panelCount"),
+        "estimatedProductionKwhYear": body.get("estimatedProductionKwhYear"),
+        "energyValueEurPerKwh": body.get("energyValueEurPerKwh", 0.24),
+        "potentialAnnualSavingEur": body.get("potentialAnnualSavingEur"),
+        "estimatedPriceTtc": body.get("estimatedPriceTtc"),
+        "productionSource": body.get("productionSource"),
+        "callbackRequested": callback_requested,
+        "utmSource": body.get("utmSource"),
+        "utmCampaign": body.get("utmCampaign"),
+        # Compat ancien format
+        "powerKwc": body.get("powerKwc") or body.get("recommendedPowerKwc"),
+        "annualProductionKwh": body.get("annualProductionKwh") or body.get("estimatedProductionKwhYear"),
+        "priceTtc": body.get("priceTtc") or body.get("estimatedPriceTtc"),
+        "azimuthDeg": body.get("azimuthDeg") or body.get("roofAzimuthDegrees"),
+        "azimuthLabel": body.get("azimuthLabel") or body.get("roofOrientationLabel"),
+        "tiltDeg": body.get("tiltDeg") or body.get("roofPitchDegrees"),
+        "saving": body.get("saving") or body.get("annualSavingEuro") or body.get("potentialAnnualSavingEur"),
+        "postalCode": None,
+        "city": None,
+    }
+
+    # Extraire code postal / ville depuis l'adresse
+    m = re.search(r"\b(\d{5})\b\s*([A-Za-zÀ-ÖØ-öø-ÿ'\- ]+)$", address)
+    if m:
+        simulation_snapshot["postalCode"] = m.group(1)
+        simulation_snapshot["city"] = m.group(2).strip()
+
+    sim_notes = (
+        f"=== SIMULATION SCTD V40 ===\n"
+        f"Source: simulateur-solaire\n"
+        f"Adresse: {address or 'Non renseignée'}\n"
+        f"GPS: {body.get('latitude')}, {body.get('longitude')}\n"
+        f"Orientation: {simulation_snapshot.get('azimuthLabel')} ({simulation_snapshot.get('azimuthDeg')}°)\n"
+        f"Inclinaison: {simulation_snapshot.get('tiltDeg')}°\n"
+        f"Puissance: {simulation_snapshot.get('powerKwc')} kWc — {simulation_snapshot.get('panelCount')} panneaux × {simulation_snapshot.get('panelWp')} Wc\n"
+        f"Production: {simulation_snapshot.get('annualProductionKwh')} kWh/an\n"
+        f"Économie potentielle: {simulation_snapshot.get('saving')} €/an (base 0,24 €/kWh)\n"
+        f"Prix TTC estimatif: {simulation_snapshot.get('priceTtc')} €\n"
+        f"Consommation: {simulation_snapshot.get('annualConsumptionKwh')} kWh/an\n"
+        f"Branchement: {simulation_snapshot.get('phasing')}\n"
+        f"Batterie: {'Oui (15,36 kWh)' if simulation_snapshot.get('batteryEnabled') else 'Non'}\n"
+        f"Toiture: {simulation_snapshot.get('roofType')}\n"
+        f"Rappel demandé: {'OUI' if callback_requested else 'Non'}\n"
+        f"Source PVGIS: {body.get('productionSource', 'SCTD-engine')}"
+    )
+
+    # Vérification doublons (même email ou même téléphone)
+    from backend.models import Client, CrmClientProfile
+    from sqlalchemy import select, or_
+
+    duplicate_client_id: str | None = None
+    if email or phone:
+        conditions = []
+        if email:
+            conditions.append(Client.email_principal == email)
+        if phone:
+            conditions.append(Client.telephone_principal == phone)
+        existing = db.execute(
+            select(Client).where(or_(*conditions)).limit(1)
+        ).scalar_one_or_none()
+        if existing:
+            duplicate_client_id = existing.id
+
+    if duplicate_client_id:
+        # Ajouter une simulation supplémentaire au profil existant
+        try:
+            profile = db.execute(
+                select(CrmClientProfile).where(CrmClientProfile.client_id == duplicate_client_id).limit(1)
+            ).scalar_one_or_none()
+            if profile is None:
+                profile = CrmClientProfile(client_id=duplicate_client_id)
+                db.add(profile)
+            existing_json = {}
+            if profile.validated_fields_json:
+                try:
+                    existing_json = _json.loads(profile.validated_fields_json)
+                except Exception:
+                    pass
+            sims = existing_json.get("simulations", [])
+            sims.append(simulation_snapshot)
+            existing_json["simulations"] = sims
+            existing_json.update({k: v for k, v in simulation_snapshot.items() if k != "simulations"})
+            profile.validated_fields_json = _json.dumps(existing_json, ensure_ascii=False)
+            profile.lead_origin = "simulateur-solaire"  # garantit l'indexation CRM
+            profile.last_updated_by = "simulator-v1"
+            if callback_requested:
+                profile.workflow_status = "À rappeler"
+            elif not profile.workflow_status or profile.workflow_status in ("Prospect",):
+                profile.workflow_status = "Nouveau"
+            profile.notes = sim_notes
+            from datetime import datetime, timezone
+            profile.date_modification = datetime.now(timezone.utc)
+            db.commit()
+        except Exception:
+            pass
+        return {
+            "ok": True,
+            "clientId": duplicate_client_id,
+            "projectId": None,  # le projet existant sera trouvé par l'endpoint CRM
+            "isDuplicate": True,
+            "message": f"Simulation ajoutée au prospect existant ({first_name} {last_name}).",
+        }
+
+    # Créer le client CRM
+    from backend.schemas import ClientCreate
+    from backend.services import create_client
+    from backend.models import ClientType as _ClientType
+
+    client_data = ClientCreate(
+        prenom=first_name,
+        nom=last_name,
+        telephone_principal=phone,
+        email_principal=email,
+        type_client=_ClientType.PARTICULIER,
+    )
+    try:
+        result = create_client(db, client_data)
+    except Exception as err:
+        raise HTTPException(status_code=500, detail=f"Erreur création prospect CRM: {err}") from None
+
+    # result est un objet ORM Client
+    client_id = result.id
+    project_id: str | None = None
+    try:
+        project_id = result.etudes[0].projet.id if result.etudes else None
+    except Exception:
+        pass
+
+    # Mettre à jour l'adresse si disponible
+    if address and client_id:
+        try:
+            from backend.services import update_project_address
+            from backend.schemas import AddressUpdate
+
+            postal_code = simulation_snapshot.get("postalCode")
+            city = simulation_snapshot.get("city")
+            addr_update = AddressUpdate(
+                ligne_principale=address,
+                code_postal=postal_code,
+                commune=city,
+                latitude=float(body.get("latitude") or 0) or None,
+                longitude=float(body.get("longitude") or 0) or None,
+            )
+            project_id = result.get("projectId") or result.get("project", {}).get("id")
+            if project_id:
+                update_project_address(db, project_id, addr_update)
+        except Exception:
+            pass  # Adresse non bloquante
+
+    # Stocker le snapshot simulation dans validated_fields_json + profil CRM
+    if client_id:
+        try:
+            import json as _json2
+            profile = db.execute(
+                select(CrmClientProfile).where(CrmClientProfile.client_id == client_id).limit(1)
+            ).scalar_one_or_none()
+            if profile is None:
+                profile = CrmClientProfile(client_id=client_id)
+                db.add(profile)
+            profile.annual_consumption_kwh = int(simulation_snapshot.get("annualConsumptionKwh") or 0) or None
+            profile.housing_type = str(simulation_snapshot.get("roofType") or "").capitalize() or None
+            profile.meter_type = "Monophasee" if simulation_snapshot.get("phasing") == "mono" else "Triphasee" if simulation_snapshot.get("phasing") == "tri" else None
+            profile.notes = sim_notes
+            profile.lead_origin = "simulateur-solaire"
+            profile.last_updated_by = "simulator-v1"
+            profile.workflow_status = "À rappeler" if callback_requested else "Nouveau"
+            # Stocker le snapshot JSON complet (avec historique simulations)
+            profile.validated_fields_json = _json2.dumps(
+                {**simulation_snapshot, "simulations": [simulation_snapshot]},
+                ensure_ascii=False
+            )
+            from datetime import datetime, timezone
+            profile.date_modification = datetime.now(timezone.utc)
+            db.commit()
+        except Exception:
+            pass  # Profil non bloquant
+
+    return {
+        "ok": True,
+        "clientId": client_id,
+        "projectId": project_id,
+        "isDuplicate": False,
+        "message": f"Prospect {first_name} {last_name} enregistré avec succès.",
+        "simulationData": {
+            "powerKwc": simulation_snapshot.get("powerKwc"),
+            "annualProductionKwh": simulation_snapshot.get("annualProductionKwh"),
+            "priceTtc": simulation_snapshot.get("priceTtc"),
+        },
+    }
+
+
 @router.post(
     "/crm/workflow/v4/clients/{client_id}/trigger-signed-quote",
     response_model=CrmV4TriggerWorkflowResponse,
@@ -1249,187 +2055,6 @@ def crm_maintenance_history_route(
     _require_permission("crm.clients.read", x_sctd_permissions)
     payload = maintenance_runs_history(db, limit=limit)
     return CrmMaintenanceRunsHistoryResponse(**payload)
-
-
-@router.post("/crm/maintenance/quote-persistence/diagnostic", response_model=QuotePersistenceDiagnosticResponse, tags=["crm-maintenance"])
-def crm_quote_persistence_diagnostic_route(
-    request: QuotePersistenceDiagnosticRequest,
-    x_sctd_permissions: str | None = Header(default=None),
-    db: Session = Depends(get_db),
-) -> QuotePersistenceDiagnosticResponse:
-    _require_permission("crm.clients.read", x_sctd_permissions)
-    try:
-        payload = build_quote_persistence_diagnostic_v1(db, project_id=request.projectId)
-        return QuotePersistenceDiagnosticResponse(**payload)
-    except LookupError as error:
-        raise HTTPException(status_code=404, detail=str(error)) from None
-
-
-@router.get("/crm/maintenance/data-purge/inventory", response_model=DataPurgeInventoryResponse, tags=["crm-maintenance"])
-def crm_data_purge_inventory_route(
-    x_sctd_permissions: str | None = Header(default=None),
-    db: Session = Depends(get_db),
-) -> DataPurgeInventoryResponse:
-    _require_permission("crm.clients.read", x_sctd_permissions)
-    payload = build_data_inventory_v1(db)
-    return DataPurgeInventoryResponse(**payload)
-
-
-@router.post("/crm/maintenance/data-purge/backup", response_model=DataPurgeBackupResponse, tags=["crm-maintenance"])
-def crm_data_purge_backup_route(
-    request: DataPurgeBackupRequest,
-    x_sctd_permissions: str | None = Header(default=None),
-) -> DataPurgeBackupResponse:
-    _require_permission("crm.clients.update", x_sctd_permissions)
-    payload = create_backup_snapshot_v1(actor=request.actor)
-    return DataPurgeBackupResponse(**payload)
-
-
-@router.post("/crm/maintenance/data-purge/dry-run", response_model=DataPurgeDryRunResponse, tags=["crm-maintenance"])
-def crm_data_purge_dry_run_route(
-    request: DataPurgeDryRunRequest,
-    x_sctd_permissions: str | None = Header(default=None),
-    db: Session = Depends(get_db),
-) -> DataPurgeDryRunResponse:
-    _require_permission("crm.clients.update", x_sctd_permissions)
-    payload = build_purge_dry_run_v1(db, actor=request.actor, request_payload=request.model_dump())
-    return DataPurgeDryRunResponse(**payload)
-
-
-@router.post("/crm/maintenance/data-purge/execute", response_model=DataPurgeExecuteResponse, tags=["crm-maintenance"])
-def crm_data_purge_execute_route(
-    request: DataPurgeExecuteRequest,
-    x_sctd_permissions: str | None = Header(default=None),
-    db: Session = Depends(get_db),
-) -> DataPurgeExecuteResponse:
-    _require_permission("crm.clients.update", x_sctd_permissions)
-    try:
-        payload = execute_controlled_purge_v1(db, actor=request.actor, request_payload=request.model_dump())
-        return DataPurgeExecuteResponse(**payload)
-    except ValueError as error:
-        raise HTTPException(status_code=400, detail=str(error)) from None
-
-
-@router.post("/crm/maintenance/business-delete/quote", response_model=BusinessDeleteResponse, tags=["crm-maintenance"])
-def crm_business_delete_quote_route(
-    request: BusinessDeleteQuoteRequest,
-    x_sctd_permissions: str | None = Header(default=None),
-    db: Session = Depends(get_db),
-) -> BusinessDeleteResponse:
-    _require_permission("crm.clients.update", x_sctd_permissions)
-    try:
-        payload = delete_quote_business_v1(
-            db,
-            project_id=request.projectId,
-            quote_id=request.quoteId,
-            quote_version=request.quoteVersion,
-            actor=request.actor,
-            dry_run=bool(request.dryRun),
-        )
-        return BusinessDeleteResponse(**payload)
-    except LookupError as error:
-        raise HTTPException(status_code=404, detail=str(error)) from None
-
-
-@router.post("/crm/maintenance/business-delete/quote/restore", response_model=BusinessDeleteResponse, tags=["crm-maintenance"])
-def crm_business_restore_quote_route(
-    request: BusinessRestoreQuoteRequest,
-    x_sctd_permissions: str | None = Header(default=None),
-    db: Session = Depends(get_db),
-) -> BusinessDeleteResponse:
-    _require_permission("crm.clients.update", x_sctd_permissions)
-    try:
-        payload = restore_quote_business_v1(
-            db,
-            project_id=request.projectId,
-            quote_id=request.quoteId,
-            quote_version=request.quoteVersion,
-            actor=request.actor,
-        )
-        return BusinessDeleteResponse(**payload)
-    except LookupError as error:
-        raise HTTPException(status_code=404, detail=str(error)) from None
-    except ValueError as error:
-        raise HTTPException(status_code=400, detail=str(error)) from None
-
-
-@router.post("/crm/maintenance/business-delete/dp", response_model=BusinessDeleteResponse, tags=["crm-maintenance"])
-def crm_business_delete_dp_route(
-    request: BusinessDeleteDpRequest,
-    x_sctd_permissions: str | None = Header(default=None),
-    db: Session = Depends(get_db),
-) -> BusinessDeleteResponse:
-    _require_permission("crm.clients.update", x_sctd_permissions)
-    try:
-        payload = delete_dp_business_v1(
-            db,
-            project_id=request.projectId,
-            actor=request.actor,
-            dry_run=bool(request.dryRun),
-        )
-        return BusinessDeleteResponse(**payload)
-    except LookupError as error:
-        raise HTTPException(status_code=404, detail=str(error)) from None
-
-
-@router.post("/crm/maintenance/business-delete/project", response_model=BusinessDeleteResponse, tags=["crm-maintenance"])
-def crm_business_delete_project_route(
-    request: BusinessDeleteProjectRequest,
-    x_sctd_permissions: str | None = Header(default=None),
-    db: Session = Depends(get_db),
-) -> BusinessDeleteResponse:
-    _require_permission("crm.clients.update", x_sctd_permissions)
-    payload = soft_delete_project_v1(
-        db,
-        project_id=request.projectId,
-        actor=request.actor,
-        dry_run=bool(request.dryRun),
-    )
-    return BusinessDeleteResponse(**payload)
-
-
-@router.post("/crm/maintenance/business-delete/project/restore", response_model=BusinessDeleteResponse, tags=["crm-maintenance"])
-def crm_business_restore_project_route(
-    request: BusinessRestoreProjectRequest,
-    x_sctd_permissions: str | None = Header(default=None),
-    db: Session = Depends(get_db),
-) -> BusinessDeleteResponse:
-    _require_permission("crm.clients.update", x_sctd_permissions)
-    payload = restore_project_v1(db, project_id=request.projectId, actor=request.actor)
-    return BusinessDeleteResponse(**payload)
-
-
-@router.post("/crm/maintenance/business-delete/client", response_model=BusinessDeleteResponse, tags=["crm-maintenance"])
-def crm_business_delete_client_route(
-    request: BusinessDeleteClientRequest,
-    x_sctd_permissions: str | None = Header(default=None),
-    db: Session = Depends(get_db),
-) -> BusinessDeleteResponse:
-    _require_permission("crm.clients.update", x_sctd_permissions)
-    try:
-        payload = soft_delete_client_v1(
-            db,
-            client_id=request.clientId,
-            actor=request.actor,
-            dry_run=bool(request.dryRun),
-        )
-        return BusinessDeleteResponse(**payload)
-    except LookupError as error:
-        raise HTTPException(status_code=404, detail=str(error)) from None
-
-
-@router.post("/crm/maintenance/business-delete/client/restore", response_model=BusinessDeleteResponse, tags=["crm-maintenance"])
-def crm_business_restore_client_route(
-    request: BusinessRestoreClientRequest,
-    x_sctd_permissions: str | None = Header(default=None),
-    db: Session = Depends(get_db),
-) -> BusinessDeleteResponse:
-    _require_permission("crm.clients.update", x_sctd_permissions)
-    try:
-        payload = restore_client_v1(db, client_id=request.clientId, actor=request.actor)
-        return BusinessDeleteResponse(**payload)
-    except LookupError as error:
-        raise HTTPException(status_code=404, detail=str(error)) from None
 
 
 @router.get("/crm/digital-twin/validation-center/v1/rows", response_model=ValidationCenterRowsResponse, tags=["crm-digital-twin-validation"])
@@ -1852,6 +2477,38 @@ def single_line_v2_single_source_validation_route(
 
 
 @router.post(
+    "/extensions/dp-mairie-v1/projects/{project_id}/prepare",
+    tags=["erp-v2-extensions"],
+)
+def dp_mairie_v1_prepare_route(
+    project_id: str,
+    payload: dict[str, Any] | None = None,
+    actor: str = Query(default="system"),
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    body = payload if isinstance(payload, dict) else {}
+    try:
+        preparation = run_predictive_dp_preparation_v1(
+            db,
+            project_id=project_id,
+            actor=actor,
+            reason=str(body.get("reason") or "manual-prepare"),
+            force=bool(body.get("force") is True),
+        )
+        return {
+            "ok": True,
+            "projectId": project_id,
+            "preparation": preparation,
+        }
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+
+
+@router.post(
     "/extensions/dp-mairie-v1/projects/{project_id}/generate",
     tags=["erp-v2-extensions"],
 )
@@ -1870,16 +2527,488 @@ def dp_mairie_v1_generate_route(
         raise HTTPException(status_code=404, detail=str(error)) from None
 
 
-@router.get("/dp-mairie{full_path:path}", response_class=HTMLResponse, include_in_schema=False)
-def dp_mairie_frontend_route(full_path: str = "") -> HTMLResponse:
-    index_path = Path(settings.frontend_dir) / "index.html"
-    return HTMLResponse(content=index_path.read_text(encoding="utf-8"))
+def _raise_mapped_communication_error(error: Exception) -> None:
+    if isinstance(error, BrevoServiceError):
+        raise HTTPException(status_code=error.status_code, detail={"code": error.code, "message": str(error)}) from None
+    if isinstance(error, ValueError):
+        raise HTTPException(status_code=400, detail=str(error)) from None
+    logger.exception("Erreur communications sortantes", exc_info=error)
+    raise HTTPException(status_code=502, detail="Erreur technique communications sortantes.") from None
 
 
-@router.get("/devis/enregistres{full_path:path}", response_class=HTMLResponse, include_in_schema=False)
-def saved_quotes_frontend_route(full_path: str = "") -> HTMLResponse:
-    index_path = Path(settings.frontend_dir) / "index.html"
-    return HTMLResponse(content=index_path.read_text(encoding="utf-8"))
+def _clean_string(value: Any) -> str:
+    return str(value or "").strip()
+
+
+def _to_int(value: Any, fallback: int = 0) -> int:
+    try:
+        return int(value)
+    except Exception:
+        return fallback
+
+
+def _to_bool(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    return str(value or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _build_study_preview_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    service = get_brevo_transactional_service()
+    config_payload = service.config_status().to_public_payload()
+
+    client_name = _clean_string(payload.get("clientName"))
+    client_email = _clean_string(payload.get("clientEmail")).lower()
+    client_phone = _clean_string(payload.get("clientPhone"))
+    quote_reference = _clean_string(payload.get("quoteReference"))
+    quote_version = max(1, _to_int(payload.get("quoteVersion"), 1))
+    pdf_filename = _clean_string(payload.get("pdfFilename"))
+    pdf_size = max(0, _to_int(payload.get("pdfSize"), 0))
+    pdf_mime_type = _clean_string(payload.get("pdfMimeType") or "application/pdf")
+    email_subject = _clean_string(payload.get("emailSubject"))
+    email_text = _clean_string(payload.get("emailText"))
+    sms_text = _clean_string(payload.get("smsText"))
+    send_email = _to_bool(payload.get("sendEmail", True))
+    send_sms_after_email = _to_bool(payload.get("sendSmsAfterEmail", True))
+
+    warnings: list[str] = []
+    blockers: list[str] = []
+
+    if not pdf_filename:
+        blockers.append("PDF manquant: nom de fichier introuvable.")
+    if pdf_size <= 0:
+        blockers.append("PDF manquant ou vide: taille invalide.")
+    if pdf_mime_type.lower() != "application/pdf":
+        blockers.append("MIME PDF invalide: application/pdf requis.")
+    if not quote_reference:
+        blockers.append("Référence devis manquante.")
+    if not client_email:
+        warnings.append("Adresse e-mail client non renseignée: canal e-mail désactivé.")
+        send_email = False
+    if not client_phone:
+        warnings.append("Téléphone client non renseigné: canal SMS désactivé.")
+        send_sms_after_email = False
+
+    sms_metrics = service.build_sms_metrics(sms_text)
+    if send_sms_after_email and sms_metrics["length"] <= 0:
+        warnings.append("Texte SMS vide: le SMS sera désactivé.")
+        send_sms_after_email = False
+
+    return {
+        "ok": len(blockers) == 0,
+        "blockers": blockers,
+        "warnings": warnings,
+        "config": config_payload,
+        "preview": {
+            "clientName": client_name,
+            "clientEmail": client_email,
+            "clientPhone": client_phone,
+            "quoteReference": quote_reference,
+            "quoteVersion": quote_version,
+            "pdfFilename": pdf_filename,
+            "pdfSize": pdf_size,
+            "pdfMimeType": pdf_mime_type,
+            "emailSubject": email_subject,
+            "emailText": email_text,
+            "smsText": sms_text,
+            "sendEmail": send_email,
+            "sendSmsAfterEmail": send_sms_after_email,
+            "smsMetrics": sms_metrics,
+        },
+    }
+
+
+def _serialize_transmission_row(row: StudyTransmissionV1) -> dict[str, Any]:
+    return {
+        "sendId": row.send_id,
+        "projectId": row.project_id,
+        "clientId": row.client_id,
+        "quoteReference": row.quote_reference,
+        "quoteVersion": row.quote_version,
+        "pdfFilename": row.pdf_filename,
+        "pdfSha256": row.pdf_sha256,
+        "originalEmailRecipient": row.original_email_recipient,
+        "actualEmailRecipient": row.actual_email_recipient,
+        "emailSubject": row.email_subject,
+        "emailStatus": row.email_status,
+        "brevoEmailMessageId": row.brevo_email_message_id,
+        "originalSmsRecipient": row.original_sms_recipient,
+        "actualSmsRecipient": row.actual_sms_recipient,
+        "smsStatus": row.sms_status,
+        "brevoSmsMessageId": row.brevo_sms_message_id,
+        "communicationMode": row.communication_mode,
+        "sentAt": row.sent_at.isoformat() if row.sent_at else None,
+        "sentBy": row.sent_by,
+        "errorCode": row.error_code,
+        "errorMessage": row.error_message,
+    }
+
+
+@router.get("/communications/config/status", tags=["communications"])
+def communications_config_status_route(
+    x_sctd_permissions: str | None = Header(default=None),
+) -> dict[str, Any]:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    service = get_brevo_transactional_service()
+    return service.status_snapshot()
+
+
+@router.post("/communications/study/preview", tags=["communications"])
+def communications_study_preview_route(
+    payload: dict[str, Any],
+    x_sctd_permissions: str | None = Header(default=None),
+) -> dict[str, Any]:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    return _build_study_preview_payload(payload)
+
+
+@router.get("/communications/projects/{project_id}/history", tags=["communications"])
+def communications_project_history_route(
+    project_id: str,
+    limit: int = Query(default=50, ge=1, le=200),
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    rows = db.execute(
+        select(StudyTransmissionV1)
+        .where(StudyTransmissionV1.project_id == project_id)
+        .order_by(StudyTransmissionV1.sent_at.desc())
+        .limit(limit)
+    ).scalars().all()
+    return {
+        "items": [_serialize_transmission_row(row) for row in rows],
+    }
+
+
+@router.post("/communications/study/send", tags=["communications"])
+def communications_study_send_route(
+    payload: dict[str, Any],
+    x_sctd_user_id: str | None = Header(default=None),
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    actor = _clean_string(x_sctd_user_id or "study-quote-ui") or "study-quote-ui"
+    service = get_brevo_transactional_service()
+
+    try:
+        preview = _build_study_preview_payload(payload)
+        if not preview.get("ok"):
+            raise BrevoServiceError("Prévisualisation invalide: corrigez les champs bloquants.", "PREVIEW_BLOCKED", 400)
+
+        preview_data = preview["preview"]
+        raw_project_id = _clean_string(payload.get("projectId"))
+        raw_quote_id = _clean_string(payload.get("quoteId"))
+        raw_quote_reference = _clean_string(payload.get("quoteReference"))
+        raw_pdf_filename = _clean_string(payload.get("pdfFilename"))
+        project_id = raw_project_id or None
+        client_id = _clean_string(payload.get("clientId")) or None
+
+        logger.info(
+            "[COMM SEND DEBUG][BACK] received payload projectId=%s quoteId=%s quoteReference=%s clientId=%s pdfFilename=%s",
+            raw_project_id or "<empty>",
+            raw_quote_id or "<empty>",
+            raw_quote_reference or "<empty>",
+            client_id or "<empty>",
+            raw_pdf_filename or "<empty>",
+        )
+
+        project: Projet | None = None
+        project_lookup_method = "none"
+        if project_id:
+            looks_like_uuid = bool(PROJECT_UUID_RE.match(project_id))
+            project_lookup_method = "id"
+            project = db.execute(
+                select(Projet)
+                .options(joinedload(Projet.client))
+                .where(Projet.id == project_id)
+            ).scalar_one_or_none()
+            logger.info(
+                "[COMM SEND DEBUG][BACK] lookup method=%s projectId=%s found=%s",
+                project_lookup_method,
+                project_id,
+                bool(project),
+            )
+
+            if project is None and not looks_like_uuid:
+                project_lookup_method = "reference"
+                project = db.execute(
+                    select(Projet)
+                    .options(joinedload(Projet.client))
+                    .where(Projet.reference == project_id)
+                ).scalar_one_or_none()
+                logger.info(
+                    "[COMM SEND DEBUG][BACK] lookup method=%s reference=%s found=%s",
+                    project_lookup_method,
+                    project_id,
+                    bool(project),
+                )
+                if project is not None:
+                    project_id = str(project.id)
+
+            if project is None:
+                reason = "projectId not found by id"
+                if not looks_like_uuid:
+                    reason = "projectId is not UUID and no project matched by reference"
+                logger.warning(
+                    "[COMM SEND DEBUG][BACK] project not found projectId=%s method=%s reason=%s",
+                    raw_project_id,
+                    project_lookup_method,
+                    reason,
+                )
+                raise BrevoServiceError(
+                    f"Projet introuvable ({reason}).",
+                    "PROJECT_NOT_FOUND",
+                    404,
+                )
+        else:
+            logger.warning("[COMM SEND DEBUG][BACK] projectId missing (null/undefined/empty)")
+
+        client: Client | None = None
+        if client_id:
+            client = db.execute(select(Client).where(Client.id == client_id)).scalar_one_or_none()
+            if client is None:
+                raise BrevoServiceError("Client introuvable.", "CLIENT_NOT_FOUND", 404)
+
+        if project and client and str(project.client_id) != str(client.id):
+            raise BrevoServiceError("Le client ne correspond pas au dossier projet.", "CLIENT_PROJECT_MISMATCH", 400)
+
+        if project and client is None:
+            client = project.client
+            client_id = str(project.client_id)
+
+        pdf_b64 = _clean_string(payload.get("pdfBase64"))
+        if not pdf_b64:
+            raise BrevoServiceError("PDF manquant: impossible d'envoyer l'étude.", "PDF_MISSING", 400)
+        try:
+            pdf_bytes = base64.b64decode(pdf_b64, validate=True)
+        except Exception as error:
+            raise BrevoServiceError("PDF invalide: base64 illisible.", "PDF_BASE64_INVALID", 400) from error
+        if not pdf_bytes:
+            raise BrevoServiceError("PDF vide: envoi bloqué.", "PDF_EMPTY", 400)
+        if not bytes(pdf_bytes[:5]).startswith(b"%PDF-"):
+            raise BrevoServiceError("Le fichier joint n'est pas un PDF valide.", "PDF_SIGNATURE_INVALID", 400)
+
+        pdf_mime_type = _clean_string(preview_data.get("pdfMimeType") or payload.get("pdfMimeType") or "application/pdf")
+        if pdf_mime_type.lower() != "application/pdf":
+            raise BrevoServiceError("MIME PDF invalide: application/pdf requis.", "PDF_MIME_INVALID", 400)
+
+        quote_reference = _clean_string(preview_data.get("quoteReference"))
+        quote_version = max(1, _to_int(preview_data.get("quoteVersion"), 1))
+        if not quote_reference:
+            raise BrevoServiceError("Référence devis manquante.", "QUOTE_REFERENCE_MISSING", 400)
+
+        email_subject = _clean_string(preview_data.get("emailSubject"))
+        email_text = _clean_string(preview_data.get("emailText"))
+        email_html = _clean_string(payload.get("emailHtml") or "").strip() or f"<p>{email_text}</p>"
+        sms_text = _clean_string(preview_data.get("smsText"))
+
+        service.assert_no_local_url(email_html, "Corps e-mail")
+        service.assert_no_local_url(email_text, "Texte e-mail")
+        service.assert_no_local_url(sms_text, "Texte SMS")
+        for raw_url in payload.get("documentLinks") or []:
+            service.assert_no_local_url(_clean_string(raw_url), "Lien documentaire")
+
+        send_email = _to_bool(preview_data.get("sendEmail"))
+        send_sms_after_email = _to_bool(preview_data.get("sendSmsAfterEmail"))
+
+        client_email = _clean_string(preview_data.get("clientEmail") or (client.email_principal if client else ""))
+        client_phone = _clean_string(preview_data.get("clientPhone") or (client.telephone_principal if client else ""))
+
+        if not send_email and not send_sms_after_email:
+            raise BrevoServiceError("Aucun canal sélectionné.", "NO_CHANNEL_SELECTED", 400)
+
+        pdf_sha256 = service.compute_pdf_sha256(pdf_bytes)
+        recipient_for_key = client_email if send_email else client_phone
+        channel_for_key = "email+sms" if (send_email and send_sms_after_email) else ("email" if send_email else "sms")
+        idempotency_key = _clean_string(payload.get("idempotencyKey"))
+        if not idempotency_key:
+            idempotency_key = "|".join([
+                _clean_string(project_id or ""),
+                str(quote_version),
+                pdf_sha256,
+                _clean_string(recipient_for_key),
+                channel_for_key,
+            ])
+
+        force_resend = _to_bool(payload.get("forceResend", False))
+        if force_resend:
+            idempotency_key = f"{idempotency_key}|resend|{uuid4().hex[:8]}"
+
+        existing = db.execute(
+            select(StudyTransmissionV1).where(StudyTransmissionV1.idempotency_key == idempotency_key)
+        ).scalar_one_or_none()
+        if existing is not None:
+            return {
+                "ok": False,
+                "alreadySent": True,
+                "message": "Cette version a déjà été envoyée. Confirmez un nouvel envoi.",
+                "history": _serialize_transmission_row(existing),
+            }
+
+        send_id = f"SEND-{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}-{uuid4().hex[:8]}"
+        pending = StudyTransmissionV1(
+            send_id=send_id,
+            project_id=project_id,
+            client_id=client_id,
+            quote_reference=quote_reference,
+            quote_version=quote_version,
+            pdf_filename=_clean_string(preview_data.get("pdfFilename") or "etude.pdf"),
+            pdf_sha256=pdf_sha256,
+            original_email_recipient=client_email or None,
+            actual_email_recipient=None,
+            email_subject=email_subject or None,
+            email_status="pending" if send_email else "not_requested",
+            original_sms_recipient=client_phone or None,
+            actual_sms_recipient=None,
+            sms_status="pending" if send_sms_after_email else "not_requested",
+            communication_mode=service.communication_mode,
+            sent_at=datetime.now(timezone.utc),
+            sent_by=actor,
+            idempotency_key=idempotency_key,
+            metadata_json=json.dumps(
+                {
+                    "quoteReference": quote_reference,
+                    "quoteVersion": quote_version,
+                    "pdfMimeType": pdf_mime_type,
+                    "smsText": sms_text,
+                },
+                ensure_ascii=False,
+            ),
+        )
+        db.add(pending)
+        db.commit()
+        db.refresh(pending)
+
+        email_result: dict[str, Any] = {
+            "status": "not_requested",
+            "message": "Canal e-mail non sélectionné.",
+            "messageId": None,
+        }
+        sms_result: dict[str, Any] = {
+            "status": "not_requested",
+            "message": "Canal SMS non sélectionné.",
+            "messageId": None,
+        }
+
+        if send_email:
+            email_result = service.send_transactional_email(
+                to_email=client_email,
+                subject=email_subject,
+                html_content=email_html,
+                text_content=email_text,
+                pdf_bytes=pdf_bytes,
+                pdf_filename=_clean_string(preview_data.get("pdfFilename") or "etude.pdf"),
+            )
+            pending.email_status = _clean_string(email_result.get("status") or "failed")
+            pending.brevo_email_message_id = _clean_string(email_result.get("messageId")) or None
+            pending.actual_email_recipient = _clean_string(email_result.get("actualRecipient")) or None
+
+        if send_sms_after_email:
+            if send_email and pending.email_status != "sent":
+                sms_result = {
+                    "status": "skipped",
+                    "message": "SMS non envoyé car l'e-mail a échoué.",
+                    "messageId": None,
+                }
+            else:
+                sms_result = service.send_transactional_sms(
+                    to_phone=client_phone,
+                    content=sms_text,
+                )
+            pending.sms_status = _clean_string(sms_result.get("status") or "failed")
+            pending.brevo_sms_message_id = _clean_string(sms_result.get("messageId")) or None
+            pending.actual_sms_recipient = _clean_string(sms_result.get("actualRecipient")) or None
+
+        if send_email and pending.email_status != "sent":
+            pending.error_code = "EMAIL_SEND_FAILED"
+            pending.error_message = _clean_string(email_result.get("message") or "Envoi e-mail échoué")
+        elif send_sms_after_email and pending.sms_status not in {"sent", "not_requested", "skipped"}:
+            pending.error_code = _clean_string(sms_result.get("errorCode") or "SMS_SEND_FAILED")
+            pending.error_message = _clean_string(sms_result.get("message") or "Envoi SMS échoué")
+        else:
+            pending.error_code = None
+            pending.error_message = None
+
+        db.add(pending)
+        db.commit()
+        db.refresh(pending)
+
+        if send_email and pending.email_status != "sent":
+            raise BrevoServiceError(
+                _clean_string(email_result.get("message") or "Envoi e-mail échoué."),
+                "EMAIL_SEND_FAILED",
+                400,
+            )
+
+        return {
+            "ok": True,
+            "sendId": pending.send_id,
+            "communicationMode": pending.communication_mode,
+            "email": email_result,
+            "sms": sms_result,
+            "history": _serialize_transmission_row(pending),
+        }
+    except Exception as error:
+        _raise_mapped_communication_error(error)
+
+
+@router.post("/communications/study/resend-sms", tags=["communications"])
+def communications_study_resend_sms_route(
+    payload: dict[str, Any],
+    x_sctd_user_id: str | None = Header(default=None),
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    _ = _clean_string(x_sctd_user_id or "study-quote-ui")
+    service = get_brevo_transactional_service()
+
+    try:
+        send_id = _clean_string(payload.get("sendId"))
+        if not send_id:
+            raise BrevoServiceError("sendId manquant.", "SEND_ID_MISSING", 400)
+        row = db.execute(select(StudyTransmissionV1).where(StudyTransmissionV1.send_id == send_id)).scalar_one_or_none()
+        if row is None:
+            raise BrevoServiceError("Transmission introuvable.", "TRANSMISSION_NOT_FOUND", 404)
+
+        if row.email_status not in {"sent", "not_requested"}:
+            raise BrevoServiceError(
+                "Impossible de renvoyer le SMS tant que l'e-mail principal n'est pas en succès.",
+                "SMS_RESEND_BLOCKED",
+                400,
+            )
+
+        sms_text = _clean_string(payload.get("smsText"))
+        if not sms_text:
+            sms_text = "Bonjour, votre étude photovoltaïque SCTD Industries vient de vous être envoyée par e-mail. Pensez à vérifier vos courriers indésirables. Nous restons disponibles au 04 84 80 01 28."
+
+        sms_result = service.send_transactional_sms(
+            to_phone=_clean_string(row.original_sms_recipient or row.actual_sms_recipient),
+            content=sms_text,
+        )
+        row.sms_status = _clean_string(sms_result.get("status") or "failed")
+        row.brevo_sms_message_id = _clean_string(sms_result.get("messageId")) or None
+        row.actual_sms_recipient = _clean_string(sms_result.get("actualRecipient")) or row.actual_sms_recipient
+        if row.sms_status == "sent":
+            row.error_code = None
+            row.error_message = None
+        else:
+            row.error_code = _clean_string(sms_result.get("errorCode") or "SMS_SEND_FAILED")
+            row.error_message = _clean_string(sms_result.get("message") or "Envoi SMS échoué")
+        db.add(row)
+        db.commit()
+        db.refresh(row)
+
+        return {
+            "ok": True,
+            "sendId": row.send_id,
+            "sms": sms_result,
+            "history": _serialize_transmission_row(row),
+        }
+    except Exception as error:
+        _raise_mapped_communication_error(error)
 
 
 @router.get("/health", tags=["system"])
@@ -1890,6 +3019,86 @@ def health_check() -> dict[str, str]:
         "service": "sctd-solar-study-pro",
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
+
+
+@router.get("/production/pvgis-v1/calc", tags=["production"])
+async def production_pvgis_v1_calc_route(
+    lat: float = Query(..., ge=-90, le=90),
+    lon: float = Query(..., ge=-180, le=180),
+    peakpower: float = Query(..., gt=0),
+    loss: float = Query(default=5, ge=0, le=100),
+    angle: float = Query(..., ge=0, le=90),
+    aspect: float = Query(..., ge=-180, le=180),
+    pvtechchoice: str = Query(default="crystSi"),
+    mountingplace: str = Query(default="building"),
+    raddatabase: str = Query(default="PVGIS-SARAH2"),
+    usehorizon: int = Query(default=1, ge=0, le=1),
+    optimalinclination: int = Query(default=0, ge=0, le=1),
+    optimalangles: int = Query(default=0, ge=0, le=1),
+    outputformat: str = Query(default="json"),
+) -> dict[str, Any]:
+    endpoint = "https://re.jrc.ec.europa.eu/api/v5_2/PVcalc"
+    candidate_databases: list[str] = []
+    for value in [raddatabase, "PVGIS-SARAH2", "PVGIS-ERA5"]:
+        normalized = str(value or "").strip()
+        if normalized and normalized not in candidate_databases:
+            candidate_databases.append(normalized)
+
+    attempts: list[dict[str, Any]] = []
+    async with httpx.AsyncClient(timeout=25.0) as client:
+        for db_name in candidate_databases:
+            params = {
+                "lat": f"{lat:.6f}",
+                "lon": f"{lon:.6f}",
+                "peakpower": f"{peakpower:.4f}",
+                "loss": f"{loss:.2f}",
+                "angle": f"{angle:.2f}",
+                "aspect": f"{aspect:.2f}",
+                "pvtechchoice": pvtechchoice,
+                "mountingplace": mountingplace,
+                "raddatabase": db_name,
+                "usehorizon": str(int(usehorizon)),
+                "optimalinclination": str(int(optimalinclination)),
+                "optimalangles": str(int(optimalangles)),
+                "outputformat": outputformat,
+            }
+            try:
+                response = await client.get(endpoint, params=params)
+                payload = response.json()
+            except Exception as error:
+                attempts.append({"database": db_name, "ok": False, "error": str(error)})
+                continue
+
+            if response.status_code == 200:
+                return {
+                    "endpoint": endpoint,
+                    "params": params,
+                    "meta": {
+                        "databaseRequested": raddatabase,
+                        "databaseUsed": db_name,
+                        "attempts": attempts,
+                    },
+                    "response": payload,
+                }
+
+            message = payload.get("message") if isinstance(payload, dict) else None
+            attempts.append(
+                {
+                    "database": db_name,
+                    "ok": False,
+                    "status": response.status_code,
+                    "message": message or response.text[:300],
+                }
+            )
+
+    raise HTTPException(
+        status_code=502,
+        detail={
+            "error": "PVGIS request failed for all supported databases.",
+            "endpoint": endpoint,
+            "attempts": attempts,
+        },
+    )
 
 
 @router.get("/crm/email/google/connect", response_model=GmailConnectResponse, tags=["crm-email"])

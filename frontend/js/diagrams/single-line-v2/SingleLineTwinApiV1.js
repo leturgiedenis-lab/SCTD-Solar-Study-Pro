@@ -27,6 +27,18 @@ export async function fetchDigitalTwinV1(projectId, { rebuild = false } = {}) {
   return parseResponse(response);
 }
 
+export async function fetchDigitalTwinDeliverablesIntegrationV1(projectId, { rebuild = false, actor = "system" } = {}) {
+  const query = new URLSearchParams({
+    rebuild: rebuild ? "true" : "false",
+    actor: String(actor || "system")
+  });
+  const response = await fetch(`/api/extensions/single-line-v2/projects/${encodeURIComponent(projectId)}/deliverables-integration?${query.toString()}`, {
+    method: "GET",
+    headers: buildHeaders()
+  });
+  return parseResponse(response);
+}
+
 export async function fetchEquipmentDetailsV1(projectId, equipmentId) {
   const response = await fetch(`/api/extensions/single-line-v2/projects/${encodeURIComponent(projectId)}/equipment/${encodeURIComponent(equipmentId)}`, {
     method: "GET",

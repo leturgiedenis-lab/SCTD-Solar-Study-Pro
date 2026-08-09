@@ -20,6 +20,13 @@ class SingleLineTwinBuildResponseV1(BaseModel):
     billOfMaterial: dict[str, Any] = Field(default_factory=dict)
     consuel: dict[str, Any] = Field(default_factory=dict)
     consistency: dict[str, Any] = Field(default_factory=dict)
+    diagnostics: dict[str, Any] = Field(default_factory=dict)
+    digitalTwinModel: dict[str, Any] = Field(default_factory=dict)
+    businessAudit: dict[str, Any] = Field(default_factory=dict)
+    dataLineage: list[dict[str, Any]] = Field(default_factory=list)
+    schemaBlocked: bool = False
+    schemaStatus: str = "OK"
+    schemaBlockReasons: list[dict[str, Any]] = Field(default_factory=list)
     conformityReport: dict[str, Any] = Field(default_factory=dict)
     svg: str = ""
     principleSvg: str = ""
@@ -63,10 +70,17 @@ class SingleLineTwinDeliverablesIntegrationResponseV1(BaseModel):
     sourceOfTruth: str = "ElectricalGraph"
     graph: dict[str, Any] = Field(default_factory=dict)
     topology: dict[str, Any] = Field(default_factory=dict)
+    validation: dict[str, Any] = Field(default_factory=dict)
     protections: list[dict[str, Any]] = Field(default_factory=list)
     cables: list[dict[str, Any]] = Field(default_factory=list)
     billOfMaterial: dict[str, Any] = Field(default_factory=dict)
     consuel: dict[str, Any] = Field(default_factory=dict)
+    artifacts: dict[str, Any] = Field(default_factory=dict)
+    digitalTwinModel: dict[str, Any] = Field(default_factory=dict)
+    businessAudit: dict[str, Any] = Field(default_factory=dict)
+    dataLineage: list[dict[str, Any]] = Field(default_factory=list)
+    schemaBlocked: bool = False
+    schemaStatus: str = "OK"
     pdf: dict[str, Any] = Field(default_factory=dict)
     crm: dict[str, Any] = Field(default_factory=dict)
     poseur: dict[str, Any] = Field(default_factory=dict)

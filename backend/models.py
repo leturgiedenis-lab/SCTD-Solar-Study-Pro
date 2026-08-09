@@ -936,6 +936,38 @@ class CrmBackupSnapshotV4(Base):
 	created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
 
 
+class StudyTransmissionV1(Base):
+	__tablename__ = "study_transmissions_v1"
+	__table_args__ = (
+		UniqueConstraint("idempotency_key", name="uq_study_transmission_idempotency"),
+	)
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	send_id: Mapped[str] = mapped_column(String(80), unique=True, nullable=False)
+	project_id: Mapped[Optional[str]] = mapped_column(ForeignKey("projets.id"))
+	client_id: Mapped[Optional[str]] = mapped_column(ForeignKey("clients.id"))
+	quote_reference: Mapped[str] = mapped_column(String(160), nullable=False)
+	quote_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+	pdf_filename: Mapped[str] = mapped_column(String(300), nullable=False)
+	pdf_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+	original_email_recipient: Mapped[Optional[str]] = mapped_column(String(320))
+	actual_email_recipient: Mapped[Optional[str]] = mapped_column(String(320))
+	email_subject: Mapped[Optional[str]] = mapped_column(String(300))
+	email_status: Mapped[str] = mapped_column(String(32), default="pending", nullable=False)
+	brevo_email_message_id: Mapped[Optional[str]] = mapped_column(String(160))
+	original_sms_recipient: Mapped[Optional[str]] = mapped_column(String(40))
+	actual_sms_recipient: Mapped[Optional[str]] = mapped_column(String(40))
+	sms_status: Mapped[str] = mapped_column(String(32), default="not_requested", nullable=False)
+	brevo_sms_message_id: Mapped[Optional[str]] = mapped_column(String(160))
+	communication_mode: Mapped[str] = mapped_column(String(20), default="test", nullable=False)
+	sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+	sent_by: Mapped[str] = mapped_column(String(120), default="system", nullable=False)
+	error_code: Mapped[Optional[str]] = mapped_column(String(80))
+	error_message: Mapped[Optional[str]] = mapped_column(Text)
+	idempotency_key: Mapped[str] = mapped_column(String(220), nullable=False)
+	metadata_json: Mapped[Optional[str]] = mapped_column(Text)
+
+
 __all__ = [
 	"AdresseSite",
 	"AddressStatus",
@@ -982,5 +1014,6 @@ __all__ = [
 	"CrmReminderV4",
 	"CrmSecurityLogV4",
 	"CrmBackupSnapshotV4",
+	"StudyTransmissionV1",
 	"StudyStatus",
 ]

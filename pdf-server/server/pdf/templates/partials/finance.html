@@ -4,10 +4,9 @@
     {% include "partials/header.html" %}
     <h2 class="pdf-section-title">Analyse financière</h2>
     <div class="pdf-grid-4">
-      <div class="pdf-kpi"><span class="pdf-kpi__label">Investissement TTC</span><span class="pdf-kpi__value">{{ finance.investmentIncludingTax if finance.investmentIncludingTax else "-" }}</span></div>
-      <div class="pdf-kpi"><span class="pdf-kpi__label">Économies annuelles</span><span class="pdf-kpi__value">{{ finance.annualSavings if finance.annualSavings else "-" }}</span></div>
-      <div class="pdf-kpi"><span class="pdf-kpi__label">Mensualité</span><span class="pdf-kpi__value">{{ finance.monthlyPayment if finance.monthlyPayment else "-" }}</span></div>
-      <div class="pdf-kpi"><span class="pdf-kpi__label">Retour simple</span><span class="pdf-kpi__value">{{ finance.paybackYears if finance.paybackYears else "-" }}</span></div>
+      <div class="pdf-kpi"><span class="pdf-kpi__label">Investissement TTC</span><span class="pdf-kpi__value">{{ finance.investmentIncludingTax if finance.investmentIncludingTax else "Non renseigne" }}</span></div>
+      <div class="pdf-kpi"><span class="pdf-kpi__label">Économies annuelles</span><span class="pdf-kpi__value">{{ finance.annualSavings if finance.annualSavings else "Non renseigne" }}</span></div>
+      <div class="pdf-kpi"><span class="pdf-kpi__label">Retour simple</span><span class="pdf-kpi__value">{{ finance.paybackYears if finance.paybackYears else "Non renseigne" }}</span></div>
     </div>
     {% if finance.projection.length %}
       <table class="pdf-table" style="margin-top:6mm;">

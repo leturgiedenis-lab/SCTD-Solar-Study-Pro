@@ -363,6 +363,11 @@ export function createCrmClientsPageV1(options) {
   const debouncedFetch = debounce(() => fetchRows({ reset: true }), 180);
   const persistedPrefs = loadJsonStorage(CRM_VIEW_PREFS_KEY, {});
   const persistedLayout = loadJsonStorage(CRM_TABLE_LAYOUT_PREFS_KEY, {});
+  const legacyQuickFilter = String(persistedPrefs.statusQuickFilter || "");
+  if (options.resetLegacySignedQuickFilter === true && legacyQuickFilter === "signes") {
+    persistedPrefs.statusQuickFilter = "";
+    saveJsonStorage(CRM_VIEW_PREFS_KEY, persistedPrefs);
+  }
 
   const state = {
     page: 1,
@@ -416,8 +421,56 @@ export function createCrmClientsPageV1(options) {
     lastSyncAt: "-",
     message: "",
     error: false,
-    columnsConfig: loadColumnConfigV1()
+    columnsConfig: loadColumnConfigV1(),
+    autoRecoveredPersistedFilters: false
   };
+
+  function hasActiveDataFilters() {
+    return Boolean(
+      state.statusQuickFilter
+      || state.search
+      || state.searchName
+      || state.searchPhone
+      || state.searchAddress
+      || state.searchReference
+      || state.searchWattuneedRef
+      || state.searchEmail
+      || state.statusFilter
+      || state.city
+      || state.department
+      || state.commercial
+      || state.poseur
+      || state.paymentStateFilter
+      || state.minPowerKwc !== ""
+      || state.maxPowerKwc !== ""
+      || state.installationDateFrom
+      || state.installationDateTo
+      || state.battery
+    );
+  }
+
+  function clearDataFilters() {
+    state.statusQuickFilter = "";
+    state.search = "";
+    state.searchName = "";
+    state.searchPhone = "";
+    state.searchAddress = "";
+    state.searchReference = "";
+    state.searchWattuneedRef = "";
+    state.searchEmail = "";
+    state.statusFilter = "";
+    state.city = "";
+    state.department = "";
+    state.commercial = "";
+    state.poseur = "";
+    state.paymentStateFilter = "";
+    state.minPowerKwc = "";
+    state.maxPowerKwc = "";
+    state.installationDateFrom = "";
+    state.installationDateTo = "";
+    state.battery = "";
+    state.page = 1;
+  }
 
   function persistPrefs() {
     saveJsonStorage(CRM_VIEW_PREFS_KEY, {
@@ -527,6 +580,7 @@ export function createCrmClientsPageV1(options) {
     const reset = fetchOptions.reset === true;
     const append = fetchOptions.append === true;
     const forceAll = fetchOptions.forceAll === true || state.viewMode === "pipeline";
+    const skipAutoRecover = fetchOptions.skipAutoRecover === true;
 
     if (append) {
       state.loadingMore = true;
@@ -586,6 +640,22 @@ export function createCrmClientsPageV1(options) {
 
       state.rows = append ? state.rows.concat(merged) : merged;
       state.displayedRows = applyLocalPostFilters(state.rows).filter((row) => matchSearchV1(row, state.search));
+
+      if (
+        !append
+        && !skipAutoRecover
+        && !state.autoRecoveredPersistedFilters
+        && hasActiveDataFilters()
+        && (state.rows.length === 0 || state.displayedRows.length === 0)
+      ) {
+        state.autoRecoveredPersistedFilters = true;
+        clearDataFilters();
+        persistPrefs();
+        setMessage("Filtres CRM persistés réinitialisés pour réafficher les dossiers.");
+        await fetchRows({ reset: true, preserveMessage: true, forceAll, skipAutoRecover: true });
+        return;
+      }
+
       state.loadedCount = state.rows.length;
       state.total = Number(effectiveTotal || state.displayedRows.length);
       state.lastSyncAt = lastSyncAt ? new Date(lastSyncAt).toLocaleString("fr-FR") : "-";

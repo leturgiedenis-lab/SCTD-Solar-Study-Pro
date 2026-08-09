@@ -15,6 +15,31 @@ function stringifyError(error) {
   return String(error);
 }
 
+function extractSectionHtml(html = "", sectionKey = "") {
+  const source = String(html || "");
+  const startMarker = `<!-- PDF_SECTION_START:${sectionKey} -->`;
+  const endMarker = `<!-- PDF_SECTION_END:${sectionKey} -->`;
+  const start = source.indexOf(startMarker);
+  const end = source.indexOf(endMarker);
+  if (start < 0 || end < 0 || end <= start) {
+    return "";
+  }
+  return source.slice(start + startMarker.length, end).trim();
+}
+
+function buildRenderedSections(html = "") {
+  return [
+    { key: "panel_layout", html: extractSectionHtml(html, "panel_layout") },
+    { key: "financial_analysis", html: extractSectionHtml(html, "financial_analysis") }
+  ].map((entry) => ({
+    key: entry.key,
+    rendered: entry.html.length > 0,
+    htmlLength: entry.html.length,
+    pageCount: entry.html.includes('class="pdf-page"') ? 1 : 0,
+    imageCount: (entry.html.match(/<img\b/gi) || []).length
+  }));
+}
+
 async function ensureDebugDir(debugDir) {
   await fs.mkdir(debugDir, { recursive: true });
 }
@@ -81,9 +106,18 @@ export class PdfDiagnostics {
   async writeDebugBundle({ payload = {}, viewModel = {}, html = "", screenshotBuffer = null, pdfBuffer = null, diagnostics = null, error = null } = {}) {
     await ensureDebugDir(this.debugDir);
 
+    const tracePayload = payload?.trace || viewModel?.pdfTrace || { traceId: payload?.traceId || viewModel?.traceId || "" };
+    const renderedSections = buildRenderedSections(html);
+    const panelLayoutSectionHtml = extractSectionHtml(html, "panel_layout");
+    const financialAnalysisSectionHtml = extractSectionHtml(html, "financial_analysis");
+
     const files = [
       fs.writeFile(path.join(this.debugDir, "payload.json"), JSON.stringify(payload, null, 2), "utf8"),
       fs.writeFile(path.join(this.debugDir, "viewmodel.json"), JSON.stringify(viewModel, null, 2), "utf8"),
+      fs.writeFile(path.join(this.debugDir, "trace.json"), JSON.stringify(tracePayload, null, 2), "utf8"),
+      fs.writeFile(path.join(this.debugDir, "rendered_sections.json"), JSON.stringify(renderedSections, null, 2), "utf8"),
+      fs.writeFile(path.join(this.debugDir, "panel_layout_section.html"), panelLayoutSectionHtml, "utf8"),
+      fs.writeFile(path.join(this.debugDir, "financial_analysis_section.html"), financialAnalysisSectionHtml, "utf8"),
       fs.writeFile(path.join(this.debugDir, "html.html"), String(html || ""), "utf8"),
       fs.writeFile(path.join(this.debugDir, "chromium.png"), screenshotBuffer || Buffer.alloc(0)),
       fs.writeFile(path.join(this.debugDir, "pdf.pdf"), pdfBuffer || Buffer.alloc(0)),

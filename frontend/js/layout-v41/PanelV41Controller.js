@@ -583,8 +583,12 @@ export class PanelV41Controller {
     return "portrait";
   }
 
-  readSlopePercent() {
-    const input = document.getElementById("active-roof-slope-percent");
+  readSlopeDegrees(roof = null) {
+    // roof.slopeDegrees est la source de vérité ; champ DOM en repli.
+    if (roof != null && Number.isFinite(Number(roof.slopeDegrees))) {
+      return Number(roof.slopeDegrees);
+    }
+    const input = document.getElementById("active-roof-inclination-degrees");
     return toFiniteNumber(input?.value, 0);
   }
 
@@ -631,7 +635,7 @@ export class PanelV41Controller {
 
     const requestedCount = this.readRequestedPanelCount();
     const orientation = this.readOrientation();
-    const slopePercent = this.readSlopePercent();
+    const slopeDegrees = this.readSlopeDegrees(roof);
     const existingPanels = Array.isArray(roof?.panels) ? roof.panels : [];
     const existingOrientations = new Set(existingPanels.map((panel) => String(panel?.orientation || "portrait").toLowerCase()));
     const appendToExisting = existingPanels.length > 0 && !existingOrientations.has(orientation);
@@ -647,7 +651,7 @@ export class PanelV41Controller {
         requestedCount,
         orientation,
         appendToExisting,
-        slopePercent,
+        slopeDegrees,
         panelConfig,
         map: this.map,
         horizontalSpacingMeters: PANEL_V41_GAP_METERS.horizontal,
@@ -675,6 +679,43 @@ export class PanelV41Controller {
 
   renderPanelsForRoof(roofId) {
     return this.panelRenderer?.renderPanelsForRoof?.(roofId) || 0;
+  }
+
+  reprojectPanelsForRoofInclination(roofId = null, options = {}) {
+    const targetRoof = roofId != null
+      ? this.panelManager?.getRoofById?.(roofId)
+      : this.getActiveRoof();
+
+    if (!targetRoof?.id) {
+      return {
+        roofId: String(roofId ?? ""),
+        requestedCount: 0,
+        updatedCount: 0,
+        rejectedCount: 0,
+        reason: "roof-not-found"
+      };
+    }
+
+    const stats = this.panelManager?.reprojectPanelsForRoofInclination?.(targetRoof.id, {
+      map: this.map,
+      slopeDegrees: options?.slopeDegrees,
+      slopePercent: options?.slopePercent
+    }) || {
+      roofId: String(targetRoof.id),
+      requestedCount: 0,
+      updatedCount: 0,
+      rejectedCount: 0,
+      reason: "manager-not-available"
+    };
+
+    if ((Number(stats?.updatedCount) || 0) > 0) {
+      this.renderPanelsForRoof(targetRoof.id);
+      this.updateToolbarUiTexts();
+      this.onUiUpdate?.();
+      this.notifyPanelsChanged();
+    }
+
+    return stats;
   }
 
   renderAllPanels() {

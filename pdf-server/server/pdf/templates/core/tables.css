@@ -3,11 +3,14 @@
   width: 100%;
   border-collapse: collapse;
   table-layout: fixed;
+  font-size: var(--font-size-table);
 }
 
 .pdf-table thead,
 .quote-table thead {
   display: table-header-group;
+  break-inside: avoid;
+  page-break-inside: avoid;
 }
 
 .pdf-table th,
@@ -15,17 +18,26 @@
 .quote-table th,
 .quote-table td {
   border: 1px solid var(--color-border);
-  padding: 2.2mm 2.4mm;
+  padding: .8mm 1mm;
   vertical-align: top;
-  font-size: 11px;
+  font-size: var(--font-size-table);
+  line-height: var(--line-height-dense);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .pdf-table th,
 .quote-table th {
-  background: var(--color-surface);
-  color: var(--color-primary);
+  background: linear-gradient(180deg, #dcecf1 0%, #d1e4ea 100%);
+  color: #0f3f4c;
   font-weight: 700;
   text-align: left;
+}
+
+.pdf-table tbody tr:nth-child(even),
+.quote-table tbody tr:nth-child(even) {
+  background: #f6fafb;
 }
 
 .pdf-table tr,
@@ -34,10 +46,33 @@
   page-break-inside: avoid;
 }
 
-.table-col-number { width: 8%; }
-.table-col-description { width: 52%; }
-.table-col-qty { width: 8%; }
-.table-col-unit { width: 7%; }
-.table-col-unit-price { width: 10%; }
-.table-col-vat { width: 7%; }
-.table-col-total { width: 8%; }
+.table-col-number { width: 6%; }
+.table-col-description { width: 39%; }
+.table-col-qty { width: 7%; }
+.table-col-unit { width: 6%; }
+.table-col-unit-price { width: 12%; }
+.table-col-vat { width: 8%; }
+.table-col-total { width: 10%; }
+.table-col-total-ttc { width: 12%; }
+
+.quote-table__cell--number,
+.quote-table__cell--qty,
+.quote-table__cell--unit,
+.quote-table__cell--vat,
+.quote-table__cell--money {
+  white-space: nowrap;
+}
+
+.quote-table__cell--qty,
+.quote-table__cell--unit,
+.quote-table__cell--vat,
+.quote-table__cell--money {
+  text-align: right;
+}
+
+.quote-table th,
+.quote-table td {
+  padding: .5mm .8mm;
+  font-size: calc(7.2pt * var(--pdf-body-scale));
+  line-height: 1.14;
+}

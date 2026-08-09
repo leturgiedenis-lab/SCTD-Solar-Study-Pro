@@ -60,14 +60,57 @@ DP_SURFACE_MISMATCH = "DP_SURFACE_MISMATCH"
 
 DP4_PANEL_CENTER_TOLERANCE = 0.0001
 
+PIPELINE_PENDING = "PENDING"
+PIPELINE_RUNNING = "RUNNING"
+PIPELINE_PASSED = "PASSED"
+PIPELINE_FAILED = "FAILED"
+PIPELINE_BLOCKED = "BLOCKED"
+PIPELINE_RETRYING = "RETRYING"
+
+PIPELINE_STEPS = [
+    "source_bundle",
+    "cerfa_payload",
+    "dp_documents",
+    "write_outputs",
+    "visual_delivery",
+    "pdf_final",
+    "zip_final",
+    "archive_ready",
+]
+
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _pipeline_bootstrap(manifest: dict[str, Any]) -> None:
+    pipeline = manifest.get("pipeline")
+    if not isinstance(pipeline, dict):
+        pipeline = {}
+        manifest["pipeline"] = pipeline
+    for step in PIPELINE_STEPS:
+        current = pipeline.get(step)
+        if not isinstance(current, dict):
+            pipeline[step] = {
+                "status": PIPELINE_PENDING,
+                "updatedAt": _now_iso(),
+                "details": "",
+            }
+
+
+def _pipeline_mark(manifest: dict[str, Any], step: str, status: str, details: str = "") -> None:
+    _pipeline_bootstrap(manifest)
+    pipeline = manifest["pipeline"]
+    pipeline[step] = {
+        "status": status,
+        "updatedAt": _now_iso(),
+        "details": str(details or "").strip(),
+    }
+
+
 def _json_dump(path: Path, payload: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, ensure_ascii=True, indent=2), encoding="utf-8")
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 def _sha256_file(path: Path) -> str:
@@ -1131,14 +1174,21 @@ def _build_dp11_piece(bundle: dict[str, Any]) -> tuple[dict[str, Any], dict[str,
 
 
 def _build_simple_pdf(lines: list[str]) -> bytes:
-    normalized = [str(line).replace("(", "[").replace(")", "]")[:220] for line in lines]
+    normalized = [
+        str(line)
+        .replace("\r", " ")
+        .replace("\n", " ")
+        .replace("(", "[")
+        .replace(")", "]")[:220]
+        for line in lines
+    ]
     chunks = ["BT", "/F1 10 Tf", "45 805 Td"]
     for index, line in enumerate(normalized):
         if index:
             chunks.append("0 -14 Td")
         chunks.append(f"({line}) Tj")
     chunks.append("ET")
-    content_stream = "\n".join(chunks).encode("latin-1", errors="ignore")
+    content_stream = "\n".join(chunks).encode("cp1252", errors="replace")
 
     parts = [
         b"%PDF-1.4\n",
@@ -1635,6 +1685,7 @@ def _write_documents(
     parity_report: dict[str, Any],
 ) -> dict[str, Any]:
     outputs: dict[str, Any] = {}
+    _pipeline_mark(manifest, "write_outputs", PIPELINE_RUNNING, "Construction des pieces et livrables")
 
     cerfa_json_path = version_dir / "cerfa_officiel_dp_v1.json"
     _json_dump(cerfa_json_path, cerfa)
@@ -1798,6 +1849,7 @@ def _write_documents(
         dp2_payload=docs.get("DP2") if isinstance(docs.get("DP2"), dict) else {},
         dp4_payload=docs.get("DP4") if isinstance(docs.get("DP4"), dict) else {},
     )
+    _pipeline_mark(manifest, "visual_delivery", PIPELINE_PASSED, "Livrables visuels DP1/DP2/DP4 generes")
 
     manifest_path = version_dir / "manifest.json"
     _json_dump(manifest_path, manifest)
@@ -1815,22 +1867,32 @@ def _write_documents(
     outputs["cerfaPdfBase64"] = base64.b64encode(cerfa_pdf_bytes).decode("ascii")
     outputs["pdfMairieCompletBase64"] = base64.b64encode(mairie_pdf_bytes).decode("ascii")
     outputs["zipMairieBase64"] = base64.b64encode(zip_path.read_bytes()).decode("ascii")
+    _pipeline_mark(manifest, "pdf_final", PIPELINE_PASSED, "PDF mairie complet genere")
+    _pipeline_mark(manifest, "zip_final", PIPELINE_PASSED, "ZIP mairie genere")
+
+    deposit_ready = bool(_get_nested(manifest, "depositReadiness", "readyToDeposit") is True)
+    _pipeline_mark(
+        manifest,
+        "archive_ready",
+        PIPELINE_PASSED if deposit_ready else PIPELINE_BLOCKED,
+        "Pret au depot" if deposit_ready else "Blocages detectes dans depositReadiness",
+    )
+    _pipeline_mark(manifest, "write_outputs", PIPELINE_PASSED, "Ecriture des fichiers terminee")
     return outputs
 
 
 def generate_dp_mairie_v1(db: Session, *, project_id: str, actor: str = "system") -> dict[str, Any]:
     project, state_payload, state = _fetch_project_context(db, project_id)
-    snapshot = _latest_digital_twin_snapshot(state)
-    source_bundle = _build_source_bundle(project, state, snapshot, actor)
+    manifest: dict[str, Any]
+
+    source_error: Exception | None = None
+    try:
+        source_bundle = _build_source_bundle(project, state, _latest_digital_twin_snapshot(state), actor)
+    except Exception as error:
+        source_error = error
+        source_bundle = {}
 
     version_dir, version_number = _new_version_dir(project.reference)
-    cerfa = _build_cerfa_payload(source_bundle)
-    dp_payload = _build_dp_documents(source_bundle)
-    docs = dp_payload["docs"]
-    piece_statuses = dp_payload["statuses"]
-    geo_context = dp_payload.get("geoContext") if isinstance(dp_payload.get("geoContext"), dict) else {}
-    parity_report = dp_payload.get("parityReport") if isinstance(dp_payload.get("parityReport"), dict) else {}
-
     manifest = {
         "projectId": project.id,
         "projectReference": project.reference,
@@ -1847,25 +1909,48 @@ def generate_dp_mairie_v1(db: Session, *, project_id: str, actor: str = "system"
             "photos": True,
             "gps": True,
         },
-        "missingInputs": _missing_inputs(source_bundle),
+        "missingInputs": _missing_inputs(source_bundle) if source_bundle else ["sourceBundle"],
         "testsTarget": {
-            "powerKwc": _get_nested(source_bundle, "chantier", "puissanceKwc"),
-            "withBattery": bool(_get_nested(source_bundle, "chantier", "withBattery")),
-            "phase": _get_nested(source_bundle, "chantier", "phase"),
+            "powerKwc": _get_nested(source_bundle, "chantier", "puissanceKwc") if source_bundle else None,
+            "withBattery": bool(_get_nested(source_bundle, "chantier", "withBattery")) if source_bundle else False,
+            "phase": _get_nested(source_bundle, "chantier", "phase") if source_bundle else None,
         },
         "conformity": "non conforme production",
     }
+    _pipeline_bootstrap(manifest)
 
-    outputs = _write_documents(
-        version_dir,
-        cerfa,
-        docs,
-        piece_statuses,
-        manifest,
-        source_bundle,
-        geo_context,
-        parity_report,
-    )
+    if source_error is not None:
+        _pipeline_mark(manifest, "source_bundle", PIPELINE_FAILED, str(source_error))
+        _json_dump(version_dir / "manifest.json", manifest)
+        raise source_error
+
+    _pipeline_mark(manifest, "source_bundle", PIPELINE_PASSED, "Sources projet chargees")
+    _pipeline_mark(manifest, "cerfa_payload", PIPELINE_RUNNING, "Preparation payload CERFA")
+    cerfa = _build_cerfa_payload(source_bundle)
+    _pipeline_mark(manifest, "cerfa_payload", PIPELINE_PASSED, "Payload CERFA prepare")
+
+    _pipeline_mark(manifest, "dp_documents", PIPELINE_RUNNING, "Construction des pieces DP")
+    dp_payload = _build_dp_documents(source_bundle)
+    _pipeline_mark(manifest, "dp_documents", PIPELINE_PASSED, "Pieces DP construites")
+    docs = dp_payload["docs"]
+    piece_statuses = dp_payload["statuses"]
+    geo_context = dp_payload.get("geoContext") if isinstance(dp_payload.get("geoContext"), dict) else {}
+    parity_report = dp_payload.get("parityReport") if isinstance(dp_payload.get("parityReport"), dict) else {}
+    try:
+        outputs = _write_documents(
+            version_dir,
+            cerfa,
+            docs,
+            piece_statuses,
+            manifest,
+            source_bundle,
+            geo_context,
+            parity_report,
+        )
+    except Exception as error:
+        _pipeline_mark(manifest, "write_outputs", PIPELINE_FAILED, str(error))
+        _json_dump(version_dir / "manifest.json", manifest)
+        raise
 
     cerfa_state = outputs.get("cerfaState") if isinstance(outputs.get("cerfaState"), dict) else {}
     cerfa_fill_report = outputs.get("cerfaFillReport") if isinstance(outputs.get("cerfaFillReport"), dict) else {}

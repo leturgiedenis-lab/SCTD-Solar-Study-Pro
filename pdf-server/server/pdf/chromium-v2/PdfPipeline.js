@@ -100,6 +100,11 @@ export class PdfPipeline {
     return result.pdfBuffer;
   }
 
+  async generatePng(payload = {}) {
+    const result = await this.generate({ ...payload, output: "png" });
+    return result.screenshotBuffer;
+  }
+
   async generateModulePdf(payload = {}) {
     return this.generatePdf(payload);
   }

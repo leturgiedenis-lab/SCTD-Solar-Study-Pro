@@ -1,0 +1,73 @@
+<section class="pdf-page">
+  <div class="pdf-page__content">
+    {% set moduleTitle = "Conditions générales" %}
+    {% include "partials/header.html" %}
+
+    {% if quote.hasTerms or quote.termsHtml %}
+    <h2 class="pdf-section-title">Conditions générales de vente</h2>
+    <p class="cgv-lead">Les présentes conditions s'appliquent au devis et aux prestations SCTD INDUSTRIES. En cas de contradiction, les clauses particulières du devis signé prévalent.</p>
+    <div class="cgv-content">{{ quote.termsHtml | safe }}</div>
+    {% endif %}
+
+    {% if quote.hasWithdrawalForm or quote.withdrawalFormHtml %}
+    <h2 class="pdf-section-title withdrawal-title">Bordereau de rétractation</h2>
+    <p class="withdrawal-form-lead">Un seul formulaire à compléter et renvoyer uniquement si vous souhaitez exercer votre droit de rétractation dans le délai légal.</p>
+    <section class="withdrawal-form-sheet" aria-label="Formulaire de rétractation client">
+      <div class="withdrawal-form-grid">
+        <div class="withdrawal-form-cell withdrawal-form-cell--wide">
+          <h3>Destinataire</h3>
+          <p><strong>{{ company.name }}</strong></p>
+          <p>{{ company.address }}</p>
+          <p>{% if company.email %}Email: {{ company.email }}{% endif %}</p>
+        </div>
+        <div class="withdrawal-form-cell">
+          <h3>Référence devis</h3>
+          <p>{{ quote.number or "-" }}</p>
+        </div>
+        <div class="withdrawal-form-cell">
+          <h3>Date du devis</h3>
+          <p>{{ quote.date or "-" }}</p>
+        </div>
+        <div class="withdrawal-form-cell withdrawal-form-cell--wide">
+          <h3>Nom et prénom</h3>
+          <p>................................................................................................................................................................</p>
+        </div>
+        <div class="withdrawal-form-cell withdrawal-form-cell--wide">
+          <h3>Adresse</h3>
+          <p>................................................................................................................................................................</p>
+        </div>
+        <div class="withdrawal-form-cell withdrawal-form-cell--wide">
+          <h3>Adresse chantier</h3>
+          <p>................................................................................................................................................................</p>
+        </div>
+      </div>
+
+      <table class="withdrawal-form-table" aria-label="Champs de rétractation">
+        <tbody>
+          <tr>
+            <th>Je notifie par la présente ma rétractation du contrat portant sur :</th>
+            <td>................................................................................................................................................................</td>
+          </tr>
+          <tr>
+            <th>Date de signature du devis :</th>
+            <td>................................................................................................................................................................</td>
+          </tr>
+          <tr>
+            <th>Lieu :</th>
+            <td>................................................................................................................................................................</td>
+          </tr>
+          <tr>
+            <th>Date :</th>
+            <td>................................................................................................................................................................</td>
+          </tr>
+          <tr>
+            <th>Signature :</th>
+            <td class="withdrawal-signature-slot">&nbsp;</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+    {% endif %}
+  </div>
+  {% include "partials/footer.html" %}
+</section>

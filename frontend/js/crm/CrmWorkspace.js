@@ -1,10 +1,10 @@
 import { renderWattuneedIntegrationV1 } from "./integrations/WattuneedIntegrationV1.js";
-import { createCrmClientsPageV1 } from "./clients/CrmClientsPageV1.js?cb=20260731-crm-pipeline-v4-sync";
-import { renderDigitalTwinValidationCenterV1 } from "./DigitalTwinValidationCenterV1.js";
+import { createCrmClientsPageV1 } from "./clients/CrmClientsPageV1.js?cb=20260731-crm-pipeline-v3";
+import { createCrmProspectsPageV1 } from "./prospects/CrmProspectsPageV1.js?cb=20260810-sim-prospects-v2";
 
 const CRM_MODULES = [
   { id: "clients", title: "Clients", subtitle: "Suivi des dossiers clients", icon: "👥" },
-  { id: "digital-twin-validation", title: "Validation technique Digital Twin", subtitle: "Centre de validation des ecarts", icon: "🧪" },
+  { id: "prospects", title: "Prospects", subtitle: "Réponses Google Forms / Google Sheets", icon: "🎯" },
   { id: "reconciliation", title: "Centre de rapprochement", subtitle: "Validation des commandes Wattuneed", icon: "🧭" },
   { id: "billing", title: "Facturation", subtitle: "Factures, paiements et verification", icon: "🧾" },
   { id: "quotes", title: "Devis", subtitle: "Tableau des devis", icon: "📄" },
@@ -1499,131 +1499,6 @@ function renderEmailSettingsModule(container, emailState, excelState, actions) {
     wrapper.appendChild(historyBox);
   }
 
-  const governanceTitle = document.createElement("h4");
-  governanceTitle.textContent = "Gouvernance donnees (devis / purge / suppressions metier)";
-  wrapper.appendChild(governanceTitle);
-
-  const governanceHelp = document.createElement("p");
-  governanceHelp.textContent = "Sequence recommandee: 1) diagnostic devis, 2) inventaire, 3) backup, 4) dry-run, 5) execution apres confirmation explicite. Les donnees fournisseur sont protegees.";
-  wrapper.appendChild(governanceHelp);
-
-  if (excelState.dataGovernanceMessage) {
-    const msg = document.createElement("p");
-    msg.className = excelState.dataGovernanceError ? "crm-warning-line" : "crm-success-line";
-    msg.textContent = excelState.dataGovernanceMessage;
-    wrapper.appendChild(msg);
-  }
-
-  const governanceTargetBox = document.createElement("div");
-  governanceTargetBox.className = "crm-billing-summary";
-  governanceTargetBox.innerHTML = `
-    <p><strong>Cibles maintenance</strong></p>
-    <label>projectId <input id="governance-project-id" type="text" value="${safeText(excelState.governanceTargets?.projectId, "")}"></label>
-    <label>clientId <input id="governance-client-id" type="text" value="${safeText(excelState.governanceTargets?.clientId, "")}"></label>
-    <label>quoteId <input id="governance-quote-id" type="text" value="${safeText(excelState.governanceTargets?.quoteId, "")}"></label>
-    <label>quoteVersion <input id="governance-quote-version" type="number" min="1" step="1" value="${Number(excelState.governanceTargets?.quoteVersion || 1)}"></label>
-  `;
-  wrapper.appendChild(governanceTargetBox);
-
-  const governanceFlags = document.createElement("div");
-  governanceFlags.className = "crm-bottom-actions";
-  governanceFlags.innerHTML = `
-    <label><input id="governance-op-quotes" type="checkbox" ${excelState.governanceTargets?.includeQuotes ? "checked" : ""}> Purge devis</label>
-    <label><input id="governance-op-dp" type="checkbox" ${excelState.governanceTargets?.includeDp ? "checked" : ""}> Purge DP</label>
-    <label><input id="governance-op-project" type="checkbox" ${excelState.governanceTargets?.includeProject ? "checked" : ""}> Suppression projet</label>
-    <label><input id="governance-op-client" type="checkbox" ${excelState.governanceTargets?.includeClient ? "checked" : ""}> Suppression client</label>
-    <label><input id="governance-op-invoices" type="checkbox" ${excelState.governanceTargets?.includeInvoices ? "checked" : ""}> Purge factures client</label>
-    <label><input id="governance-include-drafts" type="checkbox" ${excelState.governanceTargets?.includeDraftsForDp ? "checked" : ""}> DP: afficher brouillons</label>
-  `;
-  wrapper.appendChild(governanceFlags);
-
-  const governanceActions = document.createElement("div");
-  governanceActions.className = "crm-bottom-actions";
-  const disableGov = Boolean(excelState.loading) || Boolean(excelState.dataGovernanceLoading);
-
-  const governanceButtons = [
-    { label: "Diagnostic persistence devis", cls: "secondary-action", onClick: () => actions.runQuoteDiagnostic() },
-    { label: "Inventaire avant purge", cls: "secondary-action", onClick: () => actions.runDataInventory() },
-    { label: "Creer backup", cls: "secondary-action", onClick: () => actions.runDataBackup() },
-    { label: "Dry-run purge controlee", cls: "primary-action", onClick: () => actions.runPurgeDryRun() },
-    { label: "Executer purge controlee", cls: "primary-action", onClick: () => actions.runPurgeExecute() },
-    { label: "Supprimer devis (dry-run)", cls: "secondary-action", onClick: () => actions.runDeleteQuote(true) },
-    { label: "Supprimer devis", cls: "secondary-action", onClick: () => actions.runDeleteQuote(false) },
-    { label: "Restaurer devis", cls: "secondary-action", onClick: () => actions.runRestoreQuote() },
-    { label: "Supprimer DP (dry-run)", cls: "secondary-action", onClick: () => actions.runDeleteDp(true) },
-    { label: "Supprimer DP", cls: "secondary-action", onClick: () => actions.runDeleteDp(false) },
-    { label: "Supprimer projet (dry-run)", cls: "secondary-action", onClick: () => actions.runDeleteProject(true) },
-    { label: "Supprimer projet", cls: "secondary-action", onClick: () => actions.runDeleteProject(false) },
-    { label: "Restaurer projet", cls: "secondary-action", onClick: () => actions.runRestoreProject() },
-    { label: "Supprimer client (dry-run)", cls: "secondary-action", onClick: () => actions.runDeleteClient(true) },
-    { label: "Supprimer client", cls: "secondary-action", onClick: () => actions.runDeleteClient(false) },
-    { label: "Restaurer client", cls: "secondary-action", onClick: () => actions.runRestoreClient() },
-  ];
-
-  governanceButtons.forEach((cfg) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = cfg.cls;
-    button.disabled = disableGov;
-    button.textContent = cfg.label;
-    button.addEventListener("click", cfg.onClick);
-    governanceActions.appendChild(button);
-  });
-  wrapper.appendChild(governanceActions);
-
-  governanceTargetBox.querySelector("#governance-project-id")?.addEventListener("input", (event) => {
-    actions.setGovernanceTarget("projectId", event.target.value);
-  });
-  governanceTargetBox.querySelector("#governance-client-id")?.addEventListener("input", (event) => {
-    actions.setGovernanceTarget("clientId", event.target.value);
-  });
-  governanceTargetBox.querySelector("#governance-quote-id")?.addEventListener("input", (event) => {
-    actions.setGovernanceTarget("quoteId", event.target.value);
-  });
-  governanceTargetBox.querySelector("#governance-quote-version")?.addEventListener("change", (event) => {
-    actions.setGovernanceTarget("quoteVersion", Number(event.target.value || 1));
-  });
-
-  governanceFlags.querySelector("#governance-op-quotes")?.addEventListener("change", (event) => {
-    actions.setGovernanceTarget("includeQuotes", event.target.checked === true);
-  });
-  governanceFlags.querySelector("#governance-op-dp")?.addEventListener("change", (event) => {
-    actions.setGovernanceTarget("includeDp", event.target.checked === true);
-  });
-  governanceFlags.querySelector("#governance-op-project")?.addEventListener("change", (event) => {
-    actions.setGovernanceTarget("includeProject", event.target.checked === true);
-  });
-  governanceFlags.querySelector("#governance-op-client")?.addEventListener("change", (event) => {
-    actions.setGovernanceTarget("includeClient", event.target.checked === true);
-  });
-  governanceFlags.querySelector("#governance-op-invoices")?.addEventListener("change", (event) => {
-    actions.setGovernanceTarget("includeInvoices", event.target.checked === true);
-  });
-  governanceFlags.querySelector("#governance-include-drafts")?.addEventListener("change", (event) => {
-    actions.setGovernanceTarget("includeDraftsForDp", event.target.checked === true);
-  });
-
-  const governanceDataBlocks = [
-    ["Diagnostic devis", excelState.quoteDiagnostic],
-    ["Inventaire", excelState.dataGovernanceInventory],
-    ["Backup", excelState.dataGovernanceBackup],
-    ["Dry-run", excelState.dataGovernanceDryRun],
-    ["Execution", excelState.dataGovernanceExecute],
-  ];
-
-  governanceDataBlocks.forEach(([titleText, payload]) => {
-    if (!payload) {
-      return;
-    }
-    const titleNode = document.createElement("h5");
-    titleNode.textContent = String(titleText);
-    wrapper.appendChild(titleNode);
-    const pre = document.createElement("pre");
-    pre.className = "crm-json-preview";
-    pre.textContent = JSON.stringify(payload, null, 2);
-    wrapper.appendChild(pre);
-  });
-
   container.appendChild(wrapper);
 }
 
@@ -1637,6 +1512,7 @@ export function createCrmWorkspace(options = {}) {
   const storageLastKey = String(options.storageLastKey || `${storagePrefix}:last`);
   const openStudyQuote = typeof options.openStudyQuote === "function" ? options.openStudyQuote : (() => {});
   const openProjectByStorageKey = typeof options.openProjectByStorageKey === "function" ? options.openProjectByStorageKey : (() => {});
+  const openProjectById = typeof options.openProjectById === "function" ? options.openProjectById : (() => false);
 
   let activeModule = "clients";
   let emailStatus = { ...DEFAULT_EMAIL_STATUS };
@@ -1684,26 +1560,6 @@ export function createCrmWorkspace(options = {}) {
   let maintenanceError = false;
   let maintenanceReport = null;
   let maintenanceHistory = [];
-  let dataGovernanceLoading = false;
-  let dataGovernanceMessage = "";
-  let dataGovernanceError = false;
-  let dataGovernanceInventory = null;
-  let dataGovernanceBackup = null;
-  let dataGovernanceDryRun = null;
-  let dataGovernanceExecute = null;
-  let quoteDiagnostic = null;
-  let governanceTargets = {
-    projectId: "",
-    clientId: "",
-    quoteId: "",
-    quoteVersion: 1,
-    includeQuotes: true,
-    includeDp: true,
-    includeProject: false,
-    includeClient: false,
-    includeInvoices: false,
-    includeDraftsForDp: false,
-  };
   let wattuneedLoading = false;
   let wattuneedStatus = {
     connected: false,
@@ -1716,8 +1572,6 @@ export function createCrmWorkspace(options = {}) {
   let wattuneedPreview = {};
   let wattuneedDecisions = {};
   let wattuneedMatchDetailsByRef = {};
-  let wattuneedOrderDetailsByRef = {};
-  let wattuneedActiveOrderRef = "";
   let wattuneedCenter = {
     rows: [],
     dashboard: {
@@ -1732,49 +1586,15 @@ export function createCrmWorkspace(options = {}) {
   let wattuneedLimit = 50;
   let wattuneedMessage = "";
   let wattuneedError = false;
-  let validationCenterLoading = false;
-  let validationCenterError = false;
-  let validationCenterMessage = "";
-  let validationCenterExportLoading = false;
-  let validationCenterRows = [];
-  let validationCenterSummary = {
-    dossiersTestes: 0,
-    ecartsConformes: 0,
-    avertissements: 0,
-    bloquants: 0,
-    donneesManquantes: 0,
-    ecartsRestantsAValider: 0,
-    pourcentageConformite: 0,
-    totalRows: 0
-  };
-  let validationCenterAvailableFilters = {
-    dossiers: [],
-    components: [],
-    gapTypes: [],
-    statuses: []
-  };
-  let validationCenterQuery = {
-    severity: "",
-    dossier: "",
-    composant: "",
-    source: "",
-    gapType: "",
-    validationStatus: ""
-  };
-  let validationCenterHistoryRows = [];
-  let validationCenterSelectedRowIds = [];
-  let validationCenterExpandedRowIds = [];
-  let validationCenterRowForms = {};
-  let validationCenterBatchForm = {
-    user: "local-user",
-    oldValue: "",
-    newValue: "",
-    sourceRetained: "ElectricalGraph",
-    justification: "",
-    documentReference: "",
-    action: "valider_graph",
-    validationStatus: "A_ANALYSER",
-    confirmPropagation: false
+  let prospectsSnapshot = {
+    counts: {
+      total: 0,
+      imported: 0,
+      new: 0,
+      in_progress: 0,
+      converted: 0
+    },
+    syncedAt: null
   };
 
   function setEmailFeedback(message, isError = false) {
@@ -1787,11 +1607,6 @@ export function createCrmWorkspace(options = {}) {
     wattuneedError = Boolean(isError);
   }
 
-  function setValidationCenterFeedback(message, isError = false) {
-    validationCenterMessage = safeText(message, "");
-    validationCenterError = Boolean(isError);
-  }
-
   function setExcelFeedback(message, isError = false) {
     excelFeedback = safeText(message, "");
     excelError = Boolean(isError);
@@ -1802,180 +1617,11 @@ export function createCrmWorkspace(options = {}) {
     maintenanceError = Boolean(isError);
   }
 
-  function setGovernanceFeedback(message, isError = false) {
-    dataGovernanceMessage = safeText(message, "");
-    dataGovernanceError = Boolean(isError);
-  }
-
-  function buildGovernanceOperations() {
-    const operations = [];
-    if (governanceTargets.includeQuotes) operations.push("quotes");
-    if (governanceTargets.includeDp) operations.push("dp");
-    if (governanceTargets.includeProject) operations.push("project");
-    if (governanceTargets.includeClient) operations.push("client");
-    if (governanceTargets.includeInvoices) operations.push("invoices");
-    return operations;
-  }
-
-  function buildValidationCenterQueryString() {
-    const params = new URLSearchParams();
-    Object.entries(validationCenterQuery).forEach(([key, value]) => {
-      const token = safeText(value, "");
-      if (!token) {
-        return;
-      }
-      params.set(key, token);
-    });
-    const query = params.toString();
-    return query ? `?${query}` : "";
-  }
-
-  function ensureValidationRowForm(row) {
-    const rowId = String(row?.rowId || "");
-    if (!rowId || validationCenterRowForms[rowId]) {
-      return;
-    }
-    validationCenterRowForms[rowId] = {
-      user: "local-user",
-      oldValue: "",
-      newValue: "",
-      sourceRetained: "ElectricalGraph",
-      justification: "",
-      documentReference: "",
-      action: Array.isArray(row?.actionSuggestions) && row.actionSuggestions.length ? String(row.actionSuggestions[0]) : "valider_graph",
-      validationStatus: safeText(row?.validationStatus, "A_ANALYSER") || "A_ANALYSER",
-      confirmPropagation: false
-    };
-  }
-
-  async function loadValidationCenterRows(options = {}) {
-    const preserveFeedback = Boolean(options.preserveFeedback);
-    validationCenterLoading = true;
-    render();
-    try {
-      const payload = await crmApi(`/api/crm/digital-twin/validation-center/v1/rows${buildValidationCenterQueryString()}`);
-      validationCenterRows = Array.isArray(payload?.rows) ? payload.rows : [];
-      validationCenterSummary = payload?.summary || validationCenterSummary;
-      validationCenterAvailableFilters = payload?.filters || validationCenterAvailableFilters;
-      validationCenterSelectedRowIds = validationCenterSelectedRowIds.filter((rowId) => validationCenterRows.some((row) => row.rowId === rowId));
-      validationCenterExpandedRowIds = validationCenterExpandedRowIds.filter((rowId) => validationCenterRows.some((row) => row.rowId === rowId));
-      validationCenterRows.forEach((row) => ensureValidationRowForm(row));
-      if (!preserveFeedback) {
-        setValidationCenterFeedback("");
-      }
-    } catch (error) {
-      setValidationCenterFeedback(error instanceof Error ? error.message : "Impossible de charger le centre de validation.", true);
-    } finally {
-      validationCenterLoading = false;
-      render();
-    }
-  }
-
-  async function loadValidationCenterHistory(options = {}) {
-    const preserveFeedback = Boolean(options.preserveFeedback);
-    try {
-      const payload = await crmApi("/api/crm/digital-twin/validation-center/v1/history?limit=300");
-      validationCenterHistoryRows = Array.isArray(payload?.rows) ? payload.rows : [];
-      if (!preserveFeedback && !validationCenterError) {
-        setValidationCenterFeedback("");
-      }
-    } catch (error) {
-      setValidationCenterFeedback(error instanceof Error ? error.message : "Impossible de charger l'historique.", true);
-    }
-  }
-
-  async function submitValidationDecision(rowId) {
-    const form = validationCenterRowForms[rowId] || {};
-    validationCenterLoading = true;
-    setValidationCenterFeedback("");
-    render();
-    try {
-      await crmApi(`/api/crm/digital-twin/validation-center/v1/rows/${encodeURIComponent(rowId)}/decision`, {
-        method: "POST",
-        body: form
-      });
-      setValidationCenterFeedback(`Decision enregistree pour ${rowId}.`);
-      await loadValidationCenterRows({ preserveFeedback: true });
-      await loadValidationCenterHistory({ preserveFeedback: true });
-    } catch (error) {
-      setValidationCenterFeedback(error instanceof Error ? error.message : "Echec de validation.", true);
-    } finally {
-      validationCenterLoading = false;
-      render();
-    }
-  }
-
-  async function submitValidationBatch() {
-    validationCenterLoading = true;
-    setValidationCenterFeedback("");
-    render();
-    try {
-      const payload = {
-        ...validationCenterBatchForm,
-        rowIds: validationCenterSelectedRowIds
-      };
-      const result = await crmApi("/api/crm/digital-twin/validation-center/v1/batch-decision", {
-        method: "POST",
-        body: payload
-      });
-      setValidationCenterFeedback(`Validation par lot terminee (${Number(result?.count || 0)} ligne(s), batch ${safeText(result?.batchId, "-")}).`);
-      await loadValidationCenterRows({ preserveFeedback: true });
-      await loadValidationCenterHistory({ preserveFeedback: true });
-    } catch (error) {
-      setValidationCenterFeedback(error instanceof Error ? error.message : "Echec validation par lot.", true);
-    } finally {
-      validationCenterLoading = false;
-      render();
-    }
-  }
-
-  function downloadBlob(content, mimeType, fileName) {
-    const blob = new Blob([content], { type: mimeType });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = fileName;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-  }
-
-  async function exportValidationReport(formatName) {
-    validationCenterExportLoading = true;
-    setValidationCenterFeedback("");
-    render();
-    try {
-      const payload = await crmApi(`/api/crm/digital-twin/validation-center/v1/report?format=${encodeURIComponent(formatName)}`);
-      if (payload.format === "json") {
-        downloadBlob(JSON.stringify(payload.payload || {}, null, 2), "application/json", "validation-digital-twin-v1.json");
-      } else if (payload.format === "html") {
-        downloadBlob(String(payload.content || ""), "text/html;charset=utf-8", "validation-digital-twin-v1.html");
-      } else if (payload.format === "pdf") {
-        const base64 = safeText(payload.contentBase64, "");
-        const binary = window.atob(base64);
-        const bytes = new Uint8Array(binary.length);
-        for (let i = 0; i < binary.length; i += 1) {
-          bytes[i] = binary.charCodeAt(i);
-        }
-        downloadBlob(bytes, payload.mimeType || "application/pdf", "validation-digital-twin-v1.pdf");
-      }
-      setValidationCenterFeedback(`Export ${String(formatName || "").toUpperCase()} genere.`);
-    } catch (error) {
-      setValidationCenterFeedback(error instanceof Error ? error.message : "Echec export rapport.", true);
-    } finally {
-      validationCenterExportLoading = false;
-      render();
-    }
-  }
-
   function resetWattuneedPreview() {
     wattuneedPreview = {};
     wattuneedDecisions = {};
     wattuneedOrders = { rows: [] };
     wattuneedMatchDetailsByRef = {};
-    wattuneedOrderDetailsByRef = {};
-    wattuneedActiveOrderRef = "";
     setWattuneedFeedback("Apercu Wattuneed reinitialise.");
     render();
   }
@@ -2505,6 +2151,23 @@ export function createCrmWorkspace(options = {}) {
     }
   }
 
+  async function loadProspectsSnapshot() {
+    try {
+      const payload = await crmApi("/api/prospects/counts");
+      prospectsSnapshot = {
+        counts: payload?.counts || prospectsSnapshot.counts,
+        syncedAt: payload?.syncedAt || prospectsSnapshot.syncedAt
+      };
+    } catch {
+      prospectsSnapshot = prospectsSnapshot || {
+        counts: { total: 0, imported: 0, new: 0, in_progress: 0, converted: 0 },
+        syncedAt: null
+      };
+    } finally {
+      render();
+    }
+  }
+
   async function loadMaintenanceHistory() {
     try {
       const payload = await crmApi("/api/crm/maintenance/classification/history?limit=20");
@@ -2535,220 +2198,6 @@ export function createCrmWorkspace(options = {}) {
       maintenanceLoading = false;
       render();
     }
-  }
-
-  async function runGovernanceAction(action) {
-    dataGovernanceLoading = true;
-    setGovernanceFeedback("");
-    render();
-    try {
-      await action();
-    } catch (error) {
-      setGovernanceFeedback(error instanceof Error ? error.message : "Erreur gouvernance des donnees.", true);
-    } finally {
-      dataGovernanceLoading = false;
-      render();
-    }
-  }
-
-  async function executeQuotePersistenceDiagnostic() {
-    await runGovernanceAction(async () => {
-      const payload = await crmApi("/api/crm/maintenance/quote-persistence/diagnostic", {
-        method: "POST",
-        body: {
-          projectId: safeText(governanceTargets.projectId, "") || null
-        }
-      });
-      quoteDiagnostic = payload;
-      setGovernanceFeedback(`Diagnostic devis termine: ${Number(payload.quoteRows || 0)} devis projet, ${Number(payload.registeredQuotes || 0)} references globales.`);
-    });
-  }
-
-  async function executeDataInventory() {
-    await runGovernanceAction(async () => {
-      const payload = await crmApi("/api/crm/maintenance/data-purge/inventory");
-      dataGovernanceInventory = payload;
-      setGovernanceFeedback(`Inventaire genere: clients ${Number(payload.tables?.clients || 0)}, projets ${Number(payload.tables?.projectStates || 0)}, commandes fournisseurs ${Number(payload.tables?.supplierOrders || 0)}.`);
-    });
-  }
-
-  async function executeDataBackup() {
-    await runGovernanceAction(async () => {
-      const payload = await crmApi("/api/crm/maintenance/data-purge/backup", {
-        method: "POST",
-        body: { actor: "crm-ui" }
-      });
-      dataGovernanceBackup = payload;
-      setGovernanceFeedback(`Backup cree: ${safeText(payload.backupPath, "-")}`);
-    });
-  }
-
-  async function executePurgeDryRun() {
-    await runGovernanceAction(async () => {
-      const operations = buildGovernanceOperations();
-      const payload = await crmApi("/api/crm/maintenance/data-purge/dry-run", {
-        method: "POST",
-        body: {
-          actor: "crm-ui",
-          operations,
-          projectIds: safeText(governanceTargets.projectId, "") ? [safeText(governanceTargets.projectId, "")] : [],
-          clientIds: safeText(governanceTargets.clientId, "") ? [safeText(governanceTargets.clientId, "")] : [],
-        }
-      });
-      dataGovernanceDryRun = payload;
-      const blockerCount = Array.isArray(payload.blockers) ? payload.blockers.length : 0;
-      setGovernanceFeedback(blockerCount > 0
-        ? `Dry-run termine avec ${blockerCount} blocage(s) fournisseur.`
-        : "Dry-run termine sans blocage.");
-    });
-  }
-
-  async function executePurgeExecute() {
-    await runGovernanceAction(async () => {
-      const operations = buildGovernanceOperations();
-      const payload = await crmApi("/api/crm/maintenance/data-purge/execute", {
-        method: "POST",
-        body: {
-          actor: "crm-ui",
-          operations,
-          projectIds: safeText(governanceTargets.projectId, "") ? [safeText(governanceTargets.projectId, "")] : [],
-          clientIds: safeText(governanceTargets.clientId, "") ? [safeText(governanceTargets.clientId, "")] : [],
-          confirmationPhrase: "CONFIRMER_PURGE"
-        }
-      });
-      dataGovernanceExecute = payload;
-      setGovernanceFeedback(payload.executed === true
-        ? `Purge executee: ${Number((payload.actions || []).length)} action(s).`
-        : `Purge refusee: ${safeText(payload.reason, "raison inconnue")}`,
-      payload.executed !== true);
-      await loadDashboardStats();
-    });
-  }
-
-  async function executeBusinessDeleteQuote(dryRun) {
-    await runGovernanceAction(async () => {
-      const payload = await crmApi("/api/crm/maintenance/business-delete/quote", {
-        method: "POST",
-        body: {
-          projectId: safeText(governanceTargets.projectId, ""),
-          quoteId: safeText(governanceTargets.quoteId, ""),
-          quoteVersion: Number(governanceTargets.quoteVersion || 1),
-          actor: "crm-ui",
-          dryRun: Boolean(dryRun),
-        }
-      });
-      setGovernanceFeedback(Boolean(dryRun)
-        ? `Suppression devis simulée: ${Number(payload.removedCount || 0)} element(s).`
-        : `Suppression devis appliquée: ${Number(payload.removedCount || 0)} element(s).`);
-      if (!dryRun) {
-        window.dispatchEvent(new CustomEvent("quotes:data-changed", {
-          detail: { source: "crm-governance", action: "quote-deleted" }
-        }));
-      }
-      await executeQuotePersistenceDiagnostic();
-    });
-  }
-
-  async function executeBusinessRestoreQuote() {
-    await runGovernanceAction(async () => {
-      await crmApi("/api/crm/maintenance/business-delete/quote/restore", {
-        method: "POST",
-        body: {
-          projectId: safeText(governanceTargets.projectId, ""),
-          quoteId: safeText(governanceTargets.quoteId, ""),
-          quoteVersion: Number(governanceTargets.quoteVersion || 1),
-          actor: "crm-ui",
-        }
-      });
-      setGovernanceFeedback("Restauration devis effectuee.");
-      window.dispatchEvent(new CustomEvent("quotes:data-changed", {
-        detail: { source: "crm-governance", action: "quote-restored" }
-      }));
-      await executeQuotePersistenceDiagnostic();
-    });
-  }
-
-  async function executeBusinessDeleteDp(dryRun) {
-    await runGovernanceAction(async () => {
-      const payload = await crmApi("/api/crm/maintenance/business-delete/dp", {
-        method: "POST",
-        body: {
-          projectId: safeText(governanceTargets.projectId, ""),
-          actor: "crm-ui",
-          dryRun: Boolean(dryRun),
-        }
-      });
-      setGovernanceFeedback(Boolean(dryRun)
-        ? `Suppression DP simulée: ${payload.dpStateFound ? "etat present" : "etat absent"}.`
-        : "Suppression DP appliquee.");
-      if (!dryRun) {
-        window.dispatchEvent(new CustomEvent("quotes:data-changed", {
-          detail: { source: "crm-governance", action: "dp-deleted" }
-        }));
-      }
-    });
-  }
-
-  async function executeBusinessDeleteProject(dryRun) {
-    await runGovernanceAction(async () => {
-      const payload = await crmApi("/api/crm/maintenance/business-delete/project", {
-        method: "POST",
-        body: {
-          projectId: safeText(governanceTargets.projectId, ""),
-          actor: "crm-ui",
-          dryRun: Boolean(dryRun),
-        }
-      });
-      if (payload.blocked) {
-        setGovernanceFeedback("Suppression projet bloquee par la protection fournisseur.", true);
-      } else {
-        setGovernanceFeedback(Boolean(dryRun) ? "Suppression projet simulée." : "Suppression projet appliquée.");
-      }
-    });
-  }
-
-  async function executeBusinessRestoreProject() {
-    await runGovernanceAction(async () => {
-      await crmApi("/api/crm/maintenance/business-delete/project/restore", {
-        method: "POST",
-        body: {
-          projectId: safeText(governanceTargets.projectId, ""),
-          actor: "crm-ui",
-        }
-      });
-      setGovernanceFeedback("Restauration projet effectuée.");
-    });
-  }
-
-  async function executeBusinessDeleteClient(dryRun) {
-    await runGovernanceAction(async () => {
-      const payload = await crmApi("/api/crm/maintenance/business-delete/client", {
-        method: "POST",
-        body: {
-          clientId: safeText(governanceTargets.clientId, ""),
-          actor: "crm-ui",
-          dryRun: Boolean(dryRun),
-        }
-      });
-      if (payload.blocked) {
-        setGovernanceFeedback("Suppression client bloquee par la protection fournisseur.", true);
-      } else {
-        setGovernanceFeedback(Boolean(dryRun) ? "Suppression client simulée." : "Suppression client appliquée.");
-      }
-    });
-  }
-
-  async function executeBusinessRestoreClient() {
-    await runGovernanceAction(async () => {
-      await crmApi("/api/crm/maintenance/business-delete/client/restore", {
-        method: "POST",
-        body: {
-          clientId: safeText(governanceTargets.clientId, ""),
-          actor: "crm-ui",
-        }
-      });
-      setGovernanceFeedback("Restauration client effectuée.");
-    });
   }
 
   function render() {
@@ -2790,8 +2239,8 @@ export function createCrmWorkspace(options = {}) {
       let badge = null;
       if (moduleItem.id === "clients") {
         counter = `${Number(dashboardState.stats.clientsTotal || 0)} client(s)`;
-      } else if (moduleItem.id === "digital-twin-validation") {
-        counter = `Restants: ${Number(validationCenterSummary.ecartsRestantsAValider || 0)} | Bloquants: ${Number(validationCenterSummary.bloquants || 0)} | Conformite: ${Number(validationCenterSummary.pourcentageConformite || 0)}%`;
+      } else if (moduleItem.id === "prospects") {
+        counter = `Nouveaux: ${Number(prospectsSnapshot?.counts?.new || 0)} | Total: ${Number(prospectsSnapshot?.counts?.total || 0)}`;
       } else if (moduleItem.id === "reconciliation") {
         const centerDash = wattuneedCenter?.dashboard || {};
         counter = `A verifier: ${Number(centerDash.toReview || 0)} | Non reconnus: ${Number(centerDash.unrecognized || 0)} | Taux: ${Number(centerDash.recognitionRate || 0)}%`;
@@ -2857,88 +2306,13 @@ export function createCrmWorkspace(options = {}) {
         readLocalDataset: () => dataset
       });
       clientsPageV1.mount();
-    } else if (activeModule === "digital-twin-validation") {
-      renderDigitalTwinValidationCenterV1(
-        content,
-        {
-          loading: validationCenterLoading,
-          exportLoading: validationCenterExportLoading,
-          error: validationCenterError,
-          message: validationCenterMessage,
-          summary: validationCenterSummary,
-          rows: validationCenterRows,
-          availableFilters: validationCenterAvailableFilters,
-          query: validationCenterQuery,
-          selectedRowIds: validationCenterSelectedRowIds,
-          expandedRowIds: validationCenterExpandedRowIds,
-          rowForms: validationCenterRowForms,
-          batchForm: validationCenterBatchForm,
-          historyRows: validationCenterHistoryRows
-        },
-        {
-          reload() {
-            loadValidationCenterRows();
-            loadValidationCenterHistory({ preserveFeedback: true });
-          },
-          setQueryField(key, value) {
-            validationCenterQuery = { ...validationCenterQuery, [key]: value };
-            loadValidationCenterRows();
-          },
-          toggleSelect(rowId, checked) {
-            const id = String(rowId || "");
-            if (!id) {
-              return;
-            }
-            if (checked) {
-              if (!validationCenterSelectedRowIds.includes(id)) {
-                validationCenterSelectedRowIds = [...validationCenterSelectedRowIds, id];
-              }
-            } else {
-              validationCenterSelectedRowIds = validationCenterSelectedRowIds.filter((item) => item !== id);
-            }
-            render();
-          },
-          toggleExpanded(rowId) {
-            const id = String(rowId || "");
-            if (!id) {
-              return;
-            }
-            if (validationCenterExpandedRowIds.includes(id)) {
-              validationCenterExpandedRowIds = validationCenterExpandedRowIds.filter((item) => item !== id);
-            } else {
-              validationCenterExpandedRowIds = [...validationCenterExpandedRowIds, id];
-            }
-            render();
-          },
-          setRowFormField(rowId, key, value) {
-            const id = String(rowId || "");
-            const current = validationCenterRowForms[id] || {};
-            validationCenterRowForms[id] = { ...current, [key]: value };
-          },
-          submitRow(rowId) {
-            submitValidationDecision(String(rowId || ""));
-          },
-          setBatchFormField(key, value) {
-            validationCenterBatchForm = { ...validationCenterBatchForm, [key]: value };
-          },
-          submitBatch() {
-            submitValidationBatch();
-          },
-          quickAction(row, action) {
-            const rowId = safeText(row?.rowId, "");
-            if (!rowId) {
-              return;
-            }
-            const current = validationCenterRowForms[rowId] || {};
-            validationCenterRowForms[rowId] = { ...current, action };
-            setValidationCenterFeedback(`Action pre-remplie pour ${rowId}: ${action}.`);
-            render();
-          },
-          exportReport(formatName) {
-            exportValidationReport(formatName);
-          }
-        }
-      );
+    } else if (activeModule === "prospects") {
+      const prospectsPageV1 = createCrmProspectsPageV1({
+        container: content,
+        crmApi,
+        openProjectById
+      });
+      prospectsPageV1.mount();
     } else if (activeModule === "reconciliation") {
       renderWattuneedIntegrationV1(
         content,
@@ -2951,8 +2325,6 @@ export function createCrmWorkspace(options = {}) {
           centerDashboard: wattuneedCenter?.dashboard || {},
           journalRows: Array.isArray(wattuneedJournal?.rows) ? wattuneedJournal.rows : [],
           matchDetailsByRef: wattuneedMatchDetailsByRef,
-          orderDetailsByRef: wattuneedOrderDetailsByRef,
-          activeOrderDetailRef: wattuneedActiveOrderRef,
           message: wattuneedMessage,
           error: wattuneedError,
           limit: wattuneedLimit
@@ -2981,45 +2353,6 @@ export function createCrmWorkspace(options = {}) {
             );
             if (payload) {
               wattuneedMatchDetailsByRef[ref] = payload;
-              render();
-            }
-          },
-          async openOrderDetail(reference) {
-            const ref = safeText(reference, "");
-            if (!ref) return;
-            wattuneedActiveOrderRef = ref;
-            if (!wattuneedOrderDetailsByRef[ref]) {
-              const payload = await runWattuneedAction(
-                () => crmApi(`/api/integrations/wattuneed/order-detail?supplierOrderReference=${encodeURIComponent(ref)}`),
-                "Fiche commande fournisseur chargee."
-              );
-              if (payload) {
-                wattuneedOrderDetailsByRef[ref] = payload;
-              }
-            }
-            render();
-          },
-          closeOrderDetail() {
-            wattuneedActiveOrderRef = "";
-            render();
-          },
-          async refreshOrderDetail(reference) {
-            const ref = safeText(reference, "");
-            if (!ref) return;
-            const payload = await runWattuneedAction(
-              () => crmApi("/api/integrations/wattuneed/order-detail/refresh", {
-                method: "POST",
-                body: {
-                  supplierOrderReference: ref,
-                  actorUser: "crm-ui"
-                },
-                timeoutMs: 180000
-              }),
-              "Detail Wattuneed actualise."
-            );
-            if (payload) {
-              wattuneedOrderDetailsByRef[ref] = payload;
-              wattuneedActiveOrderRef = ref;
               render();
             }
           },
@@ -3110,7 +2443,8 @@ export function createCrmWorkspace(options = {}) {
         openProjectByStorageKey,
         readLocalDataset: () => dataset,
         initialViewMode: "table",
-        initialStatusQuickFilter: "signes"
+        initialStatusQuickFilter: "",
+        resetLegacySignedQuickFilter: true
       });
       clientsPageV1.mount();
     } else if (activeModule === "invoices") {
@@ -3124,8 +2458,6 @@ export function createCrmWorkspace(options = {}) {
           preview: wattuneedPreview,
           orders: wattuneedOrders,
           matchDetailsByRef: wattuneedMatchDetailsByRef,
-          orderDetailsByRef: wattuneedOrderDetailsByRef,
-          activeOrderDetailRef: wattuneedActiveOrderRef,
           message: wattuneedMessage,
           error: wattuneedError,
           limit: wattuneedLimit
@@ -3154,45 +2486,6 @@ export function createCrmWorkspace(options = {}) {
             );
             if (payload) {
               wattuneedMatchDetailsByRef[ref] = payload;
-              render();
-            }
-          },
-          async openOrderDetail(reference) {
-            const ref = safeText(reference, "");
-            if (!ref) return;
-            wattuneedActiveOrderRef = ref;
-            if (!wattuneedOrderDetailsByRef[ref]) {
-              const payload = await runWattuneedAction(
-                () => crmApi(`/api/integrations/wattuneed/order-detail?supplierOrderReference=${encodeURIComponent(ref)}`),
-                "Fiche commande fournisseur chargee."
-              );
-              if (payload) {
-                wattuneedOrderDetailsByRef[ref] = payload;
-              }
-            }
-            render();
-          },
-          closeOrderDetail() {
-            wattuneedActiveOrderRef = "";
-            render();
-          },
-          async refreshOrderDetail(reference) {
-            const ref = safeText(reference, "");
-            if (!ref) return;
-            const payload = await runWattuneedAction(
-              () => crmApi("/api/integrations/wattuneed/order-detail/refresh", {
-                method: "POST",
-                body: {
-                  supplierOrderReference: ref,
-                  actorUser: "crm-ui"
-                },
-                timeoutMs: 180000
-              }),
-              "Detail Wattuneed actualise."
-            );
-            if (payload) {
-              wattuneedOrderDetailsByRef[ref] = payload;
-              wattuneedActiveOrderRef = ref;
               render();
             }
           },
@@ -3296,16 +2589,7 @@ export function createCrmWorkspace(options = {}) {
         maintenanceMessage,
         maintenanceError,
         maintenanceReport,
-        maintenanceHistory,
-        dataGovernanceLoading,
-        dataGovernanceMessage,
-        dataGovernanceError,
-        dataGovernanceInventory,
-        dataGovernanceBackup,
-        dataGovernanceDryRun,
-        dataGovernanceExecute,
-        quoteDiagnostic,
-        governanceTargets,
+        maintenanceHistory
       }, {
         connect() {
           connectEmail();
@@ -3428,49 +2712,6 @@ export function createCrmWorkspace(options = {}) {
         },
         runClassificationRepair(dryRun) {
           runClassificationRepair(dryRun);
-        },
-        setGovernanceTarget(key, value) {
-          governanceTargets = {
-            ...governanceTargets,
-            [key]: value,
-          };
-          render();
-        },
-        runQuoteDiagnostic() {
-          executeQuotePersistenceDiagnostic();
-        },
-        runDataInventory() {
-          executeDataInventory();
-        },
-        runDataBackup() {
-          executeDataBackup();
-        },
-        runPurgeDryRun() {
-          executePurgeDryRun();
-        },
-        runPurgeExecute() {
-          executePurgeExecute();
-        },
-        runDeleteQuote(dryRun) {
-          executeBusinessDeleteQuote(dryRun);
-        },
-        runRestoreQuote() {
-          executeBusinessRestoreQuote();
-        },
-        runDeleteDp(dryRun) {
-          executeBusinessDeleteDp(dryRun);
-        },
-        runDeleteProject(dryRun) {
-          executeBusinessDeleteProject(dryRun);
-        },
-        runRestoreProject() {
-          executeBusinessRestoreProject();
-        },
-        runDeleteClient(dryRun) {
-          executeBusinessDeleteClient(dryRun);
-        },
-        runRestoreClient() {
-          executeBusinessRestoreClient();
         }
       });
     }
@@ -3501,28 +2742,26 @@ export function createCrmWorkspace(options = {}) {
       loadEmailStatus();
       loadGmailInsights();
       loadExcelStatus();
-      loadValidationCenterRows();
-      loadValidationCenterHistory();
       loadDashboardStats();
       loadWattuneedStatus();
       loadWattuneedOrders();
       loadWattuneedReconciliationCenter();
       loadWattuneedJournal();
       loadMaintenanceHistory();
+      loadProspectsSnapshot();
     },
     refresh() {
       render();
       loadEmailStatus();
       loadGmailInsights();
       loadExcelStatus();
-      loadValidationCenterRows();
-      loadValidationCenterHistory();
       loadDashboardStats();
       loadWattuneedStatus();
       loadWattuneedOrders();
       loadWattuneedReconciliationCenter();
       loadWattuneedJournal();
       loadMaintenanceHistory();
+      loadProspectsSnapshot();
     },
     openModule(moduleId) {
       if (CRM_MODULES.some((item) => item.id === moduleId)) {

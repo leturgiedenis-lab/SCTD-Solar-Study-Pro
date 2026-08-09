@@ -99,3 +99,5 @@ def test_view_model_contract_contains_modules_and_quote_terms():
     assert "withdrawalFormHtml" in content
     assert "modules:" in content
     assert "quote:" in content
+    assert "sourceContext?.annexes" in content
+    assert "sourceContext?.schema?.imageUrl" in content

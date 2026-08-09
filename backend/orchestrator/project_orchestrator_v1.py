@@ -116,21 +116,106 @@ def _seed_project_state_from_domain(project: Projet) -> dict[str, Any]:
     return state
 
 
-def ensure_project_state_v1(db: Session, project_id: str, actor: str = "system") -> ProjectStateV1:
-    state_row = db.execute(select(ProjectStateV1).where(ProjectStateV1.project_id == project_id).limit(1)).scalar_one_or_none()
-    if state_row:
-        return state_row
+def _enrich_project_state_from_domain(project: Projet, state: dict[str, Any]) -> dict[str, Any]:
+    enriched = _merge_dict(DEFAULT_STATE_TEMPLATE, state if isinstance(state, dict) else {})
+    client = project.client
+    address = project.adresse_site
+    gps = project.point_gps
+
+    crm = enriched.get("crm") if isinstance(enriched.get("crm"), dict) else {}
+    crm_client = crm.get("client") if isinstance(crm.get("client"), dict) else {}
+    full_name = " ".join(part for part in [client.prenom, client.nom] if part).strip() or client.nom
+    crm["clientId"] = crm.get("clientId") or client.id
+    crm["clientReference"] = crm.get("clientReference") or client.reference
+    crm["fullName"] = crm.get("fullName") or full_name
+    crm["email"] = crm.get("email") or client.email_principal
+    crm["phone"] = crm.get("phone") or client.telephone_principal
+    crm["status"] = crm.get("status") or client.statut
+    crm["client"] = {
+        "firstName": crm_client.get("firstName") or client.prenom or "",
+        "lastName": crm_client.get("lastName") or client.nom or "",
+        "fullName": crm_client.get("fullName") or crm.get("fullName") or full_name,
+        "address": crm_client.get("address") or (address.ligne_principale if address else ""),
+        "postalCode": crm_client.get("postalCode") or (address.code_postal if address else ""),
+        "city": crm_client.get("city") or (address.commune if address else ""),
+        "country": crm_client.get("country") or (address.pays if address else "France"),
+        "email": crm_client.get("email") or crm.get("email") or client.email_principal or "",
+        "phone": crm_client.get("phone") or crm.get("phone") or client.telephone_principal or "",
+    }
+    enriched["crm"] = crm
+
+    site = enriched.get("site") if isinstance(enriched.get("site"), dict) else {}
+    site_address = site.get("address") if isinstance(site.get("address"), dict) else {}
+    site["address"] = {
+        "line1": site_address.get("line1") or (address.ligne_principale if address else ""),
+        "complement": site_address.get("complement") or (address.complement if address else ""),
+        "postalCode": site_address.get("postalCode") or (address.code_postal if address else ""),
+        "city": site_address.get("city") or (address.commune if address else ""),
+        "country": site_address.get("country") or (address.pays if address else "France"),
+    }
+    enriched["site"] = site
+
+    gps_state = enriched.get("gps") if isinstance(enriched.get("gps"), dict) else {}
+    gps_state["latitude"] = gps_state.get("latitude") if gps_state.get("latitude") is not None else (gps.latitude if gps else None)
+    gps_state["longitude"] = gps_state.get("longitude") if gps_state.get("longitude") is not None else (gps.longitude if gps else None)
+    gps_state["status"] = gps_state.get("status") or (gps.statut if gps else "NON_RENSEIGNE")
+    enriched["gps"] = gps_state
+
+    layout = enriched.get("layout") if isinstance(enriched.get("layout"), dict) else {}
+    layout_address = layout.get("address") if isinstance(layout.get("address"), dict) else {}
+    layout["address"] = {
+        "line": layout_address.get("line") or site["address"]["line1"],
+        "postalCode": layout_address.get("postalCode") or site["address"]["postalCode"],
+        "city": layout_address.get("city") or site["address"]["city"],
+        "country": layout_address.get("country") or site["address"]["country"],
+    }
+    layout_gps = layout.get("gps") if isinstance(layout.get("gps"), dict) else {}
+    layout["gps"] = {
+        "latitude": layout_gps.get("latitude") if layout_gps.get("latitude") is not None else gps_state.get("latitude"),
+        "longitude": layout_gps.get("longitude") if layout_gps.get("longitude") is not None else gps_state.get("longitude"),
+        "status": layout_gps.get("status") or gps_state.get("status"),
+    }
+    enriched["layout"] = layout
+
+    return enriched
+
+
+def _resolve_project_by_identity_v1(db: Session, project_id: str) -> Projet | None:
+    target = str(project_id or "").strip()
+    if not target:
+        return None
 
     project = (
         db.execute(
             select(Projet)
             .options(joinedload(Projet.client), joinedload(Projet.etude), joinedload(Projet.adresse_site), joinedload(Projet.point_gps))
-            .where(Projet.id == project_id)
+            .where(Projet.id == target)
             .limit(1)
         )
         .unique()
         .scalar_one_or_none()
     )
+    if project is not None:
+        return project
+
+    return (
+        db.execute(
+            select(Projet)
+            .options(joinedload(Projet.client), joinedload(Projet.etude), joinedload(Projet.adresse_site), joinedload(Projet.point_gps))
+            .where(Projet.reference == target)
+            .limit(1)
+        )
+        .unique()
+        .scalar_one_or_none()
+    )
+
+
+def ensure_project_state_v1(db: Session, project_id: str, actor: str = "system") -> ProjectStateV1:
+    state_row = db.execute(select(ProjectStateV1).where(ProjectStateV1.project_id == project_id).limit(1)).scalar_one_or_none()
+    if state_row:
+        return state_row
+
+    project = _resolve_project_by_identity_v1(db, project_id)
     if project is None:
         raise LookupError("Projet introuvable.")
 
@@ -552,6 +637,9 @@ def sign_quote_workflow_v1(db: Session, *, project_id: str, actor: str = "system
 def get_project_state_v1(db: Session, project_id: str) -> dict[str, Any]:
     state_row = ensure_project_state_v1(db, project_id, actor="system")
     state = _json_load(state_row.snapshot_json, fallback={})
+    project = _resolve_project_by_identity_v1(db, project_id)
+    if project is not None:
+        state = _enrich_project_state_from_domain(project, state)
     return {
         "projectId": state_row.project_id,
         "projectReference": state_row.project_reference,
