@@ -25,6 +25,7 @@ from backend.integrations.brevo_transactional_service import (
     get_brevo_transactional_service,
 )
 from backend.models import Client, Projet, StudyTransmissionV1
+from backend.simulator_sync_service import fetch_remote_simulator_prospects, get_last_simulator_sync_at, sync_remote_simulator_prospects
 from backend.crm.clients_service_v1 import (
     add_crm_client_document_v1,
     add_crm_client_payment_v1,
@@ -1446,6 +1447,34 @@ async def simulator_prospects_list_route(
         })
 
     return {"rows": prospects, "count": len(prospects), "source": "simulateur-solaire"}
+
+
+@router.post("/crm/simulator/sync", tags=["crm"])
+async def crm_simulator_sync_route(
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    since = get_last_simulator_sync_at(db)
+    try:
+        remote_payload = await fetch_remote_simulator_prospects(since=since, limit=200)
+    except PermissionError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from error
+    except RuntimeError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+    except httpx.HTTPError as error:
+        raise HTTPException(status_code=502, detail=f"Synchronisation Render indisponible: {error}") from error
+
+    sync_payload = sync_remote_simulator_prospects(db, remote_payload)
+    rows_payload = await simulator_prospects_list_route(db)
+    return {
+        "ok": bool(sync_payload.get("ok", True)),
+        "created": int(sync_payload.get("created", sync_payload.get("imported", 0)) or 0),
+        "updated": int(sync_payload.get("updated", 0) or 0),
+        "unchanged": int(sync_payload.get("unchanged", 0) or 0),
+        "count": int(sync_payload.get("count", 0) or 0),
+        "lastSimulatorSyncAt": sync_payload.get("lastSimulatorSyncAt") or since,
+        "rows": rows_payload.get("rows", []),
+        "syncedAt": sync_payload.get("lastSimulatorSyncAt") or since,
+    }
 
 
 @router.post("/simulator/prospect/status", tags=["simulator"])

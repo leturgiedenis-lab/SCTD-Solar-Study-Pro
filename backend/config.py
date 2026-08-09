@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -64,7 +65,14 @@ class Settings(BaseSettings):
     wattuneed_session_encryption_key: str = "SCTD_LOCAL_WATTUNEED_SESSION_KEY_CHANGE_ME"
     wattuneed_storage_dir: str = str(PROJECT_ROOT / "database" / "wattuneed")
     # Token secret pour l'API interne serveur-à-serveur (SCTD local → Render)
-    internal_api_token: str = ""
+    internal_api_token: str = Field(
+        default="",
+        validation_alias=AliasChoices("SCTD_INTERNAL_SYNC_TOKEN", "INTERNAL_API_TOKEN"),
+    )
+    simulator_sync_url: str = Field(
+        default="",
+        validation_alias=AliasChoices("SCTD_SIMULATOR_SYNC_URL"),
+    )
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 

@@ -23,17 +23,23 @@ _SIMULATOR_HTML_PATH = Path(settings.frontend_dir) / "simulator.html"
 _SIMULATOR_ASSETS_PATH = Path(settings.frontend_dir) / "assets"
 _SIMULATOR_SHARED_JS_PATH = Path(settings.frontend_dir) / "js" / "shared"
 
-# Préfixes publics — tout le reste retourne 403 si SCTD_ENV=production
-_PUBLIC_API_PREFIXES = (
+# Endpoints publics explicites — tout le reste retourne 403 si SCTD_ENV=production
+_PUBLIC_API_EXACT = {
     "/api/health",
-    "/api/simulator/",
+    "/api/simulator/prospect",
+    "/api/simulator/health",
+}
+_PUBLIC_API_PREFIXES = (
     "/api/production/pvgis-v1/",
+    "/api/internal/simulator/",
     # /api/internal/simulator/ est protégé par token Bearer dans la route elle-même
 )
 
 
 def _is_internal_api(path: str) -> bool:
     if not path.startswith("/api/"):
+        return False
+    if path in _PUBLIC_API_EXACT:
         return False
     return not any(path.startswith(p) for p in _PUBLIC_API_PREFIXES)
 

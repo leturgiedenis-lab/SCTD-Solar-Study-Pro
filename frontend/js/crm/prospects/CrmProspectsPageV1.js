@@ -134,6 +134,7 @@ export function createCrmProspectsPageV1(options = {}) {
   const state = {
     loading: false,
     syncing: false,
+    simulatorSyncing: false,
     error: "",
     message: "",
     rows: [],
@@ -143,6 +144,7 @@ export function createCrmProspectsPageV1(options = {}) {
     statusFilter: "",
     activeTab: "simulator", // "sheets" | "simulator" — onglet simulateur par défaut
     lastSyncedAt: "",
+    lastSimulatorSyncAt: "",
     sheetInfo: null,
     lastLoadAtMs: 0,
     refreshLockedUntilMs: 0,
@@ -226,6 +228,47 @@ export function createCrmProspectsPageV1(options = {}) {
     }
   }
 
+  async function syncSimulatorProspects(options = {}) {
+    const silent = Boolean(options?.silent);
+    if (state.simulatorSyncing) {
+      return;
+    }
+
+    state.simulatorSyncing = true;
+    if (!silent) {
+      setMessage("Synchronisation des prospects...");
+      render();
+    }
+
+    try {
+      const payload = await crmApi("/api/crm/simulator/sync", { method: "POST" });
+      state.simRows = Array.isArray(payload?.rows) ? payload.rows : state.simRows;
+      state.lastSimulatorSyncAt = safeText(payload?.lastSimulatorSyncAt || payload?.syncedAt || state.lastSimulatorSyncAt);
+      const imported = Number(payload?.created ?? payload?.imported ?? 0);
+      const updated = Number(payload?.updated || 0);
+      if (imported > 0) {
+        setMessage(`${imported} nouveau${imported > 1 ? "x" : ""} prospect${imported > 1 ? "s" : ""} importé${imported > 1 ? "s" : ""}`);
+      } else if (updated > 0) {
+        setMessage(`${updated} prospect${updated > 1 ? "s" : ""} mis à jour`);
+      } else {
+        setMessage("Prospects à jour");
+      }
+
+      const activeRows = state.activeTab === "simulator" ? state.simRows : state.rows;
+      if (!state.selectedId && activeRows[0]?.id) {
+        state.selectedId = String(activeRows[0].id);
+      }
+      if (state.selectedId && !activeRows.some((row) => String(row?.id || "") === state.selectedId)) {
+        state.selectedId = activeRows[0] ? String(activeRows[0].id) : "";
+      }
+    } catch (error) {
+      setMessage(normalizeProspectsApiError(error, "Echec synchronisation prospects simulateur."), true);
+    } finally {
+      state.simulatorSyncing = false;
+      render();
+    }
+  }
+
   function isRefreshLocked() {
     return Date.now() < Number(state.refreshLockedUntilMs || 0);
   }
@@ -266,8 +309,11 @@ export function createCrmProspectsPageV1(options = {}) {
         state.message = `Prospects charges: ${state.rows.length}`;
       }
       state.lastLoadAtMs = Date.now();
-      // Chargement simultané des prospects simulateur
+      // Chargement local des prospects simulateur, puis synchronisation distante en tâche légère.
       await loadSimulatorProspects();
+      if (state.activeTab === "simulator") {
+        void syncSimulatorProspects({ silent: false });
+      }
       // Auto-sélection : onglet simulateur si prospects présents
       const activeRows = state.activeTab === "simulator" ? state.simRows : state.rows;
       if (!state.selectedId && activeRows[0]?.id) {
@@ -475,10 +521,10 @@ export function createCrmProspectsPageV1(options = {}) {
     const refreshButton = document.createElement("button");
     refreshButton.type = "button";
     refreshButton.className = "secondary-action";
-    refreshButton.textContent = state.loading || state.syncing ? "Synchronisation en cours..." : "Actualiser";
-    refreshButton.disabled = state.loading || state.syncing;
+    refreshButton.textContent = state.loading || state.syncing || state.simulatorSyncing ? "Synchronisation en cours..." : "Actualiser";
+    refreshButton.disabled = state.loading || state.syncing || state.simulatorSyncing;
     refreshButton.addEventListener("click", () => {
-      if (state.syncing || state.loading || isRefreshLocked()) {
+      if (state.syncing || state.simulatorSyncing || state.loading || isRefreshLocked()) {
         setMessage("Synchronisation en cours...");
         render();
         return;
@@ -489,11 +535,19 @@ export function createCrmProspectsPageV1(options = {}) {
     const syncButton = document.createElement("button");
     syncButton.type = "button";
     syncButton.className = "secondary-action";
-    syncButton.textContent = state.syncing ? "Synchronisation en cours..." : "Synchroniser Google Sheets";
-    syncButton.disabled = state.syncing || state.loading;
-    syncButton.addEventListener("click", () => {
-      syncProspects();
-    });
+    if (state.activeTab === "simulator") {
+      syncButton.textContent = state.simulatorSyncing ? "Synchronisation en cours..." : "🔄 Synchroniser";
+      syncButton.disabled = state.simulatorSyncing || state.loading;
+      syncButton.addEventListener("click", () => {
+        syncSimulatorProspects({ silent: false });
+      });
+    } else {
+      syncButton.textContent = state.syncing ? "Synchronisation en cours..." : "Synchroniser Google Sheets";
+      syncButton.disabled = state.syncing || state.loading;
+      syncButton.addEventListener("click", () => {
+        syncProspects();
+      });
+    }
 
     const filterSelect = document.createElement("select");
     ["", "Nouveau", "À rappeler", "Contacté", "Étude à créer", "Converti", "Sans suite"].forEach((value) => {
@@ -776,6 +830,9 @@ export function createCrmProspectsPageV1(options = {}) {
         state.activeTab = key;
         state.selectedId = "";
         render();
+        if (key === "simulator") {
+          void syncSimulatorProspects({ silent: false });
+        }
       });
       tabBar.appendChild(btn);
     });
@@ -800,6 +857,13 @@ export function createCrmProspectsPageV1(options = {}) {
       subtitle.className = "crm-empty-state";
       subtitle.textContent = "Prospects ayant utilisé le simulateur solaire public";
       root.appendChild(subtitle);
+
+      const syncInfo = document.createElement("p");
+      syncInfo.className = "crm-empty-state";
+      syncInfo.textContent = `Dernière synchronisation simulateur : ${formatDateFr(state.lastSimulatorSyncAt)}`;
+      root.appendChild(syncInfo);
+
+      renderControls(root);
     }
 
     renderFeedback(root);

@@ -1,0 +1,369 @@
+"""Synchronisation serveur-a-serveur des prospects du simulateur public."""
+
+import json
+from datetime import datetime, timezone
+from typing import Any
+
+import httpx
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session
+
+from backend.config import settings
+from backend.models import Client, ClientType, CrmClientProfile
+from backend.schemas import AddressUpdate, ClientCreate
+from backend.services import create_client, update_project_address
+
+
+def _parse_iso_datetime(value: str | None) -> datetime | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def _iso_utc(value: datetime | None) -> str | None:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc).isoformat()
+
+
+def _build_simulation_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
+    sim = payload.get("simulationSnapshot") or {}
+    return {
+        "powerKwc": sim.get("powerKwc"),
+        "panelCount": sim.get("panelCount"),
+        "annualProductionKwh": sim.get("production"),
+        "saving": sim.get("saving"),
+        "priceTtc": sim.get("price"),
+        "azimuthLabel": sim.get("orientation"),
+        "azimuthDeg": sim.get("azimuth"),
+        "tiltDeg": sim.get("pitch"),
+        "phasing": sim.get("electricalPhase"),
+        "batteryEnabled": sim.get("batteryRequired"),
+        "roofType": sim.get("roofType"),
+        "annualConsumptionKwh": sim.get("annualConsumption"),
+        "latitude": sim.get("latitude"),
+        "longitude": sim.get("longitude"),
+        "address": payload.get("address") or sim.get("address") or "",
+        "postalCode": payload.get("postalCode") or sim.get("postalCode"),
+        "city": payload.get("city") or sim.get("city"),
+        "callbackRequested": bool(payload.get("callbackRequested")),
+        "utmSource": payload.get("utmSource"),
+        "utmCampaign": payload.get("utmCampaign"),
+        "utmMedium": payload.get("utmMedium"),
+        "utmContent": payload.get("utmContent"),
+        "source": payload.get("source") or "simulateur-solaire",
+        "createdAt": payload.get("createdAt"),
+        "updatedAt": payload.get("updatedAt"),
+        "remoteSimulatorProspectId": payload.get("prospectId"),
+    }
+
+
+def _build_notes(snapshot: dict[str, Any]) -> str:
+    return (
+        "=== SIMULATION SCTD V40 ===\n"
+        "Source: simulateur-solaire\n"
+        f"Adresse: {snapshot.get('address') or 'Non renseignée'}\n"
+        f"GPS: {snapshot.get('latitude')}, {snapshot.get('longitude')}\n"
+        f"Orientation: {snapshot.get('azimuthLabel')} ({snapshot.get('azimuthDeg')}°)\n"
+        f"Inclinaison: {snapshot.get('tiltDeg')}°\n"
+        f"Puissance: {snapshot.get('powerKwc')} kWc — {snapshot.get('panelCount')} panneaux\n"
+        f"Production: {snapshot.get('annualProductionKwh')} kWh/an\n"
+        f"Économie: {snapshot.get('saving')} €/an\n"
+        f"Prix TTC: {snapshot.get('priceTtc')} €\n"
+        f"Consommation: {snapshot.get('annualConsumptionKwh')} kWh/an\n"
+        f"Branchement: {snapshot.get('phasing')}\n"
+        f"Batterie: {'Oui (15,36 kWh)' if snapshot.get('batteryEnabled') else 'Non'}\n"
+        f"Toiture: {snapshot.get('roofType')}\n"
+        f"Rappel demandé: {'OUI' if snapshot.get('callbackRequested') else 'Non'}"
+    )
+
+
+def _snapshot_remote_marker(snapshot: dict[str, Any]) -> str | None:
+    return str(snapshot.get("updatedAt") or snapshot.get("createdAt") or "").strip() or None
+
+
+def build_internal_simulator_prospect_payload(client: Client, profile: CrmClientProfile) -> dict[str, Any]:
+    sim_data: dict[str, Any] = {}
+    if profile.validated_fields_json:
+        try:
+            sim_data = json.loads(profile.validated_fields_json)
+        except Exception:
+            sim_data = {}
+
+    created_at = _iso_utc(profile.date_creation)
+    updated_at = _iso_utc(profile.date_modification) or created_at
+    return {
+        "prospectId": str(sim_data.get("remoteSimulatorProspectId") or client.id),
+        "createdAt": created_at,
+        "updatedAt": updated_at,
+        "firstName": client.prenom or "",
+        "lastName": client.nom or "",
+        "phone": client.telephone_principal or "",
+        "email": client.email_principal or "",
+        "address": sim_data.get("address") or "",
+        "postalCode": sim_data.get("postalCode") or "",
+        "city": sim_data.get("city") or "",
+        "callbackRequested": bool(sim_data.get("callbackRequested")),
+        "status": profile.workflow_status or "Nouveau",
+        "source": profile.lead_origin or "simulateur-solaire",
+        "simulationSnapshot": {
+            "powerKwc": sim_data.get("powerKwc"),
+            "panelCount": sim_data.get("panelCount"),
+            "production": sim_data.get("annualProductionKwh"),
+            "saving": sim_data.get("saving"),
+            "price": sim_data.get("priceTtc"),
+            "orientation": sim_data.get("azimuthLabel"),
+            "azimuth": sim_data.get("azimuthDeg"),
+            "pitch": sim_data.get("tiltDeg"),
+            "electricalPhase": sim_data.get("phasing"),
+            "batteryRequired": sim_data.get("batteryEnabled"),
+            "roofType": sim_data.get("roofType"),
+            "annualConsumption": sim_data.get("annualConsumptionKwh"),
+            "latitude": sim_data.get("latitude"),
+            "longitude": sim_data.get("longitude"),
+        },
+        "utmSource": sim_data.get("utmSource"),
+        "utmCampaign": sim_data.get("utmCampaign"),
+        "utmMedium": sim_data.get("utmMedium"),
+        "utmContent": sim_data.get("utmContent"),
+    }
+
+
+def get_last_simulator_sync_at(db: Session) -> str | None:
+    profiles = db.execute(
+        select(CrmClientProfile).where(CrmClientProfile.lead_origin == "simulateur-solaire")
+    ).scalars().all()
+    latest: datetime | None = None
+    for profile in profiles:
+        data: dict[str, Any] = {}
+        if profile.validated_fields_json:
+            try:
+                data = json.loads(profile.validated_fields_json)
+            except Exception:
+                data = {}
+        candidate = _parse_iso_datetime(data.get("updatedAt") or data.get("createdAt"))
+        if candidate and (latest is None or candidate > latest):
+            latest = candidate
+    return _iso_utc(latest)
+
+
+def _load_existing_remote_index(db: Session) -> dict[str, tuple[Client, CrmClientProfile, dict[str, Any]]]:
+    rows = db.execute(
+        select(Client, CrmClientProfile)
+        .join(CrmClientProfile, CrmClientProfile.client_id == Client.id)
+        .where(CrmClientProfile.lead_origin == "simulateur-solaire")
+    ).all()
+    index: dict[str, tuple[Client, CrmClientProfile, dict[str, Any]]] = {}
+    for client, profile in rows:
+        data: dict[str, Any] = {}
+        if profile.validated_fields_json:
+            try:
+                data = json.loads(profile.validated_fields_json)
+            except Exception:
+                data = {}
+        remote_id = str(data.get("remoteSimulatorProspectId") or "").strip()
+        if remote_id:
+            index[remote_id] = (client, profile, data)
+    return index
+
+
+def _find_existing_client(db: Session, payload: dict[str, Any]) -> Client | None:
+    email = str(payload.get("email") or "").strip()
+    phone = str(payload.get("phone") or "").strip()
+    conditions = []
+    if email:
+        conditions.append(Client.email_principal == email)
+    if phone:
+        conditions.append(Client.telephone_principal == phone)
+    if not conditions:
+        return None
+    return db.execute(select(Client).where(or_(*conditions)).limit(1)).scalar_one_or_none()
+
+
+def _upsert_profile(
+    db: Session,
+    client: Client,
+    profile: CrmClientProfile | None,
+    payload: dict[str, Any],
+    snapshot: dict[str, Any],
+) -> CrmClientProfile:
+    remote_id = str(payload.get("prospectId") or "").strip()
+    if profile is None:
+        profile = CrmClientProfile(client_id=client.id)
+        db.add(profile)
+
+    existing_data: dict[str, Any] = {}
+    if profile.validated_fields_json:
+        try:
+            existing_data = json.loads(profile.validated_fields_json)
+        except Exception:
+            existing_data = {}
+
+    simulations = existing_data.get("simulations") if isinstance(existing_data.get("simulations"), list) else []
+    remote_updated_at = snapshot.get("updatedAt") or snapshot.get("createdAt")
+    last_known_update = existing_data.get("updatedAt") or existing_data.get("createdAt")
+    if not simulations or remote_updated_at != last_known_update:
+        simulations.append(snapshot)
+
+    merged = {**existing_data, **snapshot, "simulations": simulations, "remoteSimulatorProspectId": remote_id}
+    profile.validated_fields_json = json.dumps(merged, ensure_ascii=False)
+    profile.lead_origin = "simulateur-solaire"
+    profile.last_updated_by = "simulator-sync"
+    profile.workflow_status = str(payload.get("status") or ("À rappeler" if payload.get("callbackRequested") else "Nouveau"))
+    profile.notes = _build_notes(snapshot)
+    profile.annual_consumption_kwh = int(snapshot.get("annualConsumptionKwh") or 0) or None
+    profile.housing_type = str(snapshot.get("roofType") or "").capitalize() or None
+    phase = str(snapshot.get("phasing") or "").strip().lower()
+    profile.meter_type = "Monophasee" if phase == "mono" else "Triphasee" if phase == "tri" else None
+    remote_created = _parse_iso_datetime(payload.get("createdAt"))
+    remote_updated = _parse_iso_datetime(payload.get("updatedAt"))
+    if remote_created:
+        profile.date_creation = remote_created
+    if remote_updated:
+        profile.date_modification = remote_updated
+    return profile
+
+
+def _apply_client_identity(client: Client, payload: dict[str, Any]) -> None:
+    first_name = str(payload.get("firstName") or "").strip()
+    last_name = str(payload.get("lastName") or "").strip()
+    email = str(payload.get("email") or "").strip()
+    phone = str(payload.get("phone") or "").strip()
+    if first_name:
+        client.prenom = first_name
+    if last_name:
+        client.nom = last_name
+    if email:
+        client.email_principal = email
+    if phone:
+        client.telephone_principal = phone
+
+
+def _update_client_project_address(client: Client, payload: dict[str, Any], snapshot: dict[str, Any], db: Session) -> None:
+    try:
+        project_id = client.etudes[0].projet.id if client.etudes else None
+    except Exception:
+        project_id = None
+    if not project_id:
+        return
+    address = str(payload.get("address") or snapshot.get("address") or "").strip()
+    if not address:
+        return
+    update_project_address(
+        db,
+        project_id,
+        AddressUpdate(
+            ligne_principale=address,
+            code_postal=str(payload.get("postalCode") or snapshot.get("postalCode") or "").strip() or None,
+            commune=str(payload.get("city") or snapshot.get("city") or "").strip() or None,
+            latitude=float(snapshot.get("latitude")) if snapshot.get("latitude") is not None else None,
+            longitude=float(snapshot.get("longitude")) if snapshot.get("longitude") is not None else None,
+        ),
+    )
+
+
+async def fetch_remote_simulator_prospects(since: str | None = None, limit: int = 200) -> dict[str, Any]:
+    sync_url = str(settings.simulator_sync_url or "").strip().rstrip("/")
+    token = str(settings.internal_api_token or "").strip()
+    if not sync_url:
+        raise RuntimeError("SCTD_SIMULATOR_SYNC_URL non configurée.")
+    if not token:
+        raise RuntimeError("SCTD_INTERNAL_SYNC_TOKEN non configuré.")
+
+    params: dict[str, Any] = {"limit": min(max(int(limit), 1), 500)}
+    if since:
+        params["since"] = since
+
+    async with httpx.AsyncClient(timeout=25.0) as client:
+        response = await client.get(
+            f"{sync_url}/api/internal/simulator/prospects",
+            params=params,
+            headers={"Authorization": f"Bearer {token}"},
+        )
+    if response.status_code == 401:
+        raise PermissionError("Token de synchronisation absent.")
+    if response.status_code == 403:
+        raise PermissionError("Token de synchronisation invalide.")
+    response.raise_for_status()
+    return response.json()
+
+
+def sync_remote_simulator_prospects(db: Session, payload: dict[str, Any]) -> dict[str, Any]:
+    remote_rows = payload.get("prospects") if isinstance(payload.get("prospects"), list) else []
+    existing_by_remote_id = _load_existing_remote_index(db)
+    imported = 0
+    updated = 0
+    unchanged = 0
+    latest_remote_ts: datetime | None = None
+
+    for row in remote_rows:
+        if not isinstance(row, dict):
+            continue
+        remote_id = str(row.get("prospectId") or "").strip()
+        if not remote_id:
+            continue
+        snapshot = _build_simulation_snapshot(row)
+        remote_dt = _parse_iso_datetime(row.get("updatedAt") or row.get("createdAt"))
+        if remote_dt and (latest_remote_ts is None or remote_dt > latest_remote_ts):
+            latest_remote_ts = remote_dt
+
+        existing_entry = existing_by_remote_id.get(remote_id)
+        if existing_entry:
+            client, profile, existing_data = existing_entry
+            if _snapshot_remote_marker(existing_data) == _snapshot_remote_marker(snapshot):
+                unchanged += 1
+                continue
+            _apply_client_identity(client, row)
+            _upsert_profile(db, client, profile, row, snapshot)
+            updated += 1
+            existing_by_remote_id[remote_id] = (client, profile, snapshot)
+            continue
+
+        client = _find_existing_client(db, row)
+        profile = None
+        if client is None:
+            client = create_client(
+                db,
+                ClientCreate(
+                    prenom=str(row.get("firstName") or "").strip() or None,
+                    nom=str(row.get("lastName") or "").strip() or "Prospect simulateur",
+                    telephone_principal=str(row.get("phone") or "").strip() or None,
+                    email_principal=str(row.get("email") or "").strip() or None,
+                    type_client=ClientType.PARTICULIER,
+                ),
+            )
+            imported += 1
+        else:
+            profile = db.execute(
+                select(CrmClientProfile).where(CrmClientProfile.client_id == client.id).limit(1)
+            ).scalar_one_or_none()
+            updated += 1
+
+        _apply_client_identity(client, row)
+        profile = _upsert_profile(db, client, profile, row, snapshot)
+        db.commit()
+        db.refresh(client)
+        _update_client_project_address(client, row, snapshot, db)
+        existing_by_remote_id[remote_id] = (client, profile, snapshot)
+
+    db.commit()
+    return {
+        "ok": True,
+        "created": imported,
+        "imported": imported,
+        "updated": updated,
+        "unchanged": unchanged,
+        "count": len(remote_rows),
+        "lastSimulatorSyncAt": _iso_utc(latest_remote_ts),
+    }

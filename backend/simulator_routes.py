@@ -3,6 +3,7 @@
 import json as _json
 import re as _re
 import time as _time
+from hmac import compare_digest
 from datetime import datetime, timezone
 from typing import Any
 
@@ -36,9 +37,12 @@ def _require_internal_token(request: Request) -> None:
     if not expected:
         raise HTTPException(status_code=503, detail="API interne non configurée.")
     auth = request.headers.get("Authorization", "")
-    if not auth.startswith("Bearer ") or auth[7:] != expected:
-        raise HTTPException(status_code=401, detail="Token d'accès invalide.",
+    if not auth.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Authorization Bearer requis.",
                             headers={"WWW-Authenticate": "Bearer"})
+    token = auth[7:]
+    if not compare_digest(token, expected):
+        raise HTTPException(status_code=403, detail="Token d'accès invalide.")
 
 
 # ── Health check ──────────────────────────────────────────────────────────────
@@ -197,44 +201,37 @@ async def internal_simulator_prospects_route(
 ) -> dict[str, Any]:
     _require_internal_token(request)
     from backend.models import Client, CrmClientProfile
+    from backend.simulator_sync_service import build_internal_simulator_prospect_payload
     from sqlalchemy import select
 
     stmt = (
         select(Client, CrmClientProfile)
         .join(CrmClientProfile, CrmClientProfile.client_id == Client.id)
         .where(CrmClientProfile.lead_origin == "simulateur-solaire")
-        .order_by(CrmClientProfile.date_creation.desc())
+        .order_by(CrmClientProfile.date_modification.desc(), CrmClientProfile.date_creation.desc())
         .limit(limit)
     )
     if since:
         try:
-            since_dt = datetime.fromisoformat(since).replace(tzinfo=timezone.utc)
-            stmt = stmt.where(CrmClientProfile.date_creation >= since_dt)
+            since_value = since.strip()
+            if since_value.endswith("Z"):
+                since_value = since_value[:-1] + "+00:00"
+            since_dt = datetime.fromisoformat(since_value)
+            if since_dt.tzinfo is None:
+                since_dt = since_dt.replace(tzinfo=timezone.utc)
+            else:
+                since_dt = since_dt.astimezone(timezone.utc)
+            stmt = stmt.where(
+                (CrmClientProfile.date_creation >= since_dt)
+                | (CrmClientProfile.date_modification >= since_dt)
+            )
         except ValueError:
             raise HTTPException(status_code=422, detail="Paramètre 'since' invalide.")
 
     rows = db.execute(stmt).all()
     prospects = []
     for client, profile in rows:
-        sim_data: dict = {}
-        if profile.validated_fields_json:
-            try:
-                sim_data = _json.loads(profile.validated_fields_json)
-            except Exception:
-                pass
-        prospects.append({
-            "clientId": client.id,
-            "firstName": client.prenom or "",
-            "lastName": client.nom or "",
-            "email": client.email_principal or "",
-            "phone": client.telephone_principal or "",
-            "status": profile.workflow_status or "Nouveau",
-            "callbackRequested": sim_data.get("callbackRequested", False),
-            "createdAt": profile.date_creation.isoformat() if profile.date_creation else None,
-            "simulation": {k: sim_data.get(k) for k in ("address", "powerKwc", "annualProductionKwh",
-                "saving", "priceTtc", "azimuthDeg", "azimuthLabel", "tiltDeg", "phasing",
-                "batteryEnabled", "roofType", "annualConsumptionKwh", "latitude", "longitude")},
-        })
+        prospects.append(build_internal_simulator_prospect_payload(client, profile))
     return {"ok": True, "count": len(prospects), "prospects": prospects}
 
 
