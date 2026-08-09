@@ -10,7 +10,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend.config import settings
@@ -20,6 +20,8 @@ from backend.simulator_routes import router as simulator_router
 logger = logging.getLogger(__name__)
 
 _SIMULATOR_HTML_PATH = Path(settings.frontend_dir) / "simulator.html"
+_SIMULATOR_ASSETS_PATH = Path(settings.frontend_dir) / "assets"
+_SIMULATOR_SHARED_JS_PATH = Path(settings.frontend_dir) / "js" / "shared"
 
 # Préfixes publics — tout le reste retourne 403 si SCTD_ENV=production
 _PUBLIC_API_PREFIXES = (
@@ -82,15 +84,25 @@ def health_check() -> dict[str, str]:
     }
 
 
+@app.get("/", include_in_schema=False)
+def public_root_redirect() -> RedirectResponse:
+    return RedirectResponse(url="/simulateur", status_code=307)
+
+
 @app.get("/simulateur", include_in_schema=False)
 @app.get("/simulateur/", include_in_schema=False)
 def simulateur_page(_: Request) -> HTMLResponse:
     return HTMLResponse(content=_SIMULATOR_HTML_PATH.read_text(encoding="utf-8"))
 
 
+@app.get("/simulator.html", include_in_schema=False)
+def simulator_html_alias(_: Request) -> HTMLResponse:
+    return HTMLResponse(content=_SIMULATOR_HTML_PATH.read_text(encoding="utf-8"))
+
+
 # Monter le router simulateur sous /api
 app.include_router(simulator_router, prefix="/api")
 
-# Servir les fichiers statiques du frontend (simulator.html, assets, JS, CSS)
-# Placé EN DERNIER pour ne pas masquer les routes API
-app.mount("/", StaticFiles(directory=settings.frontend_dir, html=True), name="frontend")
+# Servir uniquement les assets nécessaires au simulateur public.
+app.mount("/assets", StaticFiles(directory=str(_SIMULATOR_ASSETS_PATH)), name="simulator-assets")
+app.mount("/js/shared", StaticFiles(directory=str(_SIMULATOR_SHARED_JS_PATH)), name="simulator-shared-js")
