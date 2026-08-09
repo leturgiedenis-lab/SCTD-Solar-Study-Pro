@@ -1,0 +1,438 @@
+"""Routes publiques du simulateur SCTD — aucune dépendance métier interne."""
+
+import json as _json
+import re as _re
+import time as _time
+from datetime import datetime, timezone
+from typing import Any
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from sqlalchemy.orm import Session
+
+from backend.database import get_db
+
+router = APIRouter()
+
+# ── Rate limiting en mémoire (reset au redémarrage) ──────────────────────────
+_PROSPECT_IP_RATE: dict[str, list[float]] = {}
+_RATE_WINDOW_S = 300
+_RATE_MAX = 5
+
+
+def _check_rate_limit(client_ip: str) -> bool:
+    now = _time.monotonic()
+    timestamps = [t for t in _PROSPECT_IP_RATE.get(client_ip, []) if now - t < _RATE_WINDOW_S]
+    if len(timestamps) >= _RATE_MAX:
+        return True
+    timestamps.append(now)
+    _PROSPECT_IP_RATE[client_ip] = timestamps
+    return False
+
+
+def _require_internal_token(request: Request) -> None:
+    from backend.config import settings
+    expected = getattr(settings, "internal_api_token", "") or ""
+    if not expected:
+        raise HTTPException(status_code=503, detail="API interne non configurée.")
+    auth = request.headers.get("Authorization", "")
+    if not auth.startswith("Bearer ") or auth[7:] != expected:
+        raise HTTPException(status_code=401, detail="Token d'accès invalide.",
+                            headers={"WWW-Authenticate": "Bearer"})
+
+
+# ── Health check ──────────────────────────────────────────────────────────────
+
+@router.get("/simulator/health", tags=["simulator"])
+def simulator_health_check() -> dict[str, str]:
+    return {"status": "ok", "service": "sctd-public-simulator"}
+
+
+# ── Proxy PVGIS ───────────────────────────────────────────────────────────────
+
+@router.get("/production/pvgis-v1/calc", tags=["production"])
+async def production_pvgis_v1_calc_route(
+    lat: float = Query(..., ge=-90, le=90),
+    lon: float = Query(..., ge=-180, le=180),
+    peakpower: float = Query(..., gt=0),
+    loss: float = Query(default=5, ge=0, le=100),
+    angle: float = Query(..., ge=0, le=90),
+    aspect: float = Query(..., ge=-180, le=180),
+    pvtechchoice: str = Query(default="crystSi"),
+    mountingplace: str = Query(default="building"),
+    raddatabase: str = Query(default="PVGIS-SARAH2"),
+    usehorizon: int = Query(default=1, ge=0, le=1),
+    optimalinclination: int = Query(default=0, ge=0, le=1),
+    optimalangles: int = Query(default=0, ge=0, le=1),
+    outputformat: str = Query(default="json"),
+) -> dict[str, Any]:
+    endpoint = "https://re.jrc.ec.europa.eu/api/v5_2/PVcalc"
+    candidate_databases: list[str] = []
+    for value in [raddatabase, "PVGIS-SARAH2", "PVGIS-ERA5"]:
+        normalized = str(value or "").strip()
+        if normalized and normalized not in candidate_databases:
+            candidate_databases.append(normalized)
+
+    attempts: list[dict[str, Any]] = []
+    async with httpx.AsyncClient(timeout=25.0) as client:
+        for db_name in candidate_databases:
+            params = {
+                "lat": f"{lat:.6f}",
+                "lon": f"{lon:.6f}",
+                "peakpower": f"{peakpower:.4f}",
+                "loss": f"{loss:.2f}",
+                "angle": f"{angle:.2f}",
+                "aspect": f"{aspect:.2f}",
+                "pvtechchoice": pvtechchoice,
+                "mountingplace": mountingplace,
+                "raddatabase": db_name,
+                "usehorizon": str(int(usehorizon)),
+                "optimalinclination": str(int(optimalinclination)),
+                "optimalangles": str(int(optimalangles)),
+                "outputformat": outputformat,
+            }
+            try:
+                resp = await client.get(endpoint, params=params)
+                if resp.status_code == 200:
+                    data = resp.json()
+                    if "outputs" in data:
+                        uplift = 1.10
+                        try:
+                            e_y = data["outputs"]["totals"]["fixed"]["E_y"]
+                            data["outputs"]["totals"]["fixed"]["E_y_sctd"] = round(e_y * uplift, 2)
+                        except (KeyError, TypeError):
+                            pass
+                        return data
+                attempts.append({"db": db_name, "status": resp.status_code})
+            except Exception as exc:
+                attempts.append({"db": db_name, "error": str(exc)})
+
+    raise HTTPException(status_code=503, detail={"message": "PVGIS indisponible.", "attempts": attempts})
+
+
+# ── Liste prospects simulateur ────────────────────────────────────────────────
+
+@router.get("/simulator/prospects", tags=["simulator"])
+async def simulator_prospects_list_route(db: Session = Depends(get_db)) -> dict[str, Any]:
+    from backend.models import Client, CrmClientProfile
+    from sqlalchemy import select
+
+    rows_q = db.execute(
+        select(Client, CrmClientProfile)
+        .join(CrmClientProfile, CrmClientProfile.client_id == Client.id)
+        .where(CrmClientProfile.lead_origin == "simulateur-solaire")
+        .order_by(CrmClientProfile.date_creation.desc())
+        .limit(200)
+    ).all()
+
+    prospects = []
+    for client, profile in rows_q:
+        sim_data: dict = {}
+        if profile.validated_fields_json:
+            try:
+                sim_data = _json.loads(profile.validated_fields_json)
+            except Exception:
+                pass
+        callback = sim_data.get("callbackRequested", False)
+        status_val = "À rappeler" if callback else "Nouveau"
+        if profile.workflow_status and profile.workflow_status not in ("Prospect",):
+            status_val = profile.workflow_status
+        prospects.append({
+            "id": f"sim-{client.id}",
+            "clientId": client.id,
+            "source": "simulateur-solaire",
+            "created_at": profile.date_creation.isoformat() if profile.date_creation else None,
+            "status": status_val,
+            "first_name": client.prenom or "",
+            "last_name": client.nom or "",
+            "name": f"{client.prenom or ''} {client.nom or ''}".strip(),
+            "email": client.email_principal or "",
+            "phone": client.telephone_principal or "",
+            "address": sim_data.get("address", ""),
+            "postal_code": sim_data.get("postalCode", ""),
+            "city": sim_data.get("city", ""),
+            "annual_consumption_kwh": sim_data.get("annualConsumptionKwh"),
+            "roof_type": sim_data.get("roofType", ""),
+            "electrical_phase": "Monophasee" if sim_data.get("phasing") == "mono" else "Triphasee" if sim_data.get("phasing") == "tri" else "",
+            "comment": profile.notes or "",
+            "callback_requested": callback,
+            "imported_into_sctd": profile.workflow_status not in ("Prospect", None),
+            "sctd_client_id": client.id,
+            "simulation_snapshot": sim_data,
+        })
+    return {"rows": prospects, "count": len(prospects), "source": "simulateur-solaire"}
+
+
+# ── Mise à jour statut prospect ───────────────────────────────────────────────
+
+@router.post("/simulator/prospect/status", tags=["simulator"])
+async def simulator_prospect_status_route(request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+    from backend.models import CrmClientProfile
+    from sqlalchemy import select
+
+    body = await request.json()
+    client_id = str(body.get("clientId") or "").strip()
+    new_status = str(body.get("status") or "").strip()
+    if not client_id or not new_status:
+        raise HTTPException(status_code=422, detail="clientId et status requis.")
+    profile = db.execute(
+        select(CrmClientProfile).where(CrmClientProfile.client_id == client_id).limit(1)
+    ).scalar_one_or_none()
+    if not profile:
+        raise HTTPException(status_code=404, detail="Profil non trouvé.")
+    profile.workflow_status = new_status
+    profile.date_modification = datetime.now(timezone.utc)
+    db.commit()
+    return {"ok": True, "clientId": client_id, "status": new_status}
+
+
+# ── API interne serveur-à-serveur ─────────────────────────────────────────────
+
+@router.get("/internal/simulator/prospects", tags=["internal"], include_in_schema=False)
+async def internal_simulator_prospects_route(
+    request: Request,
+    since: str | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=500),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_internal_token(request)
+    from backend.models import Client, CrmClientProfile
+    from sqlalchemy import select
+
+    stmt = (
+        select(Client, CrmClientProfile)
+        .join(CrmClientProfile, CrmClientProfile.client_id == Client.id)
+        .where(CrmClientProfile.lead_origin == "simulateur-solaire")
+        .order_by(CrmClientProfile.date_creation.desc())
+        .limit(limit)
+    )
+    if since:
+        try:
+            since_dt = datetime.fromisoformat(since).replace(tzinfo=timezone.utc)
+            stmt = stmt.where(CrmClientProfile.date_creation >= since_dt)
+        except ValueError:
+            raise HTTPException(status_code=422, detail="Paramètre 'since' invalide.")
+
+    rows = db.execute(stmt).all()
+    prospects = []
+    for client, profile in rows:
+        sim_data: dict = {}
+        if profile.validated_fields_json:
+            try:
+                sim_data = _json.loads(profile.validated_fields_json)
+            except Exception:
+                pass
+        prospects.append({
+            "clientId": client.id,
+            "firstName": client.prenom or "",
+            "lastName": client.nom or "",
+            "email": client.email_principal or "",
+            "phone": client.telephone_principal or "",
+            "status": profile.workflow_status or "Nouveau",
+            "callbackRequested": sim_data.get("callbackRequested", False),
+            "createdAt": profile.date_creation.isoformat() if profile.date_creation else None,
+            "simulation": {k: sim_data.get(k) for k in ("address", "powerKwc", "annualProductionKwh",
+                "saving", "priceTtc", "azimuthDeg", "azimuthLabel", "tiltDeg", "phasing",
+                "batteryEnabled", "roofType", "annualConsumptionKwh", "latitude", "longitude")},
+        })
+    return {"ok": True, "count": len(prospects), "prospects": prospects}
+
+
+# ── Création prospect ─────────────────────────────────────────────────────────
+
+@router.post("/simulator/prospect", tags=["simulator"], status_code=201)
+async def simulator_prospect_route(request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+    client_ip = request.client.host if request.client else "unknown"
+    if _check_rate_limit(client_ip):
+        raise HTTPException(status_code=429, detail="Trop de soumissions. Réessayez dans quelques minutes.")
+
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(status_code=422, detail="Corps JSON invalide.") from None
+
+    if len(str(body)) > 8000:
+        raise HTTPException(status_code=413, detail="Payload trop volumineux.")
+
+    if body.get("website") or body.get("url") or body.get("_hp"):
+        raise HTTPException(status_code=422, detail="Soumission refusée.")
+
+    first_name = str(body.get("firstName") or "").strip()[:80]
+    last_name = str(body.get("lastName") or "").strip()[:80]
+    phone = str(body.get("phone") or "").strip()[:30]
+    email = str(body.get("email") or "").strip()[:120] or None
+    address = str(body.get("address") or "").strip()[:200]
+    callback_requested = bool(body.get("callbackRequested"))
+
+    if phone and not _re.search(r'\d{6,}', phone.replace(" ", "").replace("-", "").replace(".", "")):
+        raise HTTPException(status_code=422, detail="Numéro de téléphone invalide.")
+    if email and not _re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]{2,}", email):
+        raise HTTPException(status_code=422, detail="Adresse email invalide.")
+    if not first_name or not last_name or not phone:
+        raise HTTPException(status_code=422, detail="firstName, lastName et phone sont obligatoires.")
+
+    simulation_snapshot = {
+        "createdAt": body.get("createdAt"),
+        "address": address,
+        "latitude": body.get("latitude"),
+        "longitude": body.get("longitude"),
+        "roofAzimuthDegrees": body.get("roofAzimuthDegrees"),
+        "roofOrientationLabel": body.get("roofOrientationLabel"),
+        "roofPitchDegrees": body.get("roofPitchDegrees"),
+        "roofSurface": body.get("roofSurface"),
+        "annualConsumptionKwh": body.get("annualConsumptionKwh"),
+        "phasing": body.get("phasing"),
+        "roofType": body.get("roofType"),
+        "batteryEnabled": body.get("batteryEnabled"),
+        "recommendedPowerKwc": body.get("recommendedPowerKwc"),
+        "panelProductId": body.get("panelProductId"),
+        "panelWp": body.get("panelWp", 500),
+        "panelCount": body.get("panelCount"),
+        "estimatedProductionKwhYear": body.get("estimatedProductionKwhYear"),
+        "energyValueEurPerKwh": body.get("energyValueEurPerKwh", 0.24),
+        "potentialAnnualSavingEur": body.get("potentialAnnualSavingEur"),
+        "estimatedPriceTtc": body.get("estimatedPriceTtc"),
+        "productionSource": body.get("productionSource"),
+        "callbackRequested": callback_requested,
+        "utmSource": body.get("utmSource"),
+        "utmCampaign": body.get("utmCampaign"),
+        "powerKwc": body.get("powerKwc") or body.get("recommendedPowerKwc"),
+        "annualProductionKwh": body.get("annualProductionKwh") or body.get("estimatedProductionKwhYear"),
+        "priceTtc": body.get("priceTtc") or body.get("estimatedPriceTtc"),
+        "azimuthDeg": body.get("azimuthDeg") or body.get("roofAzimuthDegrees"),
+        "azimuthLabel": body.get("azimuthLabel") or body.get("roofOrientationLabel"),
+        "tiltDeg": body.get("tiltDeg") or body.get("roofPitchDegrees"),
+        "saving": body.get("saving") or body.get("annualSavingEuro") or body.get("potentialAnnualSavingEur"),
+        "postalCode": None,
+        "city": None,
+    }
+
+    m = _re.search(r"\b(\d{5})\b\s*([A-Za-zÀ-ÖØ-öø-ÿ'\- ]+)$", address)
+    if m:
+        simulation_snapshot["postalCode"] = m.group(1)
+        simulation_snapshot["city"] = m.group(2).strip()
+
+    sim_notes = (
+        f"=== SIMULATION SCTD V40 ===\n"
+        f"Source: simulateur-solaire\n"
+        f"Adresse: {address or 'Non renseignée'}\n"
+        f"GPS: {body.get('latitude')}, {body.get('longitude')}\n"
+        f"Orientation: {simulation_snapshot.get('azimuthLabel')} ({simulation_snapshot.get('azimuthDeg')}°)\n"
+        f"Inclinaison: {simulation_snapshot.get('tiltDeg')}°\n"
+        f"Puissance: {simulation_snapshot.get('powerKwc')} kWc — {simulation_snapshot.get('panelCount')} panneaux\n"
+        f"Production: {simulation_snapshot.get('annualProductionKwh')} kWh/an\n"
+        f"Économie: {simulation_snapshot.get('saving')} €/an\n"
+        f"Prix TTC: {simulation_snapshot.get('priceTtc')} €\n"
+        f"Consommation: {simulation_snapshot.get('annualConsumptionKwh')} kWh/an\n"
+        f"Branchement: {simulation_snapshot.get('phasing')}\n"
+        f"Batterie: {'Oui (15,36 kWh)' if simulation_snapshot.get('batteryEnabled') else 'Non'}\n"
+        f"Toiture: {simulation_snapshot.get('roofType')}\n"
+        f"Rappel demandé: {'OUI' if callback_requested else 'Non'}\n"
+        f"Source PVGIS: {body.get('productionSource', 'SCTD-engine')}"
+    )
+
+    from backend.models import Client, CrmClientProfile
+    from sqlalchemy import select, or_
+
+    duplicate_client_id: str | None = None
+    if email or phone:
+        conditions = []
+        if email:
+            conditions.append(Client.email_principal == email)
+        if phone:
+            conditions.append(Client.telephone_principal == phone)
+        existing = db.execute(select(Client).where(or_(*conditions)).limit(1)).scalar_one_or_none()
+        if existing:
+            duplicate_client_id = existing.id
+
+    if duplicate_client_id:
+        try:
+            profile = db.execute(
+                select(CrmClientProfile).where(CrmClientProfile.client_id == duplicate_client_id).limit(1)
+            ).scalar_one_or_none()
+            if profile is None:
+                profile = CrmClientProfile(client_id=duplicate_client_id)
+                db.add(profile)
+            existing_json = {}
+            if profile.validated_fields_json:
+                try:
+                    existing_json = _json.loads(profile.validated_fields_json)
+                except Exception:
+                    pass
+            sims = existing_json.get("simulations", [])
+            sims.append(simulation_snapshot)
+            existing_json["simulations"] = sims
+            existing_json.update({k: v for k, v in simulation_snapshot.items() if k != "simulations"})
+            profile.validated_fields_json = _json.dumps(existing_json, ensure_ascii=False)
+            profile.lead_origin = "simulateur-solaire"
+            profile.last_updated_by = "simulator-v1"
+            if callback_requested:
+                profile.workflow_status = "À rappeler"
+            elif not profile.workflow_status or profile.workflow_status in ("Prospect",):
+                profile.workflow_status = "Nouveau"
+            profile.notes = sim_notes
+            profile.date_modification = datetime.now(timezone.utc)
+            db.commit()
+        except Exception:
+            pass
+        return {"ok": True, "clientId": duplicate_client_id, "projectId": None, "isDuplicate": True,
+                "message": f"Simulation ajoutée au prospect existant ({first_name} {last_name})."}
+
+    from backend.schemas import ClientCreate
+    from backend.services import create_client
+    from backend.models import ClientType as _ClientType
+
+    client_data = ClientCreate(
+        prenom=first_name,
+        nom=last_name,
+        telephone_principal=phone,
+        email_principal=email,
+        type_client=_ClientType.PARTICULIER,
+    )
+    try:
+        result = create_client(db, client_data)
+    except Exception as err:
+        raise HTTPException(status_code=500, detail=f"Erreur création prospect CRM: {err}") from None
+
+    client_id = result.id
+    project_id: str | None = None
+    try:
+        project_id = result.etudes[0].projet.id if result.etudes else None
+    except Exception:
+        pass
+
+    if client_id:
+        try:
+            profile = db.execute(
+                select(CrmClientProfile).where(CrmClientProfile.client_id == client_id).limit(1)
+            ).scalar_one_or_none()
+            if profile is None:
+                profile = CrmClientProfile(client_id=client_id)
+                db.add(profile)
+            profile.annual_consumption_kwh = int(simulation_snapshot.get("annualConsumptionKwh") or 0) or None
+            profile.housing_type = str(simulation_snapshot.get("roofType") or "").capitalize() or None
+            profile.meter_type = ("Monophasee" if simulation_snapshot.get("phasing") == "mono"
+                                  else "Triphasee" if simulation_snapshot.get("phasing") == "tri" else None)
+            profile.notes = sim_notes
+            profile.lead_origin = "simulateur-solaire"
+            profile.last_updated_by = "simulator-v1"
+            profile.workflow_status = "À rappeler" if callback_requested else "Nouveau"
+            profile.validated_fields_json = _json.dumps(
+                {**simulation_snapshot, "simulations": [simulation_snapshot]}, ensure_ascii=False)
+            profile.date_modification = datetime.now(timezone.utc)
+            db.commit()
+        except Exception:
+            pass
+
+    return {
+        "ok": True,
+        "clientId": client_id,
+        "projectId": project_id,
+        "isDuplicate": False,
+        "message": f"Prospect {first_name} {last_name} enregistré avec succès.",
+        "simulationData": {
+            "powerKwc": simulation_snapshot.get("powerKwc"),
+            "annualProductionKwh": simulation_snapshot.get("annualProductionKwh"),
+            "priceTtc": simulation_snapshot.get("priceTtc"),
+        },
+    }

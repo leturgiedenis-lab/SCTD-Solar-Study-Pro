@@ -1,0 +1,96 @@
+"""Point d'entrée public du simulateur SCTD pour Render.
+
+Importe UNIQUEMENT ce qui est nécessaire au simulateur public.
+Aucune dépendance DP Mairie, reportlab, CRM interne, devis, PDF.
+"""
+
+import logging
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from backend.config import settings
+from backend.database import init_db
+from backend.simulator_routes import router as simulator_router
+
+logger = logging.getLogger(__name__)
+
+_SIMULATOR_HTML_PATH = Path(settings.frontend_dir) / "simulator.html"
+
+# Préfixes publics — tout le reste retourne 403 si SCTD_ENV=production
+_PUBLIC_API_PREFIXES = (
+    "/api/health",
+    "/api/simulator/",
+    "/api/production/pvgis-v1/",
+    # /api/internal/simulator/ est protégé par token Bearer dans la route elle-même
+)
+
+
+def _is_internal_api(path: str) -> bool:
+    if not path.startswith("/api/"):
+        return False
+    return not any(path.startswith(p) for p in _PUBLIC_API_PREFIXES)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    try:
+        init_db()
+    except Exception:
+        logger.exception("Échec initialisation base de données")
+        raise
+    yield
+
+
+app = FastAPI(
+    title="SCTD Simulateur Public",
+    version="1.0.0",
+    description="Simulateur solaire public SCTD — routes publiques uniquement.",
+    lifespan=lifespan,
+    docs_url=None,      # Désactiver Swagger en production
+    redoc_url=None,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origins,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization"],
+)
+
+
+@app.middleware("http")
+async def production_route_guard(request: Request, call_next):
+    """Bloque toutes les routes API internes en production."""
+    if settings.sctd_env == "production" and _is_internal_api(request.url.path):
+        return JSONResponse(status_code=403, content={"detail": "Accès non autorisé."})
+    return await call_next(request)
+
+
+@app.get("/api/health", include_in_schema=False)
+def health_check() -> dict[str, str]:
+    from datetime import datetime, timezone
+    return {
+        "status": "ok",
+        "service": "sctd-public-simulator",
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+@app.get("/simulateur", include_in_schema=False)
+@app.get("/simulateur/", include_in_schema=False)
+def simulateur_page(_: Request) -> HTMLResponse:
+    return HTMLResponse(content=_SIMULATOR_HTML_PATH.read_text(encoding="utf-8"))
+
+
+# Monter le router simulateur sous /api
+app.include_router(simulator_router, prefix="/api")
+
+# Servir les fichiers statiques du frontend (simulator.html, assets, JS, CSS)
+# Placé EN DERNIER pour ne pas masquer les routes API
+app.mount("/", StaticFiles(directory=settings.frontend_dir, html=True), name="frontend")
