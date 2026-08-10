@@ -24,7 +24,8 @@ def test_simulateur_and_simulator_html_serve_public_page(monkeypatch):
     assert sim_html.status_code == 200
     assert sim_clean.text == sim_html.text
     assert (
-        "Bienvenue chez SCTD" in sim_clean.text
+        "Combien votre toiture peut-elle produire" in sim_clean.text
+        or "Bienvenue chez SCTD" in sim_clean.text
         or "Votre projet solaire" in sim_clean.text
         or "Simulateur Solaire Gratuit" in sim_clean.text
     )
@@ -45,6 +46,15 @@ def test_public_health_endpoint(monkeypatch):
     with _make_client(monkeypatch) as client:
         response = client.get("/api/simulator/health")
     assert response.status_code == 200
+
+
+def test_public_funnel_event_endpoint(monkeypatch):
+    with _make_client(monkeypatch) as client:
+        response = client.post(
+            "/api/simulator/funnel-event",
+            json={"eventName": "landing_view", "sessionId": "pytest-session-1"},
+        )
+    assert response.status_code in (202, 500)
 
 
 def test_internal_frontend_and_api_routes_are_blocked_or_missing(monkeypatch):

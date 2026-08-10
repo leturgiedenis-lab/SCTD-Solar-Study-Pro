@@ -28,6 +28,7 @@ _PUBLIC_API_EXACT = {
     "/api/health",
     "/api/simulator/prospect",
     "/api/simulator/health",
+    "/api/simulator/funnel-event",
 }
 _PUBLIC_API_PREFIXES = (
     "/api/production/pvgis-v1/",

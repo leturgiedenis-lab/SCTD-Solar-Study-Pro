@@ -5,1168 +5,970 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>SCTD — Simulateur Solaire Gratuit</title>
 <style>
-/* ===== BASE ===== */
 :root {
-  --green: #1b5e20; --green-mid: #2e7d32; --green-light: #e8f5e9;
-  --green-hover: #155d27; --gold: #f9a825; --text: #1a1a2e;
-  --gray: #607d8b; --gray-light: #f4f6f8; --radius: 12px;
-  --shadow: 0 4px 20px rgba(0,0,0,.12); --shadow-sm: 0 2px 8px rgba(0,0,0,.08);
+  --green: #1b5e20;
+  --green-mid: #2e7d32;
+  --green-soft: #e8f5e9;
+  --gold: #f9a825;
+  --ink: #132029;
+  --muted: #607d8b;
+  --bg: #f4f6f8;
+  --card: #ffffff;
+  --warn: #fff8e1;
+  --warn-border: #ffe082;
+  --radius: 14px;
+  --shadow: 0 6px 22px rgba(0, 0, 0, 0.12);
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { height: 100%; }
-body { font-family: 'Segoe UI', system-ui, sans-serif; background: #f4f6f8; color: var(--text); line-height: 1.55; font-size: 16px; }
-.sim-header { background: var(--green); color: white; padding: 14px 20px; display: flex; align-items: center; justify-content: space-between; box-shadow: 0 2px 8px rgba(0,0,0,.25); position: sticky; top: 0; z-index: 100; }
-.sim-logo { display: flex; align-items: center; gap: 10px; }
-.sim-logo-text strong { font-size: 18px; display: block; line-height: 1.2; }
-.sim-logo-text small { font-size: 12px; opacity: .8; }
-.sim-step-badge { background: rgba(255,255,255,.2); border-radius: 20px; padding: 4px 12px; font-size: 12px; font-weight: 600; }
-.sim-progress { height: 4px; background: rgba(255,255,255,.25); }
-.sim-progress-fill { height: 100%; background: var(--gold); border-radius: 2px; transition: width .4s ease; }
-.sim-wrap { max-width: 600px; margin: 0 auto; padding: 20px 16px 40px; }
-.sim-screen { display: none; animation: fadeIn .3s ease; }
-.sim-screen.active { display: block; }
-@keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
-.sim-card { background: white; border-radius: var(--radius); box-shadow: var(--shadow); padding: 28px 24px; margin-bottom: 16px; }
-.sim-card-title { font-size: 20px; font-weight: 700; color: var(--green); margin-bottom: 8px; line-height: 1.3; }
-.sim-card-sub { font-size: 14px; color: var(--gray); margin-bottom: 20px; }
-.sim-section-icon { font-size: 32px; display: block; margin-bottom: 8px; }
-.sim-field { margin-bottom: 18px; }
-.sim-label { font-size: 14px; font-weight: 600; color: #333; display: block; margin-bottom: 7px; }
-.sim-input { width: 100%; padding: 13px 16px; border: 2px solid #ddd; border-radius: 9px; font-size: 16px; transition: border-color .2s; background: white; color: var(--text); }
-.sim-input:focus { outline: none; border-color: var(--green); }
-.sim-input-note { font-size: 12px; color: var(--gray); margin-top: 5px; }
-.sim-radio-group { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.sim-radio-group.cols3 { grid-template-columns: 1fr 1fr 1fr; }
-.sim-radio-opt input { display: none; }
-.sim-radio-opt label { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 14px 10px; border: 2px solid #e0e0e0; border-radius: 10px; cursor: pointer; font-size: 14px; text-align: center; transition: border-color .15s, background .15s; font-weight: 500; min-height: 64px; }
-.sim-radio-opt label .opt-icon { font-size: 22px; }
-.sim-radio-opt label .opt-note { font-size: 11px; color: var(--gray); font-weight: 400; }
-.sim-radio-opt input:checked + label { border-color: var(--green); background: var(--green-light); color: var(--green); }
-.sim-radio-opt input:checked + label .opt-note { color: var(--green); }
-.consumption-quick { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
-.consumption-btn { padding: 8px 14px; border: 1.5px solid #ddd; border-radius: 20px; background: white; font-size: 13px; cursor: pointer; transition: border-color .15s, background .15s; color: var(--text); }
-.consumption-btn:hover, .consumption-btn.active { border-color: var(--green); background: var(--green-light); color: var(--green); font-weight: 600; }
-.sim-btn { display: block; width: 100%; padding: 16px 20px; border: none; border-radius: 10px; font-size: 17px; font-weight: 700; cursor: pointer; text-align: center; transition: background .2s, transform .1s; letter-spacing: .3px; }
-.sim-btn:active { transform: scale(.98); }
-.sim-btn-primary { background: var(--green); color: white; }
-.sim-btn-primary:hover { background: var(--green-hover); }
-.sim-btn-secondary { background: white; color: var(--green); border: 2px solid var(--green); font-size: 15px; padding: 12px 20px; }
-.sim-btn-secondary:hover { background: var(--green-light); }
-.sim-btn-back { background: none; color: var(--gray); border: none; font-size: 14px; cursor: pointer; padding: 8px 0; display: flex; align-items: center; gap: 4px; margin-bottom: 16px; }
-.sim-checkbox-row { display: flex; align-items: flex-start; gap: 10px; padding: 14px 16px; background: var(--green-light); border-radius: 9px; border: 1.5px solid #a5d6a7; cursor: pointer; margin-bottom: 16px; }
-.sim-checkbox-row input[type=checkbox] { width: 20px; height: 20px; flex-shrink: 0; margin-top: 2px; accent-color: var(--green); cursor: pointer; }
-.sim-checkbox-row span { font-size: 14px; color: var(--green); font-weight: 500; line-height: 1.4; }
-#sim-map { width: 100%; height: 340px; border-radius: 10px; border: 2px solid #ddd; background: #e0e0e0; }
-.sim-map-tip { font-size: 13px; color: var(--gray); background: #fff8e1; border: 1px solid #ffe082; border-radius: 7px; padding: 9px 13px; margin-bottom: 12px; display: flex; align-items: flex-start; gap: 7px; }
-.sim-roof-info { background: white; border: 2px solid var(--green); border-radius: 10px; padding: 16px 18px; margin-top: 14px; }
-.sim-roof-info-title { font-size: 13px; font-weight: 700; color: var(--green); text-transform: uppercase; letter-spacing: .5px; margin-bottom: 10px; }
-.sim-roof-row { display: flex; justify-content: space-between; align-items: center; padding: 5px 0; border-bottom: 1px solid #e8f5e9; font-size: 14px; }
-.sim-roof-row:last-child { border-bottom: none; }
-.sim-roof-row .rv { font-weight: 700; }
-.sim-result-hero { background: var(--green); color: white; border-radius: 10px; padding: 22px 20px; margin-bottom: 14px; text-align: center; }
-.sim-result-hero-label { font-size: 13px; opacity: .85; text-transform: uppercase; letter-spacing: .5px; margin-bottom: 4px; }
-.sim-result-hero-value { font-size: 40px; font-weight: 800; line-height: 1.1; }
-.sim-result-hero-unit { font-size: 16px; font-weight: 500; opacity: .85; }
-.sim-result-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
-.sim-result-box { background: white; border-radius: 10px; padding: 16px; box-shadow: var(--shadow-sm); text-align: center; }
-.sim-result-box-label { font-size: 12px; color: var(--gray); margin-bottom: 4px; }
-.sim-result-box-value { font-size: 22px; font-weight: 800; color: var(--green); line-height: 1.2; }
-.sim-result-box-unit { font-size: 12px; color: var(--gray); }
-.sim-result-price { background: #fff8e1; border: 2px solid var(--gold); border-radius: 10px; padding: 18px 20px; text-align: center; margin-bottom: 14px; }
-.sim-result-price-value { font-size: 32px; font-weight: 800; color: #e65100; }
-.sim-result-price-note { font-size: 11px; color: var(--gray); margin-top: 6px; }
-.sim-result-config { background: var(--gray-light); border-radius: 8px; padding: 12px 16px; font-size: 13px; margin-bottom: 14px; }
-.sim-result-config-row { display: flex; gap: 6px; flex-wrap: wrap; }
-.sim-tag { background: white; border: 1px solid #ddd; border-radius: 4px; padding: 3px 8px; font-size: 12px; color: #555; }
-.sim-disclaimer { font-size: 11px; color: var(--gray); text-align: center; padding: 10px; line-height: 1.5; }
-.sim-welcome-badge { background: var(--gold); color: #1a1a1a; border-radius: 20px; display: inline-block; padding: 5px 14px; font-size: 13px; font-weight: 700; margin-bottom: 14px; }
-.sim-welcome-text { font-size: 15px; color: #444; line-height: 1.7; margin-bottom: 18px; }
-.sim-confidentiality { background: #e3f2fd; border: 1.5px solid #90caf9; border-radius: 9px; padding: 12px 16px; font-size: 13px; color: #1565c0; margin-bottom: 16px; display: flex; align-items: flex-start; gap: 8px; }
-.sim-loading { text-align: center; padding: 28px 0; }
-.sim-spinner { width: 40px; height: 40px; border: 4px solid #e0e0e0; border-top-color: var(--green); border-radius: 50%; animation: spin .8s linear infinite; margin: 0 auto 14px; }
+body {
+  font-family: "Segoe UI", system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+  line-height: 1.5;
+}
+.header {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  background: var(--green);
+  color: #fff;
+  padding: 12px 16px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+}
+.header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.brand img {
+  height: 36px;
+  width: auto;
+  border-radius: 6px;
+  object-fit: contain;
+  background: #fff;
+  padding: 2px 4px;
+}
+.brand strong {
+  font-size: 16px;
+  line-height: 1.1;
+  display: block;
+}
+.brand small {
+  opacity: 0.85;
+  font-size: 12px;
+}
+.progress {
+  margin-top: 10px;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.26);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.progress-fill {
+  width: 10%;
+  height: 100%;
+  background: var(--gold);
+  transition: width 0.25s ease;
+}
+.wrap {
+  max-width: 620px;
+  margin: 0 auto;
+  padding: 14px 14px 42px;
+}
+.screen { display: none; }
+.screen.active { display: block; }
+.card {
+  background: var(--card);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 18px 16px;
+  margin-bottom: 12px;
+}
+.title {
+  font-size: 26px;
+  line-height: 1.18;
+  color: var(--green);
+  margin-bottom: 8px;
+}
+.subtitle {
+  color: var(--muted);
+  font-size: 15px;
+  margin-bottom: 14px;
+}
+.promise {
+  border: 1px solid #a5d6a7;
+  background: var(--green-soft);
+  color: var(--green);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-weight: 600;
+  font-size: 14px;
+  margin-bottom: 14px;
+}
+.price-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.price-chip {
+  border: 1px solid #d7d7d7;
+  border-radius: 9px;
+  padding: 9px 11px;
+  font-size: 14px;
+  background: #fff;
+}
+.field { margin-bottom: 12px; }
+.label {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.input {
+  width: 100%;
+  border: 2px solid #d7dde0;
+  border-radius: 10px;
+  padding: 13px 14px;
+  font-size: 16px;
+}
+.input:focus {
+  outline: none;
+  border-color: var(--green-mid);
+}
+.btn {
+  width: 100%;
+  border: none;
+  border-radius: 10px;
+  padding: 14px 16px;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.btn:disabled { opacity: 0.6; cursor: not-allowed; }
+.btn-primary { background: var(--green); color: #fff; }
+.btn-primary:hover { background: #155826; }
+.btn-secondary {
+  background: #fff;
+  color: var(--green);
+  border: 2px solid var(--green);
+}
+.btn-ghost {
+  background: transparent;
+  color: var(--muted);
+  border: none;
+  text-align: left;
+  padding: 0;
+  font-size: 14px;
+  margin-bottom: 8px;
+  cursor: pointer;
+}
+.meta {
+  font-size: 12px;
+  color: #4c5f66;
+  text-align: center;
+  margin-top: 10px;
+}
+.tip {
+  font-size: 13px;
+  color: #333;
+  background: var(--warn);
+  border: 1px solid var(--warn-border);
+  border-radius: 8px;
+  padding: 9px 11px;
+  margin-bottom: 10px;
+}
+.map { width: 100%; height: 360px; border-radius: 10px; border: 2px solid #d9d9d9; }
+.roof-box {
+  border: 2px solid var(--green);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-top: 10px;
+  background: #fff;
+}
+.roof-box strong { color: var(--green); }
+.inline-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 14px;
+  padding: 3px 0;
+}
+.orientation-info {
+  border: 1px solid #c8e6c9;
+  background: #f1f8e9;
+  border-radius: 8px;
+  padding: 9px 11px;
+  font-size: 14px;
+  margin-bottom: 10px;
+}
+.segment-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.segment-grid.cols3 { grid-template-columns: 1fr 1fr 1fr; }
+.segment button,
+.segment label {
+  width: 100%;
+  border: 2px solid #dce2e5;
+  border-radius: 9px;
+  background: #fff;
+  padding: 11px 8px;
+  font-size: 14px;
+  cursor: pointer;
+  text-align: center;
+  min-height: 54px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 3px;
+}
+.segment input { display: none; }
+.segment input:checked + label,
+.segment button.active {
+  border-color: var(--green-mid);
+  background: var(--green-soft);
+  color: var(--green);
+  font-weight: 600;
+}
+.unknown {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 8px;
+}
+.loading { text-align: center; padding: 22px 0; }
+.spinner {
+  width: 38px;
+  height: 38px;
+  border: 4px solid #e0e0e0;
+  border-top-color: var(--green);
+  border-radius: 50%;
+  margin: 0 auto 10px;
+  animation: spin 0.8s linear infinite;
+}
 @keyframes spin { to { transform: rotate(360deg); } }
-.sim-loading-text { font-size: 14px; color: var(--gray); }
-.sim-error { background: #ffebee; border: 1.5px solid #ef9a9a; color: #c62828; border-radius: 8px; padding: 10px 14px; font-size: 13px; margin-top: 10px; display: none; }
-.sim-error.visible { display: block; }
-.sim-confirm { text-align: center; padding: 16px 0; }
-.sim-confirm-icon { font-size: 56px; margin-bottom: 12px; }
-.sim-confirm-title { font-size: 22px; font-weight: 700; color: var(--green); margin-bottom: 8px; }
-.sim-confirm-text { font-size: 15px; color: #555; line-height: 1.6; }
-.sim-confirm-callback { background: var(--green-light); border-radius: 9px; padding: 14px 16px; margin: 16px 0; font-size: 14px; color: var(--green); font-weight: 500; display: none; }
-.sim-orientation-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.sim-ori-btn { padding: 14px 10px; border: 2px solid #e0e0e0; border-radius: 10px; background: white; cursor: pointer; text-align: center; font-size: 14px; font-weight: 500; transition: border-color .15s, background .15s; }
-.sim-ori-btn:hover, .sim-ori-btn.selected { border-color: var(--green); background: var(--green-light); color: var(--green); }
-.ori-dir { font-size: 16px; display: block; }
-.ori-deg { font-size: 11px; color: var(--gray); display: block; margin-top: 2px; }
-.sim-ori-btn.selected .ori-deg { color: var(--green); }
-@media (max-width: 420px) { .sim-radio-group { grid-template-columns: 1fr 1fr; } .sim-result-grid { grid-template-columns: 1fr; } }
-/* ===== ARROW ORIENTATION ===== */
-.ori-panel { background:#fff8e1;border:2px solid #f9a825;border-radius:10px;padding:14px 16px;margin-top:12px;display:none; }
-.ori-panel-title { font-size:13px;font-weight:700;color:#e65100;margin-bottom:8px; }
-.ori-live { background:white;border:1px solid #ffe082;border-radius:8px;padding:10px 14px;margin-bottom:10px;display:flex;gap:16px; }
-.ori-live-item { flex:1;text-align:center; }
-.ori-live-label { font-size:11px;color:#888;display:block;margin-bottom:2px; }
-.ori-live-value { font-size:18px;font-weight:800;color:#e65100; }
-.ori-btns { display:flex;gap:8px; }
-.ori-btns .sim-btn-secondary { padding:11px 14px;font-size:13px;flex:0 0 auto; }
-.ori-tip { font-size:12px;color:#555;background:#fffde7;border-radius:6px;padding:8px 12px;margin-bottom:10px;display:flex;align-items:flex-start;gap:6px; }
+.result-hero {
+  background: var(--green);
+  color: #fff;
+  border-radius: 10px;
+  padding: 18px 14px;
+  text-align: center;
+  margin-bottom: 10px;
+}
+.result-hero .kwh {
+  font-size: 38px;
+  line-height: 1;
+  font-weight: 800;
+}
+.result-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.result-box {
+  background: #fff;
+  border-radius: 10px;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.08);
+  padding: 12px;
+  text-align: center;
+}
+.result-box .v {
+  color: var(--green);
+  font-size: 20px;
+  font-weight: 800;
+}
+.price-stack {
+  border: 2px solid var(--gold);
+  background: #fff8e1;
+  border-radius: 10px;
+  padding: 12px;
+  margin-bottom: 10px;
+}
+.price-stack .line {
+  display: flex;
+  justify-content: space-between;
+  padding: 4px 0;
+  font-size: 15px;
+}
+.price-stack .line strong { color: #e65100; }
+.disclaimer {
+  font-size: 11px;
+  color: var(--muted);
+  text-align: center;
+  line-height: 1.45;
+  margin-bottom: 12px;
+}
+.collapse {
+  border-radius: 10px;
+  border: 1px solid #dfe6e9;
+  background: #fff;
+  margin-top: 10px;
+}
+.collapse-btn {
+  width: 100%;
+  padding: 12px 13px;
+  text-align: left;
+  border: none;
+  background: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.collapse-body { padding: 0 13px 12px; display: none; }
+.collapse.open .collapse-body { display: block; }
+.small-note {
+  font-size: 12px;
+  color: #48606a;
+  margin-top: 8px;
+}
+.error {
+  display: none;
+  font-size: 13px;
+  color: #b71c1c;
+  border: 1px solid #ef9a9a;
+  background: #ffebee;
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin-top: 8px;
+}
+.error.visible { display: block; }
+.confirm {
+  text-align: center;
+  padding: 18px 6px;
+}
+.confirm h2 {
+  color: var(--green);
+  font-size: 24px;
+  margin: 6px 0 8px;
+}
+.hidden { display: none; }
+@media (max-width: 430px) {
+  .title { font-size: 24px; }
+  .result-grid { grid-template-columns: 1fr; }
+  .segment-grid.cols3 { grid-template-columns: 1fr; }
+  .segment-grid { grid-template-columns: 1fr 1fr; }
+}
 </style>
 </head>
 <body>
-
-<header class="sim-header">
-  <div class="sim-logo">
-    <img src="/assets/logo-officiel.jpg" alt="Logo SCTD" style="height:38px;width:auto;border-radius:6px;object-fit:contain;background:white;padding:2px 4px;">
-    <div class="sim-logo-text"><strong>SCTD Solaire</strong><small>Simulateur gratuit</small></div>
+<header class="header">
+  <div class="header-row">
+    <div class="brand">
+      <img src="/assets/logo-officiel.jpg" alt="Logo SCTD">
+      <div><strong>SCTD Solaire</strong><small>Simulateur gratuit</small></div>
+    </div>
   </div>
-  <div class="sim-step-badge" id="step-badge">Étape 1/8</div>
+  <div class="progress"><div id="progress-fill" class="progress-fill"></div></div>
 </header>
-<div class="sim-progress"><div class="sim-progress-fill" id="progress-fill" style="width:12%"></div></div>
 
-<div class="sim-wrap">
-
-<!-- ÉCRAN 1 : BIENVENUE -->
-<div class="sim-screen active" id="screen-1">
-  <div class="sim-card">
-    <span class="sim-section-icon">☀️</span>
-    <div class="sim-welcome-badge">23 ans d'expérience</div>
-    <h1 class="sim-card-title">Bienvenue chez SCTD</h1>
-    <p class="sim-welcome-text">Votre simulation est <strong>100 % gratuite et sans engagement</strong>.<br><br>SCTD est une entreprise familiale composée de techniciens et d'ingénieurs. Notre approche est technique et personnalisée afin de vous conseiller au mieux sur votre projet solaire.</p>
-    <div class="sim-confidentiality">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>
-      <span><strong>Confidentialité garantie.</strong> Vos coordonnées restent strictement confidentielles et ne sont utilisées qu'en interne par SCTD. Aucune revente ni démarchage tiers.</span>
-    </div>
-    <button class="sim-btn sim-btn-primary" onclick="goTo(2)">COMMENCER MA SIMULATION GRATUITE ›</button>
-  </div>
-</div>
-
-<!-- ÉCRAN 2 : ADRESSE -->
-<div class="sim-screen" id="screen-2">
-  <button class="sim-btn-back" onclick="goTo(1)">← Retour</button>
-  <div class="sim-card">
-    <span class="sim-section-icon">📍</span>
-    <h2 class="sim-card-title">Indiquez l'adresse de votre projet</h2>
-    <p class="sim-card-sub">Nous allons afficher votre maison sur une carte satellite pour identifier votre toiture.</p>
-    <div class="sim-field">
-      <label class="sim-label" for="address-input">Adresse complète</label>
-      <input class="sim-input" type="text" id="address-input" placeholder="12 rue des Fleurs, 69003 Lyon" autocomplete="street-address">
-      <div class="sim-error" id="address-error">Adresse introuvable. Vérifiez la saisie et réessayez.</div>
-    </div>
-    <button class="sim-btn sim-btn-primary" id="btn-geocode" onclick="geocodeAddress()">AFFICHER MA MAISON ›</button>
-  </div>
-</div>
-
-<!-- ÉCRAN 3 : CARTE SATELLITE -->
-<div class="sim-screen" id="screen-3">
-  <button class="sim-btn-back" onclick="goTo(2)">← Retour</button>
-  <div class="sim-card">
-    <span class="sim-section-icon">🛰</span>
-    <h2 class="sim-card-title">Cliquez sur votre toiture</h2>
-    <div class="sim-map-tip"><span style="font-size:16px;flex-shrink:0">👆</span><span>Zoomez si nécessaire, puis <strong>cliquez simplement sur le pan de toiture</strong> que vous souhaitez équiper.</span></div>
-    <div id="sim-map"></div>
-
-    <!-- PANEL ORIENTATION FLÈCHE (affiché après clic toiture) -->
-    <div class="ori-panel" id="ori-panel">
-      <div class="ori-panel-title">Dans quel sens regarde votre toiture ?</div>
-      <div class="ori-tip">
-        <span style="font-size:16px;flex-shrink:0">&#11015;&#65039;</span>
-        <span>Faites glisser la pointe orange <strong>du haut vers le bas du pan</strong>, dans le sens où l’eau s’écoule.</span>
+<div class="wrap">
+  <section id="screen-1" class="screen active">
+    <div class="card">
+      <h1 class="title">Combien votre toiture peut-elle produire ? ☀️</h1>
+      <p class="subtitle">Découvrez gratuitement votre production solaire et le prix estimé de votre installation.</p>
+      <div class="promise">Aucune coordonnée demandée pour voir votre résultat.</div>
+      <div class="price-grid">
+        <div class="price-chip"><strong>6 kWc</strong> — à partir de <strong>7 990 € TTC</strong></div>
+        <div class="price-chip"><strong>9 kWc</strong> — à partir de <strong>10 990 € TTC</strong></div>
       </div>
-      <div class="ori-live">
-        <div class="ori-live-item"><span class="ori-live-label">Direction</span><span class="ori-live-value" id="arrow-label">—</span></div>
-        <div class="ori-live-item"><span class="ori-live-label">Azimut</span><span class="ori-live-value" id="arrow-azimuth">—</span></div>
+      <div class="field">
+        <label class="label" for="address-input">Adresse de votre projet</label>
+        <input id="address-input" class="input" type="text" placeholder="Ex : 12 rue des Lilas, 69003 Lyon" autocomplete="street-address">
+        <div id="address-error" class="error">Adresse introuvable. Vérifiez la saisie et réessayez.</div>
       </div>
-      <div class="ori-btns">
-        <button class="sim-btn sim-btn-secondary" onclick="resetArrow()">↺ Recommencer</button>
-        <button class="sim-btn sim-btn-primary" style="flex:1" id="btn-validate-orientation" onclick="validateOrientation()">VALIDER CETTE ORIENTATION ›</button>
+      <button id="btn-geocode" class="btn btn-primary" type="button" onclick="geocodeAddress()">VOIR MA MAISON</button>
+      <div class="meta">SCTD — SARL familiale<br>23 ans d’expérience<br>Simulation gratuite et sans engagement</div>
+    </div>
+  </section>
+
+  <section id="screen-2" class="screen">
+    <button class="btn-ghost" type="button" onclick="goTo(1)">← Retour</button>
+    <div class="card">
+      <h2 class="title" style="font-size:24px;">Votre maison</h2>
+      <p class="tip">Cliquez sur le pan de toiture à équiper.</p>
+      <div id="sim-map" class="map"></div>
+      <div id="roof-box" class="roof-box hidden">
+        <div class="inline-row"><span>Orientation</span><strong id="roof-orientation">—</strong></div>
+        <div class="inline-row"><span>Inclinaison</span><strong id="roof-pitch">30°</strong></div>
       </div>
-      <button class="sim-btn-back" style="margin-top:8px" onclick="resetToRoofClick()">← Choisir un autre pan</button>
-    </div>
 
-    <div id="roof-detected" class="sim-roof-info" style="display:none;">
-      <div class="sim-roof-info-title">✓ Toiture détectée</div>
-      <div class="sim-roof-row"><span>Orientation</span><span class="rv" id="roof-orientation">—</span></div>
-      <div class="sim-roof-row"><span>Inclinaison</span><span class="rv" id="roof-pitch">—</span></div>
-    </div>
-    <div style="margin-top:14px;display:flex;gap:10px;flex-direction:column;">
-      <button class="sim-btn sim-btn-primary" id="btn-confirm-roof" disabled onclick="goTo(4)">CONTINUER AVEC CETTE TOITURE ›</button>
-      <button class="sim-btn sim-btn-secondary" id="btn-manual-orientation" style="display:none;" onclick="goTo('3b')">Saisir l'orientation manuellement</button>
-    </div>
-  </div>
-</div>
+      <div id="orientation-detected" class="orientation-info hidden"></div>
+      <button id="btn-edit-orientation" class="btn btn-secondary hidden" type="button" onclick="toggleOrientationChoices(true)">Modifier</button>
 
-<!-- ÉCRAN 3b : ORIENTATION MANUELLE -->
-<div class="sim-screen" id="screen-3b">
-  <button class="sim-btn-back" onclick="goTo(3)">← Retour</button>
-  <div class="sim-card">
-    <span class="sim-section-icon">🧭</span>
-    <h2 class="sim-card-title">Orientation de votre toiture</h2>
-    <p class="sim-card-sub">Vers quelle direction votre toiture est-elle principalement orientée ?</p>
-    <div class="sim-orientation-grid">
-      <button class="sim-ori-btn" onclick="selectOrientation(180,'Sud',this)"><span class="ori-dir">⬇ Sud</span><span class="ori-deg">180°</span></button>
-      <button class="sim-ori-btn" onclick="selectOrientation(135,'Sud-Est',this)"><span class="ori-dir">↘ Sud-Est</span><span class="ori-deg">135°</span></button>
-      <button class="sim-ori-btn" onclick="selectOrientation(225,'Sud-Ouest',this)"><span class="ori-dir">↙ Sud-Ouest</span><span class="ori-deg">225°</span></button>
-      <button class="sim-ori-btn" onclick="selectOrientation(90,'Est',this)"><span class="ori-dir">➡ Est</span><span class="ori-deg">90°</span></button>
-      <button class="sim-ori-btn" onclick="selectOrientation(270,'Ouest',this)"><span class="ori-dir">⬅ Ouest</span><span class="ori-deg">270°</span></button>
-      <button class="sim-ori-btn" onclick="selectOrientation(0,'Nord',this)"><span class="ori-dir">⬆ Nord</span><span class="ori-deg">0°</span></button>
-    </div>
-    <div class="sim-field" style="margin-top:14px;">
-      <label class="sim-label">Inclinaison estimée</label>
-      <div class="sim-radio-group cols3">
-        <div class="sim-radio-opt"><input type="radio" name="pitch-manual" id="p15" value="15"><label for="p15"><span class="opt-icon">📐</span>Faible ~15°</label></div>
-        <div class="sim-radio-opt"><input type="radio" name="pitch-manual" id="p30" value="30" checked><label for="p30"><span class="opt-icon">📐</span>Normale ~30°</label></div>
-        <div class="sim-radio-opt"><input type="radio" name="pitch-manual" id="p45" value="45"><label for="p45"><span class="opt-icon">📐</span>Forte ~45°</label></div>
+      <div id="orientation-choices" class="hidden" style="margin-top:10px;">
+        <div class="segment-grid">
+          <div class="segment"><button type="button" onclick="selectOrientationPreset(180,'Sud', this)">Sud</button></div>
+          <div class="segment"><button type="button" onclick="selectOrientationPreset(135,'Sud-Est', this)">Sud-Est</button></div>
+          <div class="segment"><button type="button" onclick="selectOrientationPreset(225,'Sud-Ouest', this)">Sud-Ouest</button></div>
+          <div class="segment"><button type="button" onclick="selectOrientationPreset(90,'Est', this)">Est</button></div>
+          <div class="segment"><button type="button" onclick="selectOrientationPreset(270,'Ouest', this)">Ouest</button></div>
+          <div class="segment"><button type="button" onclick="selectOrientationPreset(180,'Je ne sais pas', this, true)">Je ne sais pas</button></div>
+        </div>
+        <div class="unknown">Si "Je ne sais pas", l’orientation utilisée est Sud (180°) pour une estimation non bloquante.</div>
+      </div>
+
+      <div style="margin-top:12px; display:flex; gap:8px; flex-direction:column;">
+        <button id="btn-confirm-roof" class="btn btn-primary" type="button" disabled onclick="goTo(3)">CONTINUER</button>
       </div>
     </div>
-    <button class="sim-btn sim-btn-primary" id="btn-confirm-manual" disabled onclick="confirmManualOrientation()">CONFIRMER CETTE ORIENTATION ›</button>
-  </div>
-</div>
+  </section>
 
-<!-- ÉCRAN 4 : CONSOMMATION + PHASE -->
-<div class="sim-screen" id="screen-4">
-  <button class="sim-btn-back" onclick="goTo(3)">← Retour</button>
-  <div class="sim-card">
-    <span class="sim-section-icon">⚡</span>
-    <h2 class="sim-card-title">Votre consommation électrique</h2>
-    <p class="sim-card-sub">Visible sur votre facture EDF / Engie (rubrique « Consommation annuelle »).</p>
-    <div class="sim-field">
-      <label class="sim-label" for="consumption-input">kWh par an</label>
-      <input class="sim-input" type="number" id="consumption-input" placeholder="Ex : 5 500" min="500" max="30000">
-      <p class="sim-input-note">Moyenne française : 4 000–7 000 kWh/an pour une maison.</p>
-    </div>
-    <p class="sim-label" style="margin-bottom:8px;">Sélection rapide :</p>
-    <div class="consumption-quick">
-      <button class="consumption-btn" onclick="setConsumption(4000)">4 000 kWh</button>
-      <button class="consumption-btn" onclick="setConsumption(5500)">5 500 kWh</button>
-      <button class="consumption-btn" onclick="setConsumption(7000)">7 000 kWh</button>
-      <button class="consumption-btn" onclick="setConsumption(10000)">10 000 kWh</button>
-      <button class="consumption-btn" onclick="setConsumption(15000)">15 000 kWh</button>
-    </div>
-  </div>
-  <div class="sim-card">
-    <h3 class="sim-label" style="font-size:15px;margin-bottom:12px;">Installation électrique</h3>
-    <div class="sim-radio-group cols3">
-      <div class="sim-radio-opt"><input type="radio" name="phasing" id="p-mono" value="mono" checked><label for="p-mono"><span class="opt-icon">🔌</span>Monophasé</label></div>
-      <div class="sim-radio-opt"><input type="radio" name="phasing" id="p-tri" value="tri"><label for="p-tri"><span class="opt-icon">⚡</span>Triphasé</label></div>
-      <div class="sim-radio-opt"><input type="radio" name="phasing" id="p-unk" value="unknown"><label for="p-unk"><span class="opt-icon">❓</span>Je ne sais pas</label></div>
-    </div>
-  </div>
-  <button class="sim-btn sim-btn-primary" onclick="goTo(5)">CONTINUER ›</button>
-</div>
+  <section id="screen-3" class="screen">
+    <button class="btn-ghost" type="button" onclick="goTo(2)">← Retour</button>
+    <div class="card">
+      <h2 class="title" style="font-size:24px;">Configuration rapide</h2>
+      <p class="subtitle">Quelques réponses pour calculer votre estimation.</p>
 
-<!-- ÉCRAN 5 : TYPE TOITURE + BATTERIE -->
-<div class="sim-screen" id="screen-5">
-  <button class="sim-btn-back" onclick="goTo(4)">← Retour</button>
-  <div class="sim-card">
-    <span class="sim-section-icon">🏠</span>
-    <h2 class="sim-card-title">Type de couverture</h2>
-    <div class="sim-radio-group">
-      <div class="sim-radio-opt"><input type="radio" name="rooftype" id="rt-tuile" value="tuile" checked><label for="rt-tuile"><span class="opt-icon">🧱</span><span>Tuile</span><span class="opt-note">+0 €</span></label></div>
-      <div class="sim-radio-opt"><input type="radio" name="rooftype" id="rt-ardoise" value="ardoise"><label for="rt-ardoise"><span class="opt-icon">🏔</span><span>Ardoise</span><span class="opt-note">+300 €</span></label></div>
-      <div class="sim-radio-opt"><input type="radio" name="rooftype" id="rt-plat" value="toitPlat"><label for="rt-plat"><span class="opt-icon">🏢</span><span>Toit plat</span><span class="opt-note">+1 000 €</span></label></div>
-      <div class="sim-radio-opt"><input type="radio" name="rooftype" id="rt-sol" value="sol"><label for="rt-sol"><span class="opt-icon">🌱</span><span>Au sol</span><span class="opt-note">+1 000 €</span></label></div>
-    </div>
-  </div>
-  <div class="sim-card">
-    <span class="sim-section-icon">🔋</span>
-    <h2 class="sim-card-title">Batterie de stockage</h2>
-    <div class="sim-radio-group">
-      <div class="sim-radio-opt"><input type="radio" name="battery" id="b-no" value="false" checked><label for="b-no"><span class="opt-icon">☀️</span><span>Sans batterie</span><span class="opt-note">Installation standard</span></label></div>
-      <div class="sim-radio-opt"><input type="radio" name="battery" id="b-yes" value="true"><label for="b-yes"><span class="opt-icon">🔋</span><span>Avec batterie</span><span class="opt-note">15,36 kWh incluse</span></label></div>
-    </div>
-  </div>
-  <button class="sim-btn sim-btn-primary" onclick="runSimulation()">CALCULER MON ESTIMATION ›</button>
-</div>
+      <div class="field">
+        <label class="label">Votre consommation annuelle</label>
+        <div class="segment-grid cols3" id="consumption-grid">
+          <div class="segment"><button type="button" onclick="pickConsumption(4000, this)">4 000 kWh</button></div>
+          <div class="segment"><button type="button" onclick="pickConsumption(5500, this)">5 500 kWh</button></div>
+          <div class="segment"><button type="button" onclick="pickConsumption(7000, this)">7 000 kWh</button></div>
+          <div class="segment"><button type="button" onclick="pickConsumption(10000, this)">10 000 kWh</button></div>
+          <div class="segment"><button type="button" onclick="pickConsumption(15000, this)">15 000 kWh</button></div>
+          <div class="segment"><button type="button" onclick="pickConsumption(5500, this, true)">Je ne sais pas</button></div>
+        </div>
+        <div class="unknown">"Je ne sais pas" utilise 5 500 kWh/an pour l’estimation.</div>
+      </div>
 
-<!-- ÉCRAN 6 : CALCUL -->
-<div class="sim-screen" id="screen-6">
-  <div class="sim-card">
-    <div class="sim-loading">
-      <div class="sim-spinner"></div>
-      <p class="sim-loading-text"><strong>Calcul en cours…</strong><br>Interrogation des données solaires (PVGIS)<br>pour votre adresse et votre toiture.</p>
-    </div>
-  </div>
-</div>
+      <div class="field">
+        <label class="label" for="consumption-input">Saisie manuelle (facultatif)</label>
+        <input id="consumption-input" class="input" type="number" min="500" max="30000" value="5500" placeholder="Ex : 5500">
+      </div>
 
-<!-- ÉCRAN 7 : RÉSULTATS -->
-<div class="sim-screen" id="screen-7">
-  <div class="sim-result-hero">
-    <div class="sim-result-hero-label">Production annuelle estimée</div>
-    <div class="sim-result-hero-value" id="res-production">—</div>
-    <div class="sim-result-hero-unit">kWh / an</div>
-  </div>
-  <div class="sim-result-grid">
-    <div class="sim-result-box">
-      <div class="sim-result-box-label">Économie potentielle annuelle</div>
-      <div class="sim-result-box-value" id="res-saving">—</div>
-      <div class="sim-result-box-unit">€ / an</div>
-    </div>
-    <div class="sim-result-box">
-      <div class="sim-result-box-label">Puissance / Panneaux</div>
-      <div class="sim-result-box-value" id="res-power">—</div>
-      <div class="sim-result-box-unit">kWc · <span id="res-panels">—</span> panneaux</div>
-    </div>
-  </div>
-  <div class="sim-result-grid">
-    <div class="sim-result-box">
-      <div class="sim-result-box-label">Orientation</div>
-      <div class="sim-result-box-value" style="font-size:16px;" id="res-azimuth">—</div>
-    </div>
-    <div class="sim-result-box">
-      <div class="sim-result-box-label">Inclinaison</div>
-      <div class="sim-result-box-value" style="font-size:16px;" id="res-tilt">—</div>
-    </div>
-  </div>
-  <div class="sim-result-price">
-    <div style="font-size:13px;color:#666;margin-bottom:4px;">Prix estimatif du projet TTC</div>
-    <div class="sim-result-price-value" id="res-price">—</div>
-    <div class="sim-result-price-note" id="res-price-note"></div>
-  </div>
-  <div class="sim-result-config">
-    <div class="sim-result-config-row" id="res-config-tags"></div>
-  </div>
-  <div class="sim-disclaimer">
-    Économie potentielle calculée sur la base de <strong>0,24 €/kWh</strong> de valeur de l'énergie produite.<br>
-    <strong>Estimation indicative</strong> sous réserve de validation technique (toiture, raccordement, conditions de pose).
-  </div>
-  <div style="height:14px;"></div>
-  <button class="sim-btn sim-btn-primary" onclick="goTo(8)">RECEVOIR MON ÉTUDE DÉTAILLÉE GRATUITE ›</button>
-  <button class="sim-btn sim-btn-secondary" style="margin-top:10px;" onclick="goTo(4)">← Modifier ma configuration</button>
-</div>
+      <div class="field">
+        <label class="label">Type de toiture</label>
+        <div class="segment-grid">
+          <div class="segment"><input type="radio" name="roofType" id="rt-tuile" value="tuile" checked><label for="rt-tuile">Tuile</label></div>
+          <div class="segment"><input type="radio" name="roofType" id="rt-ardoise" value="ardoise"><label for="rt-ardoise">Ardoise</label></div>
+          <div class="segment"><input type="radio" name="roofType" id="rt-flat" value="toitPlat"><label for="rt-flat">Toit plat</label></div>
+          <div class="segment"><input type="radio" name="roofType" id="rt-unk" value="tuile"><label for="rt-unk">Autre / Je ne sais pas</label></div>
+        </div>
+      </div>
 
-<!-- ÉCRAN 8 : COORDONNÉES -->
-<div class="sim-screen" id="screen-8">
-  <button class="sim-btn-back" onclick="goTo(7)">← Voir mon estimation</button>
-  <div class="sim-card">
-    <span class="sim-section-icon">📋</span>
-    <h2 class="sim-card-title">Recevoir votre étude solaire gratuite</h2>
-    <p class="sim-card-sub">Un technicien SCTD vous contacte pour vous présenter une étude personnalisée et un devis détaillé, sans engagement.</p>
-    <!-- honeypot anti-bot : masqué visuellement, ne doit pas être rempli par un humain -->
-    <div style="position:absolute;left:-9999px;opacity:0;pointer-events:none;" aria-hidden="true">
-      <input type="text" id="hp-website" name="website" tabindex="-1" autocomplete="off">
-    </div>
-    <div class="sim-field"><label class="sim-label" for="f-prenom">Prénom *</label><input class="sim-input" type="text" id="f-prenom" placeholder="Jean" autocomplete="given-name"></div>
-    <div class="sim-field"><label class="sim-label" for="f-nom">Nom *</label><input class="sim-input" type="text" id="f-nom" placeholder="Dupont" autocomplete="family-name"></div>
-    <div class="sim-field"><label class="sim-label" for="f-tel">Téléphone *</label><input class="sim-input" type="tel" id="f-tel" placeholder="06 12 34 56 78" autocomplete="tel"></div>
-    <div class="sim-field"><label class="sim-label" for="f-email">Email</label><input class="sim-input" type="email" id="f-email" placeholder="jean.dupont@email.fr" autocomplete="email"></div>
-    <div class="sim-checkbox-row" onclick="toggleCallback()">
-      <input type="checkbox" id="callback-check" onclick="event.stopPropagation()">
-      <span>📞 Je souhaite être <strong>rappelé par un technicien SCTD</strong> pour affiner mon devis et étudier les possibilités techniques de mon projet — <em>environ 10 à 15 min</em>, sans engagement.</span>
-    </div>
-    <div class="sim-error" id="submit-error">Veuillez renseigner prénom, nom et téléphone.</div>
-    <button class="sim-btn sim-btn-primary" onclick="submitProspect()">RECEVOIR MON ÉTUDE SOLAIRE GRATUITE →</button>
-    <p style="font-size:11px;color:#999;text-align:center;margin-top:12px;">Vos données sont utilisées uniquement par SCTD pour vous recontacter.</p>
-  </div>
-</div>
+      <div class="field">
+        <label class="label">Type d’installation électrique</label>
+        <div class="segment-grid">
+          <div class="segment"><input type="radio" name="phasing" id="ph-mono" value="mono"><label for="ph-mono">Monophasé</label></div>
+          <div class="segment"><input type="radio" name="phasing" id="ph-tri" value="tri"><label for="ph-tri">Triphasé</label></div>
+          <div class="segment"><input type="radio" name="phasing" id="ph-unk" value="unknown" checked><label for="ph-unk">Je ne sais pas</label></div>
+        </div>
+      </div>
 
-<!-- ÉCRAN 9 : CONFIRMATION -->
-<div class="sim-screen" id="screen-9">
-  <div class="sim-card">
-    <div class="sim-confirm">
-      <div class="sim-confirm-icon">✅</div>
-      <h2 class="sim-confirm-title">Demande envoyée !</h2>
-      <p class="sim-confirm-text">Merci <strong id="confirm-name"></strong>, votre demande a bien été transmise à l'équipe SCTD.<br>Un technicien vous contactera prochainement.</p>
-      <div class="sim-confirm-callback" id="confirm-callback-msg">📞 Un membre de notre équipe technique vous rappellera <strong>sous 24 h</strong>.</div>
-      <div class="sim-result-config" style="margin-top:16px;" id="confirm-summary"></div>
+      <button class="btn btn-primary" type="button" onclick="runSimulation()">CALCULER MON ESTIMATION GRATUITE</button>
     </div>
-  </div>
-</div>
+  </section>
 
-</div><!-- /sim-wrap -->
+  <section id="screen-4" class="screen">
+    <div class="card">
+      <div class="loading">
+        <div class="spinner"></div>
+        <p><strong>Calcul en cours…</strong><br><span class="small-note">Interrogation des données solaires (PVGIS)</span></p>
+      </div>
+    </div>
+  </section>
+
+  <section id="screen-5" class="screen">
+    <div class="result-hero">
+      <div style="font-size:13px;opacity:0.9;text-transform:uppercase;letter-spacing:0.4px;">Production annuelle estimée</div>
+      <div class="kwh" id="res-production">—</div>
+      <div style="font-size:15px;opacity:0.92;">kWh/an</div>
+    </div>
+
+    <div class="result-grid">
+      <div class="result-box">
+        <div style="font-size:12px;color:#607d8b;">Économie potentielle annuelle</div>
+        <div class="v" id="res-saving">—</div>
+        <div style="font-size:12px;color:#607d8b;">€/an</div>
+      </div>
+      <div class="result-box">
+        <div style="font-size:12px;color:#607d8b;">Puissance recommandée</div>
+        <div class="v"><span id="res-power">—</span> kWc</div>
+        <div style="font-size:12px;color:#607d8b;"><span id="res-panels">—</span> panneaux</div>
+      </div>
+      <div class="result-box">
+        <div style="font-size:12px;color:#607d8b;">Orientation</div>
+        <div class="v" style="font-size:16px;" id="res-azimuth">—</div>
+      </div>
+      <div class="result-box">
+        <div style="font-size:12px;color:#607d8b;">Inclinaison</div>
+        <div class="v" style="font-size:16px;" id="res-tilt">—</div>
+      </div>
+    </div>
+
+    <div class="price-stack">
+      <div class="line"><span>6 kWc</span><strong>7 990 € TTC</strong></div>
+      <div class="line"><span>9 kWc</span><strong>10 990 € TTC</strong></div>
+      <div class="line" style="border-top:1px solid #ffd180;margin-top:4px;padding-top:8px;"><span>Prix estimatif TTC (votre cas)</span><strong id="res-price">—</strong></div>
+      <div id="res-price-note" style="margin-top:4px;font-size:11px;color:#607d8b;"></div>
+    </div>
+
+    <div id="res-config-tags" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;"></div>
+
+    <div class="disclaimer">Estimation indicative. Production PVGIS réel lorsque disponible. Valeur énergie utilisée : 0,24 €/kWh.</div>
+
+    <div class="collapse" id="battery-collapse">
+      <button class="collapse-btn" type="button" onclick="toggleBatteryOption()">Souhaitez-vous également étudier une solution avec batterie ?</button>
+      <div class="collapse-body">
+        <button class="btn btn-secondary" type="button" onclick="enableBatteryAndRecalculate()">VOIR L’OPTION BATTERIE 15,36 kWh</button>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:10px;">
+      <h3 style="font-size:20px;color:var(--green);margin-bottom:8px;">Ce projet vous intéresse ?</h3>
+      <p class="subtitle" style="margin-bottom:10px;">Un technicien SCTD peut vérifier gratuitement cette estimation avec vous et répondre à vos questions.</p>
+
+      <div class="field"><label class="label" for="f-prenom">Prénom *</label><input id="f-prenom" class="input" type="text" placeholder="Jean" autocomplete="given-name"></div>
+      <div class="field"><label class="label" for="f-tel">Téléphone *</label><input id="f-tel" class="input" type="tel" placeholder="06 12 34 56 78" autocomplete="tel"></div>
+
+      <div class="field"><label class="label" for="f-nom">Nom (facultatif)</label><input id="f-nom" class="input" type="text" placeholder="Dupont" autocomplete="family-name"></div>
+      <div class="field"><label class="label" for="f-email">Email (facultatif)</label><input id="f-email" class="input" type="email" placeholder="jean@email.fr" autocomplete="email"></div>
+
+      <label style="display:flex;align-items:flex-start;gap:8px;background:#f1f8e9;border:1px solid #c8e6c9;padding:10px;border-radius:8px;margin-bottom:10px;">
+        <input id="callback-check" type="checkbox" style="margin-top:2px;">
+        <span style="font-size:13px;color:#2e7d32;">Je souhaite être rappelé sous 24 h par un technicien SCTD.</span>
+      </label>
+
+      <div id="submit-error" class="error">Veuillez renseigner prénom et téléphone.</div>
+      <button class="btn btn-primary" type="button" onclick="submitProspect()">RECEVOIR MON ÉTUDE GRATUITE</button>
+      <p class="small-note">Vos coordonnées restent confidentielles et sont utilisées uniquement par SCTD pour votre demande.</p>
+    </div>
+  </section>
+
+  <section id="screen-6" class="screen">
+    <div class="card confirm">
+      <div style="font-size:54px;">✅</div>
+      <h2>Demande envoyée !</h2>
+      <p id="confirm-text">Votre demande a bien été transmise à l’équipe SCTD.</p>
+      <div id="confirm-summary" class="card" style="box-shadow:none;border:1px solid #e0e0e0;text-align:left;margin-top:12px;"></div>
+    </div>
+  </section>
+</div>
 
 <script type="module">
 import {
-  calculateSolarProduction, recommendPower, panelCountForPower, getPriceTtc,
-  azimuthToLabel, SCTD_DEFAULT_PANEL_WP, SCTD_SYSTEM_LOSS_PERCENT, SIMULATOR_ENERGY_VALUE_EUR_PER_KWH,
+  calculateSolarProduction,
+  recommendPower,
+  panelCountForPower,
+  getPriceTtc,
+  azimuthToLabel,
+  SCTD_DEFAULT_PANEL_WP,
+  SCTD_SYSTEM_LOSS_PERCENT,
+  SIMULATOR_ENERGY_VALUE_EUR_PER_KWH,
 } from "/js/shared/SolarProductionEngine.js";
 
-// ============================================================
-// ÉTAT
-const S = { welcomeCallback:false, address:null, lat:null, lng:null, azimuthDeg:180, azimuthLabel:"Sud", tiltDeg:30, roofSurface:null, orientationSource:"default", consumption:5500, phasing:"mono", roofType:"tuile", batteryEnabled:false, result:null, callbackRequested:false, utmSource:null, utmCampaign:null };
-const urlP = new URLSearchParams(window.location.search);
-S.utmSource = urlP.get("utm_source"); S.utmCampaign = urlP.get("utm_campaign");
+const S = {
+  address: "",
+  lat: null,
+  lng: null,
+  azimuthDeg: 180,
+  azimuthLabel: "Sud",
+  tiltDeg: 30,
+  orientationSource: "default",
+  consumption: 5500,
+  consumptionEstimated: false,
+  phasing: "unknown",
+  roofType: "tuile",
+  batteryEnabled: false,
+  result: null,
+  analyticsSessionId: null,
+  analyticsSent: new Set(),
+  utm: {
+    source: null,
+    medium: null,
+    campaign: null,
+    content: null,
+    term: null,
+  },
+};
 
-// ============================================================
-// NAVIGATION
-const PROGRESS = {1:12,2:24,3:36,"3b":36,4:50,5:62,6:72,7:84,8:92,9:100};
+const urlParams = new URLSearchParams(window.location.search);
+S.utm.source = urlParams.get("utm_source");
+S.utm.medium = urlParams.get("utm_medium");
+S.utm.campaign = urlParams.get("utm_campaign");
+S.utm.content = urlParams.get("utm_content");
+S.utm.term = urlParams.get("utm_term");
+
+try {
+  const stored = window.sessionStorage.getItem("sctd_sim_session");
+  S.analyticsSessionId = stored || `sim-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
+  window.sessionStorage.setItem("sctd_sim_session", S.analyticsSessionId);
+} catch {
+  S.analyticsSessionId = `sim-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
+}
+
+const PROGRESS = { 1: 10, 2: 32, 3: 52, 4: 65, 5: 88, 6: 100 };
 let cur = 1;
-window.goTo = function(id) {
+
+function setProgress(step) {
+  document.getElementById("progress-fill").style.width = `${PROGRESS[step] || 10}%`;
+}
+
+window.goTo = function(step) {
   document.getElementById(`screen-${cur}`)?.classList.remove("active");
-  document.getElementById(`screen-${id}`)?.classList.add("active");
-  cur = id;
-  document.getElementById("progress-fill").style.width = (PROGRESS[id]||50) + "%";
-  document.getElementById("step-badge").textContent = `Étape ${id<=8?id:8}/8`;
-  window.scrollTo({top:0,behavior:"smooth"});
+  document.getElementById(`screen-${step}`)?.classList.add("active");
+  cur = step;
+  setProgress(step);
+  window.scrollTo({ top: 0, behavior: "smooth" });
 };
 
-// ============================================================
-// ÉCRAN 1
-window.toggleWelcomeCallback = function() {
-  const cb = document.getElementById("welcome-callback");
-  cb.checked = !cb.checked; S.welcomeCallback = cb.checked;
+async function trackEvent(name) {
+  if (!name || S.analyticsSent.has(name)) return;
+  S.analyticsSent.add(name);
+  try {
+    await fetch("/api/simulator/funnel-event", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        eventName: name,
+        sessionId: S.analyticsSessionId,
+        utmSource: S.utm.source,
+        utmMedium: S.utm.medium,
+        utmCampaign: S.utm.campaign,
+        utmContent: S.utm.content,
+        utmTerm: S.utm.term,
+      }),
+    });
+  } catch {
+    // no-op analytics
+  }
+}
+
+trackEvent("landing_view");
+
+let addressStartedTracked = false;
+document.getElementById("address-input").addEventListener("input", () => {
+  if (!addressStartedTracked) {
+    addressStartedTracked = true;
+    trackEvent("address_started");
+  }
+});
+
+window.pickConsumption = function(value, btn, estimated = false) {
+  S.consumption = Number(value) || 5500;
+  S.consumptionEstimated = Boolean(estimated);
+  document.getElementById("consumption-input").value = String(S.consumption);
+  document.querySelectorAll("#consumption-grid button").forEach((b) => b.classList.remove("active"));
+  btn?.classList.add("active");
 };
 
-// ============================================================
-// ÉCRAN 2
+window.toggleBatteryOption = function() {
+  document.getElementById("battery-collapse").classList.toggle("open");
+};
+
+window.enableBatteryAndRecalculate = async function() {
+  S.batteryEnabled = true;
+  await runSimulation(true);
+};
+
+window.selectOrientationPreset = function(deg, label, btn, unknown = false) {
+  S.azimuthDeg = Number(deg);
+  S.azimuthLabel = label;
+  S.orientationSource = unknown ? "manual-unknown" : "manual";
+  document.querySelectorAll("#orientation-choices button").forEach((b) => b.classList.remove("active"));
+  btn?.classList.add("active");
+  document.getElementById("roof-orientation").textContent = `${label} (${Math.round(S.azimuthDeg)}°)`;
+  document.getElementById("roof-pitch").textContent = `${S.tiltDeg || 30}°`;
+  document.getElementById("btn-confirm-roof").disabled = false;
+};
+
+window.toggleOrientationChoices = function(open) {
+  const panel = document.getElementById("orientation-choices");
+  panel.classList.toggle("hidden", !open);
+};
+
 window.geocodeAddress = async function() {
   const addr = document.getElementById("address-input").value.trim();
   const err = document.getElementById("address-error");
   const btn = document.getElementById("btn-geocode");
   if (!addr) return;
-  err.classList.remove("visible"); btn.textContent = "Localisation…"; btn.disabled = true;
+
+  err.classList.remove("visible");
+  btn.disabled = true;
+  btn.textContent = "Localisation…";
+
   try {
     const r = await fetch(`https://data.geopf.fr/geocodage/search?q=${encodeURIComponent(addr)}&limit=1`);
     const d = await r.json();
     const f = d?.features?.[0];
-    if (!f) throw new Error();
+    if (!f) throw new Error("not-found");
+
     const [lon, lat] = f.geometry.coordinates;
-    S.lat=lat; S.lng=lon; S.address=addr;
+    S.address = addr;
+    S.lat = lat;
+    S.lng = lon;
+
+    await trackEvent("address_validated");
     initMap(lat, lon);
-    goTo(3);
-  } catch { err.classList.add("visible"); }
-  finally { btn.textContent="AFFICHER MA MAISON ›"; btn.disabled=false; }
+    goTo(2);
+  } catch {
+    err.classList.add("visible");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "VOIR MA MAISON";
+  }
 };
 
-// ============================================================
-// ÉCRAN 3 : CARTE
-let leafMap=null, marker=null;
+let leafMap = null;
+let marker = null;
+
 function initMap(lat, lon) {
-  const load = cb => {
+  const loadLeaflet = (cb) => {
     if (window.L) { cb(); return; }
-    const l = document.createElement("link"); l.rel="stylesheet"; l.href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"; document.head.appendChild(l);
-    const s = document.createElement("script"); s.src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"; s.onload=cb; document.head.appendChild(s);
+    const l = document.createElement("link");
+    l.rel = "stylesheet";
+    l.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
+    document.head.appendChild(l);
+    const s = document.createElement("script");
+    s.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
+    s.onload = cb;
+    document.head.appendChild(s);
   };
-  load(() => {
-    if (leafMap) { leafMap.remove(); leafMap=null; }
-    leafMap = window.L.map("sim-map").setView([lat,lon],19);
-    window.L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",{attribution:"© Esri",maxZoom:20}).addTo(leafMap);
-    leafMap.on("click", async e => {
-      const {lat:cLat, lng:cLng} = e.latlng;
-      S.lat=cLat; S.lng=cLng;
+
+  loadLeaflet(async () => {
+    if (leafMap) {
+      leafMap.remove();
+      leafMap = null;
+    }
+    leafMap = window.L.map("sim-map").setView([lat, lon], 19);
+    window.L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
+      attribution: "© Esri",
+      maxZoom: 20,
+    }).addTo(leafMap);
+
+    leafMap.on("click", async (e) => {
+      const { lat: cLat, lng: cLng } = e.latlng;
+      S.lat = cLat;
+      S.lng = cLng;
       if (marker) leafMap.removeLayer(marker);
-      marker = window.L.circleMarker([cLat,cLng],{color:"#1b5e20",fillColor:"#4caf50",fillOpacity:.8,radius:10}).addTo(leafMap).bindPopup("Toiture sélectionnée").openPopup();
+      marker = window.L.circleMarker([cLat, cLng], {
+        color: "#1b5e20",
+        fillColor: "#4caf50",
+        fillOpacity: 0.85,
+        radius: 10,
+      }).addTo(leafMap);
+
       await detectRoof(cLat, cLng);
+      await trackEvent("roof_selected");
     });
   });
 }
 
 async function detectRoof(lat, lng) {
-  const det = document.getElementById("roof-detected");
-  det.style.display = "block";
-  document.getElementById("roof-orientation").textContent = "Détection…";
-  document.getElementById("roof-pitch").textContent = "Détection…";
-  document.getElementById("btn-confirm-roof").disabled = true;
-  let az=null, tilt=null;
+  const roofBox = document.getElementById("roof-box");
+  const oriText = document.getElementById("roof-orientation");
+  const pitchText = document.getElementById("roof-pitch");
+  const detected = document.getElementById("orientation-detected");
+  const editBtn = document.getElementById("btn-edit-orientation");
+  const confirmBtn = document.getElementById("btn-confirm-roof");
+
+  roofBox.classList.remove("hidden");
+  oriText.textContent = "Détection…";
+  pitchText.textContent = "30°";
+  detected.classList.add("hidden");
+  editBtn.classList.add("hidden");
+  confirmBtn.disabled = true;
+
+  let az = null;
+  let tilt = 30;
+
   try {
-    const u = `https://data.geopf.fr/wfs/ows?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&TYPENAMES=BatimentV2:batiment&CRS=CRS:84&BBOX=${lng-.0004},${lat-.0004},${lng+.0004},${lat+.0004}&outputFormat=application/json&count=1`;
-    const r = await fetch(u, {signal:AbortSignal.timeout(7000)});
+    const u = `https://data.geopf.fr/wfs/ows?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&TYPENAMES=BatimentV2:batiment&CRS=CRS:84&BBOX=${lng - 0.0004},${lat - 0.0004},${lng + 0.0004},${lat + 0.0004}&outputFormat=application/json&count=1`;
+    const r = await fetch(u, { signal: AbortSignal.timeout(7000) });
     const d = await r.json();
     const cs = d?.features?.[0]?.geometry?.coordinates?.[0]?.[0];
-    if (Array.isArray(cs) && cs.length>=2) {
-      const dx=cs[1][0]-cs[0][0], dy=cs[1][1]-cs[0][1];
-      let raw = (Math.atan2(dx,dy)*180/Math.PI+360)%360;
-      if (raw<80) raw+=180; else if (raw>260) raw-=180;
-      az=Math.round(raw); tilt=30; S.orientationSource="detection-ign";
+    if (Array.isArray(cs) && cs.length >= 2) {
+      const dx = cs[1][0] - cs[0][0];
+      const dy = cs[1][1] - cs[0][1];
+      let raw = (Math.atan2(dx, dy) * 180 / Math.PI + 360) % 360;
+      if (raw < 80) raw += 180;
+      else if (raw > 260) raw -= 180;
+      az = Math.round(raw);
     }
-  } catch {}
-  if (az===null) { az=180; tilt=30; S.orientationSource="arrow-pending"; }
-  S.tiltDeg=tilt;
-  // Lancer la flèche d’orientation (pré-positionnée sur l’estimation IGN ou Sud par défaut)
-  initOrientationArrow(lat, lng, az);
-}
-
-// ============================================================
-// FLÈCHE D’ORIENTATION — calcul bearing géographique réel
-// ============================================================
-let arrowStart = null;  // [lat, lng]
-let arrowEnd = null;    // [lat, lng]
-let arrowLine = null;   // L.polyline
-let arrowHeadMark = null; // L.marker arrowhead
-let arrowHandle = null;   // L.marker draggable
-let currentBearing = 180;
-
-// Formule de bearing géographique (convention 0°=Nord, 90°=Est, 180°=Sud, 270°=Ouest)
-function computeBearingDegrees(sLat, sLng, eLat, eLng) {
-  const φ1 = sLat * Math.PI / 180;
-  const φ2 = eLat * Math.PI / 180;
-  const Δλ = (eLng - sLng) * Math.PI / 180;
-  const y = Math.sin(Δλ) * Math.cos(φ2);
-  const x = Math.cos(φ1) * Math.sin(φ2) - Math.sin(φ1) * Math.cos(φ2) * Math.cos(Δλ);
-  return ((Math.atan2(y, x) * 180 / Math.PI) + 360) % 360;
-}
-
-// Calcul d’un point à distance (mètres) selon un bearing depuis un point
-function getEndPoint(sLat, sLng, bearingDeg, distM) {
-  const R = 6371000;
-  const d = distM / R;
-  const φ1 = sLat * Math.PI / 180;
-  const λ1 = sLng * Math.PI / 180;
-  const θ = bearingDeg * Math.PI / 180;
-  const φ2 = Math.asin(Math.sin(φ1) * Math.cos(d) + Math.cos(φ1) * Math.sin(d) * Math.cos(θ));
-  const λ2 = λ1 + Math.atan2(Math.sin(θ) * Math.sin(d) * Math.cos(φ1), Math.cos(d) - Math.sin(φ1) * Math.sin(φ2));
-  return [φ2 * 180 / Math.PI, λ2 * 180 / Math.PI];
-}
-
-// Conversion degrés → label 8 points cardinaux
-function azimuthToCompassLabel(deg) {
-  const d = ((deg % 360) + 360) % 360;
-  if (d >= 337.5 || d < 22.5)  return "Nord";
-  if (d < 67.5)  return "Nord-Est";
-  if (d < 112.5) return "Est";
-  if (d < 157.5) return "Sud-Est";
-  if (d < 202.5) return "Sud";
-  if (d < 247.5) return "Sud-Ouest";
-  if (d < 292.5) return "Ouest";
-  return "Nord-Ouest";
-}
-
-function makeArrowHeadIcon(bearing) {
-  return window.L.divIcon({
-    html: `<svg width="32" height="32" viewBox="0 0 32 32" style="transform:rotate(${bearing}deg);transform-origin:16px 16px;filter:drop-shadow(0 2px 3px rgba(0,0,0,.4))"><polygon points="16,2 25,26 16,20 7,26" fill="#e65100" stroke="white" stroke-width="2"/></svg>`,
-    className: '',
-    iconSize: [32, 32],
-    iconAnchor: [16, 16],
-  });
-}
-
-function clearArrow() {
-  if (arrowLine) { arrowLine.remove(); arrowLine = null; }
-  if (arrowHeadMark) { arrowHeadMark.remove(); arrowHeadMark = null; }
-  if (arrowHandle) { arrowHandle.remove(); arrowHandle = null; }
-}
-
-function initOrientationArrow(lat, lng, initialBearing) {
-  const L = window.L;
-  clearArrow();
-  arrowStart = [lat, lng];
-  currentBearing = initialBearing;
-
-  // Calcul point terminal à ~50m
-  const mapZoom = leafMap ? leafMap.getZoom() : 19;
-  const distM = Math.max(20, Math.min(80, 1000000 / Math.pow(2, mapZoom)));
-  arrowEnd = getEndPoint(lat, lng, initialBearing, distM);
-
-  arrowLine = L.polyline([arrowStart, arrowEnd], {
-    color: '#e65100', weight: 5, opacity: .95, lineCap: 'round'
-  }).addTo(leafMap);
-
-  arrowHeadMark = L.marker(arrowEnd, {
-    icon: makeArrowHeadIcon(initialBearing),
-    interactive: false,
-    zIndexOffset: 900,
-  }).addTo(leafMap);
-
-  // Poignée drag — grande pour le tactile (44px)
-  arrowHandle = L.marker(arrowEnd, {
-    icon: L.divIcon({
-      html: `<div style="width:44px;height:44px;background:#e65100;border:3px solid white;border-radius:50%;box-shadow:0 3px 10px rgba(0,0,0,.4);cursor:grab;display:flex;align-items:center;justify-content:center;"><svg width="20" height="20" viewBox="0 0 24 24" fill="white"><path d="M12 2l-4 7h3v3H8v2h3v3l4 7 4-7h-3v-3h3v-2h-3V9h3z"/></svg></div>`,
-      className: '',
-      iconSize: [44, 44],
-      iconAnchor: [22, 22],
-    }),
-    draggable: true,
-    zIndexOffset: 1000,
-  }).addTo(leafMap);
-
-  function onDrag(e) {
-    const { lat: eLat, lng: eLng } = e.target.getLatLng();
-    arrowEnd = [eLat, eLng];
-    currentBearing = computeBearingDegrees(arrowStart[0], arrowStart[1], eLat, eLng);
-    arrowLine.setLatLngs([arrowStart, arrowEnd]);
-    arrowHeadMark.setLatLng(arrowEnd);
-    arrowHeadMark.setIcon(makeArrowHeadIcon(currentBearing));
-    updateOrientationDisplay();
+  } catch {
+    // fallback handled below
   }
 
-  arrowHandle.on('dragstart', () => leafMap.dragging && leafMap.dragging.disable());
-  arrowHandle.on('drag', onDrag);
-  arrowHandle.on('dragend', () => leafMap.dragging && leafMap.dragging.enable());
+  if (!Number.isFinite(az)) {
+    az = 180;
+    S.orientationSource = "fallback-sud";
+    detected.textContent = "Orientation par défaut utilisée : Sud (180°).";
+  } else {
+    S.orientationSource = "detected";
+    detected.textContent = `Orientation détectée : ${azimuthToLabel(az)} (${Math.round(az)}°)`;
+  }
 
-  // Afficher le panel, masquer l’ancien bouton
-  document.getElementById('ori-panel').style.display = 'block';
-  document.getElementById('roof-detected').style.display = 'none';
-  document.getElementById('btn-confirm-roof').disabled = true;
+  S.azimuthDeg = az;
+  S.azimuthLabel = azimuthToLabel(az);
+  S.tiltDeg = tilt;
 
-  leafMap.flyTo([lat, lng], Math.max(leafMap.getZoom(), 19), { animate: false });
-  updateOrientationDisplay();
+  oriText.textContent = `${S.azimuthLabel} (${Math.round(S.azimuthDeg)}°)`;
+  pitchText.textContent = `${S.tiltDeg}°`;
+  detected.classList.remove("hidden");
+  editBtn.classList.remove("hidden");
+  confirmBtn.disabled = false;
 }
 
-function updateOrientationDisplay() {
-  const label = azimuthToCompassLabel(currentBearing);
-  document.getElementById('arrow-label').textContent = label;
-  document.getElementById('arrow-azimuth').textContent = `${Math.round(currentBearing)}°`;
-}
+window.runSimulation = async function(silent = false) {
+  S.consumption = Number(document.getElementById("consumption-input").value) || 5500;
+  S.roofType = document.querySelector('input[name="roofType"]:checked')?.value || "tuile";
+  S.phasing = document.querySelector('input[name="phasing"]:checked')?.value || "unknown";
 
-window.validateOrientation = function() {
-  S.azimuthDeg = Math.round(currentBearing);
-  S.azimuthLabel = azimuthToCompassLabel(currentBearing);
-  S.orientationSource = "arrow-manual";
-  document.getElementById("roof-orientation").textContent = `${S.azimuthLabel} (${S.azimuthDeg}°)`;
-  document.getElementById("roof-pitch").textContent = `${S.tiltDeg || 30}°`;
-  document.getElementById("roof-detected").style.display = "block";
-  document.getElementById('ori-panel').style.display = 'none';
-  document.getElementById("btn-confirm-roof").disabled = false;
+  if (!silent) {
+    S.batteryEnabled = false;
+  }
+
+  await trackEvent("configuration_completed");
   goTo(4);
-};
 
-window.resetArrow = function() {
-  if (arrowStart) initOrientationArrow(arrowStart[0], arrowStart[1], 180);
-};
-
-window.resetToRoofClick = function() {
-  clearArrow();
-  document.getElementById('ori-panel').style.display = 'none';
-  document.getElementById('roof-detected').style.display = 'none';
-  document.getElementById('btn-confirm-roof').disabled = true;
-};
-
-// ============================================================
-// ÉCRAN 3b
-window.selectOrientation = function(deg, label, el) {
-  S.azimuthDeg=deg; S.azimuthLabel=label;
-  document.querySelectorAll(".sim-ori-btn").forEach(b=>b.classList.remove("selected"));
-  el.classList.add("selected");
-  document.getElementById("btn-confirm-manual").disabled=false;
-};
-window.confirmManualOrientation = function() {
-  S.tiltDeg=Number(document.querySelector('input[name="pitch-manual"]:checked')?.value||30);
-  S.orientationSource="manual";
-  document.getElementById("roof-orientation").textContent=`${S.azimuthLabel} (${S.azimuthDeg}°)`;
-  document.getElementById("roof-pitch").textContent=`${S.tiltDeg}°`;
-  document.getElementById("roof-detected").style.display="block";
-  document.getElementById("btn-confirm-roof").disabled=false;
-  goTo(4);
-};
-
-// ============================================================
-// ÉCRAN 4
-window.setConsumption = function(val) {
-  document.getElementById("consumption-input").value=val;
-  document.querySelectorAll(".consumption-btn").forEach(b=>b.classList.toggle("active",parseInt(b.textContent)===val));
-};
-
-// ============================================================
-// SIMULATION
-window.runSimulation = async function() {
-  S.consumption = Number(document.getElementById("consumption-input").value)||5500;
-  S.phasing = document.querySelector('input[name="phasing"]:checked')?.value||"mono";
-  S.roofType = document.querySelector('input[name="rooftype"]:checked')?.value||"tuile";
-  S.batteryEnabled = document.querySelector('input[name="battery"]:checked')?.value==="true";
-  goTo(6);
   try {
     const kWc = recommendPower(S.consumption);
     const panels = panelCountForPower(kWc, SCTD_DEFAULT_PANEL_WP);
-    const ph = S.phasing==="unknown"?"mono":S.phasing;
-    // Moteur SCTD — même PVGIS que l'étude complète
-    const prod = await calculateSolarProduction({latitude:S.lat,longitude:S.lng,installedPowerKwp:kWc,tiltDeg:S.tiltDeg??30,azimuthDeg:S.azimuthDeg??180,systemLossPercent:SCTD_SYSTEM_LOSS_PERCENT});
-    const kwh = Math.round(prod.annualProductionKwh);
-    // FORMULE UNIQUE : production × 0,24 €/kWh
-    const saving = Math.round(kwh * SIMULATOR_ENERGY_VALUE_EUR_PER_KWH);
-    const price = getPriceTtc({powerKwc:kWc,phasing:ph,battery:S.batteryEnabled,roofType:S.roofType});
-    S.result={powerKwc:kWc,panelCount:panels,annualProductionKwh:kwh,potentialAnnualSavingEur:saving,priceTtc:price,azimuthLabel:S.azimuthLabel??azimuthToLabel(S.azimuthDeg),tiltDeg:S.tiltDeg??30,phasing:ph,source:prod.source,isEstimate:prod.isEstimate};
-    renderResults(S.result); goTo(7);
-  } catch(e) { console.error(e); goTo(5); alert("Erreur calcul. Vérifiez votre connexion."); }
+    const phaseForPrice = S.phasing === "tri" ? "tri" : "mono";
+
+    const prod = await calculateSolarProduction({
+      latitude: S.lat,
+      longitude: S.lng,
+      installedPowerKwp: kWc,
+      tiltDeg: S.tiltDeg || 30,
+      azimuthDeg: S.azimuthDeg || 180,
+      systemLossPercent: SCTD_SYSTEM_LOSS_PERCENT,
+    });
+
+    const annualKwh = Math.round(prod.annualProductionKwh);
+    const saving = Math.round(annualKwh * SIMULATOR_ENERGY_VALUE_EUR_PER_KWH);
+    const price = getPriceTtc({
+      powerKwc: kWc,
+      phasing: phaseForPrice,
+      battery: S.batteryEnabled,
+      roofType: S.roofType,
+    });
+
+    S.result = {
+      powerKwc: kWc,
+      panelCount: panels,
+      annualProductionKwh: annualKwh,
+      potentialAnnualSavingEur: saving,
+      priceTtc: price,
+      azimuthLabel: S.azimuthLabel || azimuthToLabel(S.azimuthDeg),
+      tiltDeg: S.tiltDeg || 30,
+      phasing: S.phasing,
+      source: prod.source,
+      isEstimate: prod.isEstimate,
+    };
+
+    renderResults(S.result);
+    goTo(5);
+    await trackEvent("result_viewed");
+  } catch (error) {
+    console.error(error);
+    goTo(3);
+    alert("Erreur calcul. Vérifiez votre connexion.");
+  }
 };
 
 function renderResults(r) {
-  document.getElementById("res-production").textContent=r.annualProductionKwh.toLocaleString("fr-FR");
-  document.getElementById("res-saving").textContent=r.potentialAnnualSavingEur.toLocaleString("fr-FR");
-  document.getElementById("res-power").textContent=r.powerKwc;
-  document.getElementById("res-panels").textContent=r.panelCount;
-  document.getElementById("res-azimuth").textContent=r.azimuthLabel;
-  document.getElementById("res-tilt").textContent=`${r.tiltDeg}°`;
-  const pe=document.getElementById("res-price");
-  pe.textContent=r.priceTtc?r.priceTtc.toLocaleString("fr-FR")+" €":"Sur devis";
-  document.getElementById("res-price-note").textContent=r.priceTtc?"Prix TTC indicatif, hors aides (TVA 10%).":"";
-  const phl=r.phasing==="tri"?"Triphasé":"Monophasé";
-  const bl=S.batteryEnabled?"Batterie 15,36 kWh":"Sans batterie";
-  const rl={tuile:"Tuile",ardoise:"Ardoise",toitPlat:"Toit plat",sol:"Au sol"};
-  const tags=[`${r.powerKwc} kWc`,phl,bl,rl[S.roofType]||"Toiture",`${r.panelCount} panneaux`,r.isEstimate?"⚠ Indicatif":"✓ PVGIS réel"];
-  document.getElementById("res-config-tags").innerHTML=tags.map(t=>`<span class="sim-tag">${t}</span>`).join("");
+  document.getElementById("res-production").textContent = r.annualProductionKwh.toLocaleString("fr-FR");
+  document.getElementById("res-saving").textContent = r.potentialAnnualSavingEur.toLocaleString("fr-FR");
+  document.getElementById("res-power").textContent = r.powerKwc;
+  document.getElementById("res-panels").textContent = r.panelCount;
+  document.getElementById("res-azimuth").textContent = r.azimuthLabel;
+  document.getElementById("res-tilt").textContent = `${r.tiltDeg}°`;
+  document.getElementById("res-price").textContent = r.priceTtc ? `${r.priceTtc.toLocaleString("fr-FR")} €` : "Sur devis";
+  document.getElementById("res-price-note").textContent = r.priceTtc ? "Prix TTC indicatif, hors aides (TVA 10%)." : "";
+
+  const roofLabel = { tuile: "Tuile", ardoise: "Ardoise", toitPlat: "Toit plat" }[S.roofType] || "Toiture";
+  const phaseLabel = S.phasing === "tri" ? "Triphasé" : S.phasing === "mono" ? "Monophasé" : "Phase inconnue";
+  const tags = [
+    `${r.powerKwc} kWc`,
+    `${r.panelCount} panneaux`,
+    roofLabel,
+    phaseLabel,
+    S.consumptionEstimated ? "Conso estimée" : "Conso renseignée",
+    r.isEstimate ? "⚠ Indicatif" : "✓ PVGIS réel",
+  ];
+
+  document.getElementById("res-config-tags").innerHTML = tags
+    .map((tag) => `<span style="background:#fff;border:1px solid #d9d9d9;border-radius:5px;padding:4px 8px;font-size:12px;">${tag}</span>`)
+    .join("");
 }
 
-// ============================================================
-// ÉCRAN 8
-window.toggleCallback = function() {
-  const cb=document.getElementById("callback-check"); cb.checked=!cb.checked; S.callbackRequested=cb.checked;
-};
-window.submitProspect = async function() {
-  const prenom=document.getElementById("f-prenom").value.trim();
-  const nom=document.getElementById("f-nom").value.trim();
-  const tel=document.getElementById("f-tel").value.trim();
-  const email=document.getElementById("f-email").value.trim();
-  const err=document.getElementById("submit-error");
-  err.classList.remove("visible");
-  if (!prenom||!nom||!tel){err.classList.add("visible");return;}
-  const r=S.result;
-  const cbReq=document.getElementById("callback-check").checked||S.welcomeCallback;
-  const _hp=document.getElementById("hp-website")?.value||"";  // honeypot
-  const payload={firstName:prenom,lastName:nom,phone:tel,email:email||null,callbackRequested:cbReq,_hp:_hp||undefined,address:S.address,latitude:S.lat,longitude:S.lng,roofAzimuthDegrees:S.azimuthDeg,roofOrientationLabel:S.azimuthLabel,roofPitchDegrees:S.tiltDeg,roofSurface:S.roofSurface||null,roofOrientationSource:S.orientationSource,annualConsumptionKwh:S.consumption,electricalPhase:S.phasing,roofType:S.roofType,batteryRequired:S.batteryEnabled,recommendedPowerKwc:r?.powerKwc,panelProductId:"jinko-500wc",panelWp:SCTD_DEFAULT_PANEL_WP,panelCount:r?.panelCount,estimatedProductionKwhYear:r?.annualProductionKwh,energyValueEurPerKwh:SIMULATOR_ENERGY_VALUE_EUR_PER_KWH,potentialAnnualSavingEur:r?.potentialAnnualSavingEur,estimatedPriceTtc:r?.priceTtc,productionSource:r?.source,utmSource:S.utmSource,utmCampaign:S.utmCampaign,source:"public-solar-simulator",createdAt:new Date().toISOString()};
-  try {
-    const resp=await fetch("/api/simulator/prospect",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-    document.getElementById("confirm-name").textContent=prenom;
-    if (cbReq) document.getElementById("confirm-callback-msg").style.display="block";
-    document.getElementById("confirm-summary").innerHTML=`<div class="sim-result-config-row"><span class="sim-tag">📍 ${S.address||"Adresse"}</span><span class="sim-tag">⚡ ${r?.powerKwc} kWc</span><span class="sim-tag">☀️ ${r?.annualProductionKwh?.toLocaleString("fr-FR")} kWh/an</span><span class="sim-tag">💰 ${r?.potentialAnnualSavingEur?.toLocaleString("fr-FR")} €/an</span><span class="sim-tag">🏷 ${r?.priceTtc?.toLocaleString("fr-FR")??"—"} €</span></div>`;
-    goTo(9);
-  } catch(e) {
-    err.textContent="Erreur envoi. Réessayez ou contactez-nous directement."; err.classList.add("visible");
-  }
-};
-</script>
-</body>
-</html>
-</div>
-
-<script type="module">
-import {
-  calculateSolarProduction,
-      <div class="step-dot" id="dot-3">3</div>
-      <div class="step-dot" id="dot-4">4</div>
-      <div class="step-dot" id="dot-5">5</div>
-    </div>
-    <div class="step-title">📍 Votre adresse</div>
-    <div class="step-subtitle">Entrez l'adresse de votre maison pour localiser votre toiture sur la carte satellite.</div>
-    <div class="field">
-      <label for="address-input">Adresse complète</label>
-      <input type="text" id="address-input" placeholder="Ex : 12 rue des Lilas, 75015 Paris" autocomplete="street-address">
-    </div>
-    <button class="btn btn-primary" id="btn-geocode" onclick="geocodeAddress()">
-      Localiser sur la carte →
-    </button>
-    <div id="geocode-error" class="error-msg hidden"></div>
-  </div>
-
-  <!-- ÉTAPE 2 : Carte satellite + clic toiture -->
-  <div class="card hidden" id="step-2">
-    <div class="step-indicator">
-      <div class="step-dot done">✓</div>
-      <div class="step-dot active">2</div>
-      <div class="step-dot" id="dot-3b">3</div>
-      <div class="step-dot">4</div>
-      <div class="step-dot">5</div>
-    </div>
-    <div class="step-title">🛰 Cliquez sur votre toiture</div>
-    <div class="map-instruction">
-      ☝ Cliquez précisément sur votre pan de toiture pour récupérer l'orientation et l'inclinaison automatiquement.
-    </div>
-    <div id="map-container">
-      <div id="map"></div>
-    </div>
-    <div id="roof-info" class="roof-info-box hidden" style="margin-top:12px;"></div>
-    <div style="margin-top:12px; display:flex; gap:10px; flex-wrap:wrap;">
-      <button class="btn btn-secondary" onclick="showStep(1)">← Retour</button>
-      <button class="btn btn-primary" id="btn-confirm-roof" onclick="showStep(3)" style="flex:1" disabled>
-        Confirmer cette toiture →
-      </button>
-    </div>
-  </div>
-
-  <!-- ÉTAPE 3 : Consommation + configuration -->
-  <div class="card hidden" id="step-3">
-    <div class="step-indicator">
-      <div class="step-dot done">✓</div>
-      <div class="step-dot done">✓</div>
-      <div class="step-dot active">3</div>
-      <div class="step-dot">4</div>
-      <div class="step-dot">5</div>
-    </div>
-    <div class="step-title">⚡ Votre configuration</div>
-    <div class="step-subtitle">Ces données permettent de calculer votre production et vos économies réelles.</div>
-
-    <div class="field">
-      <label for="consumption-input">Consommation annuelle (kWh/an)</label>
-      <input type="number" id="consumption-input" placeholder="Ex : 5500" min="500" max="30000" value="5500">
-      <small style="color:#888;font-size:12px;">Visible sur votre facture EDF/Engie. Valeur typique : 4 000–7 000 kWh/an.</small>
-    </div>
-    <div class="field">
-      <label>Type de branchement</label>
-      <div class="radio-group">
-        <div class="radio-opt"><input type="radio" name="phasing" id="mono" value="mono" checked><label for="mono">🔌 Monophasé</label></div>
-        <div class="radio-opt"><input type="radio" name="phasing" id="tri" value="tri"><label for="tri">⚡ Triphasé</label></div>
-      </div>
-    </div>
-    <div class="field">
-      <label>Type de couverture</label>
-      <div class="radio-group">
-        <div class="radio-opt"><input type="radio" name="roofType" id="tuile" value="tuile" checked><label for="tuile">🧱 Tuile</label></div>
-        <div class="radio-opt"><input type="radio" name="roofType" id="ardoise" value="ardoise"><label for="ardoise">🏔 Ardoise<br><small>+300 €</small></label></div>
-        <div class="radio-opt"><input type="radio" name="roofType" id="toitPlat" value="toitPlat"><label for="toitPlat">🏢 Toit plat<br><small>+1 000 €</small></label></div>
-        <div class="radio-opt"><input type="radio" name="roofType" id="sol" value="sol"><label for="sol">🌱 Au sol<br><small>+1 000 €</small></label></div>
-      </div>
-    </div>
-    <div class="field">
-      <label>Batterie de stockage</label>
-      <div class="radio-group">
-        <div class="radio-opt"><input type="radio" name="battery" id="no-battery" value="false" checked><label for="no-battery">🔋 Sans batterie</label></div>
-        <div class="radio-opt"><input type="radio" name="battery" id="with-battery" value="true"><label for="with-battery">🔋⚡ Avec batterie<br><small>15,36 kWh</small></label></div>
-      </div>
-    </div>
-    <div style="display:flex;gap:10px;flex-wrap:wrap;">
-      <button class="btn btn-secondary" onclick="showStep(2)">← Retour</button>
-      <button class="btn btn-primary" style="flex:1" onclick="runCalculation()">Calculer ma production →</button>
-    </div>
-  </div>
-
-  <!-- ÉTAPE 4 : Chargement calcul -->
-  <div class="card hidden" id="step-4">
-    <div class="loading">
-      <div class="loading-spinner"></div>
-      <strong>Calcul en cours…</strong>
-      <p style="font-size:13px;margin-top:6px;">Interrogation du service PVGIS (irradiation solaire réelle)<br>pour votre adresse et votre toiture.</p>
-    </div>
-  </div>
-
-  <!-- ÉTAPE 5 : Résultats -->
-  <div class="card hidden" id="step-5">
-    <div class="step-indicator">
-      <div class="step-dot done">✓</div>
-      <div class="step-dot done">✓</div>
-      <div class="step-dot done">✓</div>
-      <div class="step-dot active">4</div>
-      <div class="step-dot">5</div>
-    </div>
-    <div class="step-title">✅ Votre estimation</div>
-    <div id="result-estimate-badge"></div>
-    <div class="result-card" id="result-production">
-      <div class="result-title">⚡ Production solaire</div>
-      <div id="result-rows-production"></div>
-    </div>
-    <div class="result-card" style="background:#e3f2fd;border-color:#90caf9;" id="result-savings">
-      <div class="result-title" style="color:var(--blue);">💰 Économies estimées</div>
-      <div id="result-rows-savings"></div>
-    </div>
-    <div class="result-card" style="background:#fff3e0;border-color:#ffb74d;">
-      <div class="result-title" style="color:var(--orange);">🏷 Prix TTC estimatif</div>
-      <div id="result-rows-price"></div>
-    </div>
-    <button class="btn btn-primary" style="margin-top:4px;" onclick="showStep(6)">
-      Recevoir mon étude détaillée →
-    </button>
-    <button class="btn btn-secondary" style="margin-top:10px;width:100%;justify-content:center;" onclick="showStep(3)">
-      ← Modifier ma configuration
-    </button>
-  </div>
-
-  <!-- ÉTAPE 6 : Coordonnées prospect -->
-  <div class="card hidden" id="step-6">
-    <div class="step-indicator">
-      <div class="step-dot done">✓</div>
-      <div class="step-dot done">✓</div>
-      <div class="step-dot done">✓</div>
-      <div class="step-dot done">✓</div>
-      <div class="step-dot active">5</div>
-    </div>
-    <div class="step-title">📋 Recevoir votre étude</div>
-    <div class="step-subtitle">Un conseiller SCTD vous contacte avec une étude personnalisée complète, sans engagement.</div>
-    <div class="two-col">
-      <div class="field"><label for="prospect-prenom">Prénom *</label><input type="text" id="prospect-prenom" placeholder="Jean"></div>
-      <div class="field"><label for="prospect-nom">Nom *</label><input type="text" id="prospect-nom" placeholder="Dupont"></div>
-    </div>
-    <div class="field"><label for="prospect-tel">Téléphone *</label><input type="text" id="prospect-tel" placeholder="06 12 34 56 78"></div>
-    <div class="field"><label for="prospect-email">Email</label><input type="text" id="prospect-email" placeholder="jean.dupont@email.fr"></div>
-    <button class="btn btn-primary" onclick="submitProspect()">
-      📬 Envoyer ma demande d'étude
-    </button>
-    <div id="submit-error" class="error-msg hidden"></div>
-    <p style="font-size:11px;color:#999;margin-top:12px;text-align:center;">
-      Vos données sont utilisées uniquement pour vous recontacter. Aucune prospection commerciale.
-    </p>
-  </div>
-
-  <!-- CONFIRMATION -->
-  <div class="card hidden" id="step-confirm">
-    <div style="text-align:center;padding:20px;">
-      <div style="font-size:48px;margin-bottom:12px;">✅</div>
-      <h2 style="color:var(--green);margin-bottom:8px;">Demande envoyée !</h2>
-      <p style="color:#555;margin-bottom:16px;">Un conseiller SCTD vous contacte sous 24h avec votre étude personnalisée.</p>
-      <div class="result-card" id="confirm-summary"></div>
-    </div>
-  </div>
-</div>
-
-<script type="module">
-import {
-  calculateSolarProduction,
-  calculateSelfConsumptionAndSavings,
-  recommendPower,
-  panelCountForPower,
-  getPriceTtc,
-  runSimulation,
-  normalizeAzimuthDeg,
-  azimuthToLabel,
-  azimuthToPvgisAspect,
-  SCTD_DEFAULT_PANEL_WP,
-  SCTD_DEFAULT_PANEL_BRAND,
-  SCTD_DEFAULT_PANEL_MODEL,
-  SCTD_SYSTEM_LOSS_PERCENT,
-} from "/js/shared/SolarProductionEngine.js";
-
-// === État global du simulateur ===
-let state = {
-  address: null,
-  latitude: null,
-  longitude: null,
-  azimuthDeg: null,
-  tiltDeg: null,
-  roofClickLat: null,
-  roofClickLng: null,
-  simulationResult: null,
-};
-
-let leafletMap = null;
-let roofMarker = null;
-
-window.showStep = function(n) {
-  for (let i = 1; i <= 6; i++) document.getElementById(`step-${i}`)?.classList.add("hidden");
-  document.getElementById("step-confirm")?.classList.add("hidden");
-  document.getElementById(`step-${n}`)?.classList.remove("hidden");
-  const fill = document.getElementById("progress-fill");
-  if (fill) fill.style.width = `${n * 17}%`;
-};
-
-// === ÉTAPE 1 : Géocodage adresse (IGN/Géoportail, même que SCTD app.js) ===
-window.geocodeAddress = async function() {
-  const addr = document.getElementById("address-input").value.trim();
-  if (!addr) return;
-  const btn = document.getElementById("btn-geocode");
-  const errEl = document.getElementById("geocode-error");
-  btn.textContent = "Localisation…"; btn.disabled = true;
-  errEl.classList.add("hidden");
-  try {
-    const url = `https://data.geopf.fr/geocodage/search?q=${encodeURIComponent(addr)}&limit=1`;
-    const resp = await fetch(url);
-    const data = await resp.json();
-    const feature = data?.features?.[0];
-    if (!feature) throw new Error("Adresse introuvable");
-    const [lon, lat] = feature.geometry.coordinates;
-    state.latitude = lat;
-    state.longitude = lon;
-    state.address = addr;
-    initMap(lat, lon);
-    showStep(2);
-  } catch(e) {
-    errEl.textContent = "Adresse introuvable. Vérifiez et réessayez.";
-    errEl.classList.remove("hidden");
-  } finally {
-    btn.textContent = "Localiser sur la carte →"; btn.disabled = false;
-  }
-};
-
-// === ÉTAPE 2 : Carte Leaflet + clic toiture ===
-function initMap(lat, lon) {
-  if (typeof window.L === "undefined") {
-    const link = document.createElement("link");
-    link.rel = "stylesheet"; link.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
-    document.head.appendChild(link);
-    const script = document.createElement("script");
-    script.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
-    script.onload = () => _setupMap(lat, lon);
-    document.head.appendChild(script);
-  } else {
-    _setupMap(lat, lon);
-  }
-}
-
-function _setupMap(lat, lon) {
-  const L = window.L;
-  if (leafletMap) { leafletMap.remove(); leafletMap = null; }
-  leafletMap = L.map("map").setView([lat, lon], 19);
-  L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
-    attribution: "Tiles &copy; Esri", maxZoom: 20
-  }).addTo(leafletMap);
-
-  leafletMap.on("click", async function(e) {
-    const { lat: clickLat, lng: clickLng } = e.latlng;
-    state.roofClickLat = clickLat;
-    state.roofClickLng = clickLng;
-    state.latitude = clickLat;
-    state.longitude = clickLng;
-    if (roofMarker) leafletMap.removeLayer(roofMarker);
-    roofMarker = L.circleMarker([clickLat, clickLng], { color: "#e65100", fillColor: "#ff7043", fillOpacity: .8, radius: 10 })
-      .addTo(leafletMap).bindPopup("Pan de toiture sélectionné").openPopup();
-
-    // Estimation automatique azimut/inclinaison depuis IGN
-    await detectRoofOrientation(clickLat, clickLng);
-    document.getElementById("btn-confirm-roof").disabled = false;
+let contactStartedTracked = false;
+["f-prenom", "f-tel", "f-nom", "f-email"].forEach((id) => {
+  const el = document.getElementById(id);
+  el.addEventListener("input", () => {
+    if (!contactStartedTracked) {
+      contactStartedTracked = true;
+      trackEvent("contact_started");
+    }
   });
-}
+});
 
-async function detectRoofOrientation(lat, lng) {
-  const infoBox = document.getElementById("roof-info");
-  infoBox.classList.remove("hidden");
-  infoBox.innerHTML = "⏳ Détection de la toiture en cours…";
-
-  try {
-    // Appel API IGN bâtiment pour récupérer l'orientation/inclinaison réelle
-    const url = `https://data.geopf.fr/wfs/ows?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&TYPENAMES=BatimentV2:batiment&CRS=CRS:84&BBOX=${lng-0.0003},${lat-0.0003},${lng+0.0003},${lat+0.0003}&outputFormat=application/json&count=1`;
-    const resp = await fetch(url);
-    const data = await resp.json();
-    const feature = data?.features?.[0];
-    const props = feature?.properties || {};
-
-    // Récupération azimut et inclinaison (IGN BatimentV2 quand disponible)
-    let azimuth = Number(props.altitude_maximale_toit) ? null : null;
-    let tilt = null;
-
-    // Fallback : estimation depuis le vecteur de l'emprise du bâtiment
-    const coords = feature?.geometry?.coordinates?.[0]?.[0];
-    if (Array.isArray(coords) && coords.length >= 2) {
-      const p1 = coords[0], p2 = coords[1];
-      const dx = p2[0] - p1[0], dy = p2[1] - p1[1];
-      const rawAzimuth = (Math.atan2(dx, dy) * 180 / Math.PI + 360) % 360;
-      // Choisir le pan Sud (entre 90° et 270°)
-      azimuth = rawAzimuth > 180 ? rawAzimuth - 180 : rawAzimuth;
-      if (azimuth < 90) azimuth += 180;
-      tilt = 30; // Inclinaison standard France si non disponible
-    }
-
-    if (azimuth === null || azimuth === undefined) {
-      // Defaut raisonnable : orientation plein Sud, inclinaison 30°
-      azimuth = 180; tilt = 30;
-    }
-
-    state.azimuthDeg = Math.round(azimuth);
-    state.tiltDeg = tilt || 30;
-    displayRoofInfo();
-  } catch(e) {
-    // Fallback défaut
-    state.azimuthDeg = 180;
-    state.tiltDeg = 30;
-    displayRoofInfo("(estimation par défaut)");
-  }
-}
-
-function displayRoofInfo(note = "") {
-  const infoBox = document.getElementById("roof-info");
-  const label = azimuthToLabel(state.azimuthDeg);
-  infoBox.innerHTML = `
-    <strong>Pan de toiture détecté</strong> ${note}<br>
-    <span>🧭 Orientation : <strong>${label}</strong> (${state.azimuthDeg}°)</span> &nbsp;·&nbsp;
-    <span>📐 Inclinaison : <strong>${state.tiltDeg}°</strong></span><br>
-    <span style="color:#888;font-size:12px;">GPS : ${state.latitude?.toFixed(5)}, ${state.longitude?.toFixed(5)}</span>
-  `;
-}
-
-// === ÉTAPE 3→4→5 : Calcul production (moteur SCTD) ===
-window.runCalculation = async function() {
-  const consumption = Number(document.getElementById("consumption-input").value) || 5500;
-  const phasing = document.querySelector('input[name="phasing"]:checked')?.value || "mono";
-  const roofType = document.querySelector('input[name="roofType"]:checked')?.value || "tuile";
-  const batteryEnabled = document.querySelector('input[name="battery"]:checked')?.value === "true";
-
-  if (!state.latitude || !state.longitude) {
-    alert("Veuillez d'abord localiser votre adresse et cliquer sur votre toiture.");
-    showStep(2); return;
-  }
-
-  showStep(4); // Loading
-
-  try {
-    const result = await runSimulation({
-      latitude: state.latitude,
-      longitude: state.longitude,
-      azimuthDeg: state.azimuthDeg ?? 180,
-      tiltDeg: state.tiltDeg ?? 30,
-      annualConsumptionKwh: consumption,
-      phasing,
-      battery: { enabled: batteryEnabled, capacityKwh: batteryEnabled ? 15.36 : 0 },
-      roofType,
-    });
-    state.simulationResult = { ...result, consumption, phasing, batteryEnabled, roofType };
-    displayResults(result);
-    showStep(5);
-  } catch(e) {
-    console.error("Erreur calcul:", e);
-    showStep(3);
-    alert("Erreur lors du calcul. Vérifiez votre connexion et réessayez.");
-  }
-};
-
-function row(label, value, cls = "") {
-  return `<div class="result-row"><span class="result-label">${label}</span><span class="result-value ${cls}">${value}</span></div>`;
-}
-
-function displayResults(r) {
-  const badgeEl = document.getElementById("result-estimate-badge");
-  if (r.isEstimate) {
-    badgeEl.innerHTML = '<span class="badge-estimate">⚠ Production indicative (PVGIS indisponible)</span><br><br>';
-  } else {
-    badgeEl.innerHTML = '';
-  }
-
-  document.getElementById("result-rows-production").innerHTML = [
-    row("Puissance proposée", `<strong>${r.powerKwc} kWc</strong>`),
-    row("Nombre de panneaux", `${r.panelCount} panneaux (${r.panelWp} Wc — ${r.panelBrand})`),
-    row("Orientation", `${r.azimuthLabel} (${r.azimuthDeg}°)`),
-    row("Inclinaison", `${r.tiltDeg}°`),
-    row("Production annuelle estimée", `<span class="highlight">${r.annualProductionKwh.toLocaleString("fr-FR")} kWh/an</span>`),
-    row("Rendement spécifique", `${r.specificYieldKwhPerKwp} kWh/kWc/an`),
-    row("Pertes système", `${r.systemLossPercent}%`),
-  ].join("");
-
-  document.getElementById("result-rows-savings").innerHTML = [
-    row("Autoconsommation estimée", `${r.selfConsumptionRatePercent}%`),
-    row("Énergie solaire utilisée", `${r.solarEnergyUsedKwh.toLocaleString("fr-FR")} kWh/an`),
-    row("Économie annuelle estimée", `<strong>${r.annualSavingEuro.toLocaleString("fr-FR")} €/an</strong>`),
-    r.battery?.enabled ? row("Batterie", "15,36 kWh incluse") : "",
-  ].join("");
-
-  const phaseTxt = r.phasing === "mono" ? "Monophasé" : "Triphasé";
-  const batTxt = r.battery?.enabled ? "Avec batterie 15,36 kWh" : "Sans batterie";
-  document.getElementById("result-rows-price").innerHTML = [
-    row("Configuration", `${r.powerKwc} kWc · ${phaseTxt} · ${batTxt}`),
-    row("Prix estimatif TTC", `<span class="price">${r.priceTtc?.toLocaleString("fr-FR")} €</span>`),
-    row("", `<span style="font-size:11px;color:#888;">Prix indicatif hors aides fiscales (TVA 10%)</span>`),
-  ].join("");
-}
-
-// === ÉTAPE 6 : Envoi prospect au CRM ===
 window.submitProspect = async function() {
-  const prenom = document.getElementById("prospect-prenom").value.trim();
-  const nom = document.getElementById("prospect-nom").value.trim();
-  const tel = document.getElementById("prospect-tel").value.trim();
-  const email = document.getElementById("prospect-email").value.trim();
-  const errEl = document.getElementById("submit-error");
-  errEl.classList.add("hidden");
+  const firstName = document.getElementById("f-prenom").value.trim();
+  const phone = document.getElementById("f-tel").value.trim();
+  const lastNameRaw = document.getElementById("f-nom").value.trim();
+  const emailRaw = document.getElementById("f-email").value.trim();
+  const callbackRequested = Boolean(document.getElementById("callback-check").checked);
+  const err = document.getElementById("submit-error");
+  err.classList.remove("visible");
 
-  if (!prenom || !nom || !tel) {
-    errEl.textContent = "Prénom, nom et téléphone sont obligatoires.";
-    errEl.classList.remove("hidden"); return;
+  if (!firstName || !phone) {
+    err.textContent = "Veuillez renseigner prénom et téléphone.";
+    err.classList.add("visible");
+    return;
   }
 
-  const r = state.simulationResult;
-  if (!r) return;
+  const lastName = lastNameRaw || "Prospect";
+  const email = emailRaw || null;
 
+  const r = S.result;
   const payload = {
-    // Identité
-    firstName: prenom,
-    lastName: nom,
-    phone: tel,
-    email: email || null,
-    // Localisation
-    address: state.address,
-    latitude: state.latitude,
-    longitude: state.longitude,
-    // Toiture
-    azimuthDeg: state.azimuthDeg,
-    azimuthLabel: r.azimuthLabel,
-    tiltDeg: state.tiltDeg,
-    // Simulation
-    powerKwc: r.powerKwc,
-    panelCount: r.panelCount,
-    annualProductionKwh: r.annualProductionKwh,
-    annualSavingEuro: r.annualSavingEuro,
-    selfConsumptionRatePercent: r.selfConsumptionRatePercent,
-    priceTtc: r.priceTtc,
-    phasing: r.phasing,
-    batteryEnabled: r.battery?.enabled,
-    roofType: r.roofType,
-    annualConsumptionKwh: state.simulationResult.consumption,
-    productionSource: r.productionSource,
-    isEstimate: r.isEstimate,
-    // Source
-    source: "simulator-v1",
+    firstName,
+    lastName,
+    phone,
+    email,
+    callbackRequested,
+    address: S.address,
+    latitude: S.lat,
+    longitude: S.lng,
+    roofAzimuthDegrees: S.azimuthDeg,
+    roofOrientationLabel: S.azimuthLabel,
+    roofPitchDegrees: S.tiltDeg,
+    roofSurface: null,
+    roofOrientationSource: S.orientationSource,
+    annualConsumptionKwh: S.consumption,
+    electricalPhase: S.phasing,
+    phasing: S.phasing,
+    roofType: S.roofType,
+    batteryRequired: S.batteryEnabled,
+    batteryEnabled: S.batteryEnabled,
+    recommendedPowerKwc: r?.powerKwc,
+    panelProductId: "jinko-500wc",
+    panelWp: SCTD_DEFAULT_PANEL_WP,
+    panelCount: r?.panelCount,
+    estimatedProductionKwhYear: r?.annualProductionKwh,
+    energyValueEurPerKwh: SIMULATOR_ENERGY_VALUE_EUR_PER_KWH,
+    potentialAnnualSavingEur: r?.potentialAnnualSavingEur,
+    estimatedPriceTtc: r?.priceTtc,
+    productionSource: r?.source,
+    utmSource: S.utm.source,
+    utmMedium: S.utm.medium,
+    utmCampaign: S.utm.campaign,
+    utmContent: S.utm.content,
+    utmTerm: S.utm.term,
+    source: "simulateur-solaire",
     createdAt: new Date().toISOString(),
   };
 
@@ -1176,11 +978,27 @@ window.submitProspect = async function() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
+
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-    // Afficher confirmation
+
+    await trackEvent("prospect_submitted");
+
+    document.getElementById("confirm-text").textContent = `Merci ${firstName}, votre demande a bien été transmise à l'équipe SCTD.`;
     document.getElementById("confirm-summary").innerHTML = `
-      <strong>${prenom} ${nom}</strong><br>
-// Fin simulateur v2
+      <div style="font-size:14px;line-height:1.6;">
+        <div><strong>Adresse :</strong> ${S.address || "Non renseignée"}</div>
+        <div><strong>Puissance :</strong> ${r?.powerKwc || "—"} kWc</div>
+        <div><strong>Production :</strong> ${r?.annualProductionKwh?.toLocaleString("fr-FR") || "—"} kWh/an</div>
+        <div><strong>Économie :</strong> ${r?.potentialAnnualSavingEur?.toLocaleString("fr-FR") || "—"} €/an</div>
+        <div><strong>Prix estimatif :</strong> ${r?.priceTtc?.toLocaleString("fr-FR") || "—"} € TTC</div>
+      </div>
+    `;
+    goTo(6);
+  } catch (e) {
+    err.textContent = "Erreur envoi. Réessayez ou contactez-nous directement.";
+    err.classList.add("visible");
+  }
+};
 </script>
 </body>
 </html>

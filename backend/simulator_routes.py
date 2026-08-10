@@ -1,6 +1,7 @@
 """Routes publiques du simulateur SCTD — aucune dépendance métier interne."""
 
 import json as _json
+import hashlib as _hashlib
 import re as _re
 import time as _time
 from hmac import compare_digest
@@ -14,6 +15,17 @@ from sqlalchemy.orm import Session
 from backend.database import get_db
 
 router = APIRouter()
+
+_ALLOWED_FUNNEL_EVENTS = {
+    "landing_view",
+    "address_started",
+    "address_validated",
+    "roof_selected",
+    "configuration_completed",
+    "result_viewed",
+    "contact_started",
+    "prospect_submitted",
+}
 
 # ── Rate limiting en mémoire (reset au redémarrage) ──────────────────────────
 _PROSPECT_IP_RATE: dict[str, list[float]] = {}
@@ -50,6 +62,69 @@ def _require_internal_token(request: Request) -> None:
 @router.get("/simulator/health", tags=["simulator"])
 def simulator_health_check() -> dict[str, str]:
     return {"status": "ok", "service": "sctd-public-simulator"}
+
+
+@router.post("/simulator/funnel-event", tags=["simulator"], status_code=202)
+async def simulator_funnel_event_route(request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+    from backend.models import SimulatorFunnelEventV1
+    from sqlalchemy import select
+
+    # En test local, init_db peut être neutralisé: on s'assure que la table existe.
+    SimulatorFunnelEventV1.__table__.create(bind=db.get_bind(), checkfirst=True)
+
+    body = await request.json()
+    event_name = str(body.get("eventName") or "").strip()
+    session_id = str(body.get("sessionId") or "").strip()
+    if event_name not in _ALLOWED_FUNNEL_EVENTS:
+        raise HTTPException(status_code=422, detail="eventName invalide.")
+    if not session_id:
+        raise HTTPException(status_code=422, detail="sessionId requis.")
+
+    existing = db.execute(
+        select(SimulatorFunnelEventV1)
+        .where(SimulatorFunnelEventV1.event_name == event_name)
+        .where(SimulatorFunnelEventV1.session_id == session_id)
+        .limit(1)
+    ).scalar_one_or_none()
+    if existing:
+        return {"ok": True, "accepted": False, "deduplicated": True}
+
+    client_ip = request.client.host if request.client else ""
+    ip_hash = _hashlib.sha256(client_ip.encode("utf-8")).hexdigest()[:32] if client_ip else None
+    row = SimulatorFunnelEventV1(
+        event_name=event_name,
+        session_id=session_id[:128],
+        utm_source=str(body.get("utmSource") or "")[:160] or None,
+        utm_medium=str(body.get("utmMedium") or "")[:160] or None,
+        utm_campaign=str(body.get("utmCampaign") or "")[:200] or None,
+        utm_content=str(body.get("utmContent") or "")[:200] or None,
+        utm_term=str(body.get("utmTerm") or "")[:200] or None,
+        client_ip_hash=ip_hash,
+    )
+    db.add(row)
+    db.commit()
+    return {"ok": True, "accepted": True}
+
+
+@router.get("/internal/simulator/funnel-stats", tags=["internal"], include_in_schema=False)
+async def simulator_funnel_stats_route(request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+    from backend.models import SimulatorFunnelEventV1
+    from sqlalchemy import func, select
+
+    _require_internal_token(request)
+
+    # Même garantie côté endpoint de lecture.
+    SimulatorFunnelEventV1.__table__.create(bind=db.get_bind(), checkfirst=True)
+
+    counts: dict[str, int] = {name: 0 for name in _ALLOWED_FUNNEL_EVENTS}
+    rows = db.execute(
+        select(SimulatorFunnelEventV1.event_name, func.count(SimulatorFunnelEventV1.id))
+        .group_by(SimulatorFunnelEventV1.event_name)
+    ).all()
+    for event_name, count_value in rows:
+        if event_name in counts:
+            counts[event_name] = int(count_value or 0)
+    return {"ok": True, "counts": counts}
 
 
 # ── Proxy PVGIS ───────────────────────────────────────────────────────────────
@@ -265,8 +340,10 @@ async def simulator_prospect_route(request: Request, db: Session = Depends(get_d
         raise HTTPException(status_code=422, detail="Numéro de téléphone invalide.")
     if email and not _re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]{2,}", email):
         raise HTTPException(status_code=422, detail="Adresse email invalide.")
-    if not first_name or not last_name or not phone:
-        raise HTTPException(status_code=422, detail="firstName, lastName et phone sont obligatoires.")
+    if not first_name or not phone:
+        raise HTTPException(status_code=422, detail="firstName et phone sont obligatoires.")
+    if not last_name:
+        last_name = "Prospect"
 
     simulation_snapshot = {
         "createdAt": body.get("createdAt"),

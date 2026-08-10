@@ -968,6 +968,21 @@ class StudyTransmissionV1(Base):
 	metadata_json: Mapped[Optional[str]] = mapped_column(Text)
 
 
+class SimulatorFunnelEventV1(Base):
+	__tablename__ = "simulator_funnel_events_v1"
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	event_name: Mapped[str] = mapped_column(String(64), nullable=False)
+	session_id: Mapped[str] = mapped_column(String(128), nullable=False)
+	utm_source: Mapped[Optional[str]] = mapped_column(String(160))
+	utm_medium: Mapped[Optional[str]] = mapped_column(String(160))
+	utm_campaign: Mapped[Optional[str]] = mapped_column(String(200))
+	utm_content: Mapped[Optional[str]] = mapped_column(String(200))
+	utm_term: Mapped[Optional[str]] = mapped_column(String(200))
+	client_ip_hash: Mapped[Optional[str]] = mapped_column(String(128))
+	created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
 __all__ = [
 	"AdresseSite",
 	"AddressStatus",
@@ -1015,5 +1030,6 @@ __all__ = [
 	"CrmSecurityLogV4",
 	"CrmBackupSnapshotV4",
 	"StudyTransmissionV1",
+	"SimulatorFunnelEventV1",
 	"StudyStatus",
 ]
