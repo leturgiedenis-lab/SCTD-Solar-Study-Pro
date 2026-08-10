@@ -1065,6 +1065,7 @@ window.submitProspect = async function() {
   const emailRaw = document.getElementById("f-email").value.trim();
   const callbackRequested = Boolean(document.getElementById("callback-check").checked);
   const err = document.getElementById("submit-error");
+  const submitBtn = document.querySelector('button[onclick="submitProspect()"]');
   err.classList.remove("visible");
 
   if (!firstName || !phone) {
@@ -1127,13 +1128,27 @@ window.submitProspect = async function() {
   });
 
   try {
-    const resp = await fetch("/api/simulator/prospect", {
+    if (submitBtn) submitBtn.disabled = true;
+
+    const endpoint = "/api/simulator/prospect";
+    const resp = await fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
 
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const responseText = await resp.text();
+    let responseJson = null;
+    try {
+      responseJson = responseText ? JSON.parse(responseText) : null;
+    } catch {
+      responseJson = null;
+    }
+
+    if (!resp.ok) {
+      const serverMessage = responseJson?.detail || responseJson?.message || responseText || "Réponse API invalide";
+      throw new Error(`HTTP ${resp.status} - ${serverMessage}`);
+    }
 
     await trackEvent("prospect_submitted");
 
@@ -1149,8 +1164,18 @@ window.submitProspect = async function() {
     `;
     goTo(6);
   } catch (e) {
+    console.error("Erreur envoi prospect", {
+      message: e?.message || String(e),
+      endpoint: "/api/simulator/prospect",
+    });
+
+    const isDev = ["localhost", "127.0.0.1"].includes(window.location.hostname);
+    const detail = e?.message ? ` (${e.message})` : "";
     err.textContent = "Erreur envoi. Réessayez ou contactez-nous directement.";
+    if (isDev) err.textContent += detail;
     err.classList.add("visible");
+  } finally {
+    if (submitBtn) submitBtn.disabled = false;
   }
 };
 </script>
