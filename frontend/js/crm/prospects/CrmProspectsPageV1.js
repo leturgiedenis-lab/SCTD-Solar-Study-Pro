@@ -207,6 +207,8 @@ export function createCrmProspectsPageV1(options = {}) {
       // Données simulateur pour pré-remplissage étude
       latitude: sim?.latitude,
       longitude: sim?.longitude,
+      roofLatitude: sim?.roofLatitude || sim?.latitude,
+      roofLongitude: sim?.roofLongitude || sim?.longitude,
       azimuthDeg: sim?.azimuthDeg,
       azimuthLabel: sim?.azimuthLabel,
       tiltDeg: sim?.tiltDeg,
@@ -707,13 +709,15 @@ export function createCrmProspectsPageV1(options = {}) {
           <div>Production estimée</div><div><strong>${sim.annualProductionKwh ? Number(sim.annualProductionKwh).toLocaleString("fr-FR") + " kWh/an" : "—"}</strong></div>
           <div>Économie potentielle</div><div><strong>${sim.saving ? Number(sim.saving).toLocaleString("fr-FR") + " €/an" : "—"}</strong></div>
           <div>Estimation TTC</div><div><strong>${sim.priceTtc ? Number(sim.priceTtc).toLocaleString("fr-FR") + " €" : "—"}</strong></div>
-          <div>Orientation</div><div><strong>${sim.azimuthLabel || "—"} (${sim.azimuthDeg || "—"}°)</strong></div>
+          <div>Orientation</div><div><strong>${sim.roofOrientation || sim.azimuthLabel || "—"}</strong></div>
+          <div>Azimut</div><div><strong>${sim.roofAzimuth || sim.azimuthDeg || "—"}°</strong></div>
           <div>Inclinaison</div><div><strong>${sim.tiltDeg || "—"}°</strong></div>
           <div>Installation</div><div><strong>${sim.phasing === "mono" ? "Monophasé" : sim.phasing === "tri" ? "Triphasé" : sim.phasing || "—"}</strong></div>
           <div>Batterie</div><div><strong>${sim.batteryEnabled ? "Oui — 15,36 kWh" : "Non"}</strong></div>
           <div>Toiture</div><div><strong>${sim.roofType || "—"}</strong></div>
           <div>Consommation</div><div><strong>${sim.annualConsumptionKwh ? Number(sim.annualConsumptionKwh).toLocaleString("fr-FR") + " kWh/an" : "—"}</strong></div>
-          <div>GPS</div><div><strong>${sim.latitude ? `${Number(sim.latitude).toFixed(5)}, ${Number(sim.longitude).toFixed(5)}` : "—"}</strong></div>
+          <div>GPS adresse</div><div><strong>${sim.latitude ? `${Number(sim.latitude).toFixed(5)}, ${Number(sim.longitude).toFixed(5)}` : "—"}</strong></div>
+          <div>Point toiture</div><div><strong>${sim.roofLatitude ? `Latitude : ${Number(sim.roofLatitude).toFixed(5)} | Longitude : ${Number(sim.roofLongitude).toFixed(5)}` : "—"}</strong></div>
           <div>Source calcul</div><div><strong>${sim.productionSource || "PVGIS"}</strong></div>
         </div>
         ${simHistory}
@@ -757,6 +761,20 @@ export function createCrmProspectsPageV1(options = {}) {
     deleteButton.className = "secondary-action";
     deleteButton.textContent = "Supprimer la demande";
     deleteButton.addEventListener("click", () => { deleteSelected(); });
+
+    const roofLat = Number(sim.roofLatitude ?? sim.latitude);
+    const roofLng = Number(sim.roofLongitude ?? sim.longitude);
+    if (isSimulator && Number.isFinite(roofLat) && Number.isFinite(roofLng)) {
+      const roofButton = document.createElement("button");
+      roofButton.type = "button";
+      roofButton.className = "secondary-action";
+      roofButton.textContent = "VOIR LA TOITURE";
+      roofButton.addEventListener("click", () => {
+        const mapsUrl = `https://www.google.com/maps?q=${roofLat},${roofLng}`;
+        window.open(mapsUrl, "_blank", "noopener");
+      });
+      actions.appendChild(roofButton);
+    }
 
     const statusButtons = [
       ["Nouveau", "Nouveau"],

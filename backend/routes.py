@@ -1657,6 +1657,8 @@ async def internal_simulator_prospects_route(
                 "priceTtc": sim_data.get("priceTtc"),
                 "azimuthDeg": sim_data.get("azimuthDeg"),
                 "azimuthLabel": sim_data.get("azimuthLabel"),
+                "roofAzimuth": sim_data.get("roofAzimuth") or sim_data.get("azimuthDeg"),
+                "roofOrientation": sim_data.get("roofOrientation") or sim_data.get("azimuthLabel"),
                 "tiltDeg": sim_data.get("tiltDeg"),
                 "phasing": sim_data.get("phasing"),
                 "batteryEnabled": sim_data.get("batteryEnabled"),
@@ -1664,6 +1666,9 @@ async def internal_simulator_prospects_route(
                 "annualConsumptionKwh": sim_data.get("annualConsumptionKwh"),
                 "latitude": sim_data.get("latitude"),
                 "longitude": sim_data.get("longitude"),
+                "roofLatitude": sim_data.get("roofLatitude"),
+                "roofLongitude": sim_data.get("roofLongitude"),
+                "remoteSimulatorProspectId": sim_data.get("remoteSimulatorProspectId"),
             },
         })
     return {"ok": True, "count": len(prospects), "prospects": prospects}
@@ -1743,8 +1748,12 @@ async def simulator_prospect_route(
         "address": address,
         "latitude": body.get("latitude"),
         "longitude": body.get("longitude"),
+        "roofLatitude": body.get("roofLatitude") or body.get("latitude"),
+        "roofLongitude": body.get("roofLongitude") or body.get("longitude"),
         "roofAzimuthDegrees": body.get("roofAzimuthDegrees"),
         "roofOrientationLabel": body.get("roofOrientationLabel"),
+        "roofAzimuth": body.get("roofAzimuth") or body.get("roofAzimuthDegrees") or body.get("azimuthDeg"),
+        "roofOrientation": body.get("roofOrientation") or body.get("roofOrientationLabel") or body.get("azimuthLabel"),
         "roofPitchDegrees": body.get("roofPitchDegrees"),
         "roofSurface": body.get("roofSurface"),
         "annualConsumptionKwh": body.get("annualConsumptionKwh"),
@@ -1763,6 +1772,10 @@ async def simulator_prospect_route(
         "callbackRequested": callback_requested,
         "utmSource": body.get("utmSource"),
         "utmCampaign": body.get("utmCampaign"),
+        "utmMedium": body.get("utmMedium"),
+        "utmContent": body.get("utmContent"),
+        "utmTerm": body.get("utmTerm"),
+        "remoteSimulatorProspectId": body.get("prospectId"),
         # Compat ancien format
         "powerKwc": body.get("powerKwc") or body.get("recommendedPowerKwc"),
         "annualProductionKwh": body.get("annualProductionKwh") or body.get("estimatedProductionKwhYear"),
@@ -1785,7 +1798,8 @@ async def simulator_prospect_route(
         f"=== SIMULATION SCTD V40 ===\n"
         f"Source: simulateur-solaire\n"
         f"Adresse: {address or 'Non renseignée'}\n"
-        f"GPS: {body.get('latitude')}, {body.get('longitude')}\n"
+        f"GPS adresse: {body.get('latitude')}, {body.get('longitude')}\n"
+        f"GPS toiture: {simulation_snapshot.get('roofLatitude')}, {simulation_snapshot.get('roofLongitude')}\n"
         f"Orientation: {simulation_snapshot.get('azimuthLabel')} ({simulation_snapshot.get('azimuthDeg')}°)\n"
         f"Inclinaison: {simulation_snapshot.get('tiltDeg')}°\n"
         f"Puissance: {simulation_snapshot.get('powerKwc')} kWc — {simulation_snapshot.get('panelCount')} panneaux × {simulation_snapshot.get('panelWp')} Wc\n"
@@ -1835,6 +1849,11 @@ async def simulator_prospect_route(
             sims = existing_json.get("simulations", [])
             sims.append(simulation_snapshot)
             existing_json["simulations"] = sims
+            existing_json["remoteSimulatorProspectId"] = str(
+                existing_json.get("remoteSimulatorProspectId")
+                or simulation_snapshot.get("remoteSimulatorProspectId")
+                or duplicate_client_id
+            )
             existing_json.update({k: v for k, v in simulation_snapshot.items() if k != "simulations"})
             profile.validated_fields_json = _json.dumps(existing_json, ensure_ascii=False)
             profile.lead_origin = "simulateur-solaire"  # garantit l'indexation CRM
@@ -1920,6 +1939,9 @@ async def simulator_prospect_route(
             profile.lead_origin = "simulateur-solaire"
             profile.last_updated_by = "simulator-v1"
             profile.workflow_status = "À rappeler" if callback_requested else "Nouveau"
+            simulation_snapshot["remoteSimulatorProspectId"] = str(
+                simulation_snapshot.get("remoteSimulatorProspectId") or client_id
+            )
             # Stocker le snapshot JSON complet (avec historique simulations)
             profile.validated_fields_json = _json2.dumps(
                 {**simulation_snapshot, "simulations": [simulation_snapshot]},

@@ -186,6 +186,13 @@ body {
   margin-bottom: 10px;
 }
 .map { width: 100%; height: 360px; border-radius: 10px; border: 2px solid #d9d9d9; }
+.ori-panel {
+  border: 2px solid #ffb74d;
+  background: #fff8e1;
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-top: 10px;
+}
 .roof-box {
   border: 2px solid var(--green);
   border-radius: 10px;
@@ -400,25 +407,18 @@ body {
       <div id="roof-box" class="roof-box hidden">
         <div class="inline-row"><span>Orientation</span><strong id="roof-orientation">—</strong></div>
         <div class="inline-row"><span>Inclinaison</span><strong id="roof-pitch">30°</strong></div>
+        <div class="inline-row"><span>Point toiture</span><strong id="roof-point">—</strong></div>
       </div>
 
       <div id="orientation-detected" class="orientation-info hidden"></div>
-      <button id="btn-edit-orientation" class="btn btn-secondary hidden" type="button" onclick="toggleOrientationChoices(true)">Modifier</button>
-
-      <div id="orientation-choices" class="hidden" style="margin-top:10px;">
-        <div class="segment-grid">
-          <div class="segment"><button type="button" onclick="selectOrientationPreset(180,'Sud', this)">Sud</button></div>
-          <div class="segment"><button type="button" onclick="selectOrientationPreset(135,'Sud-Est', this)">Sud-Est</button></div>
-          <div class="segment"><button type="button" onclick="selectOrientationPreset(225,'Sud-Ouest', this)">Sud-Ouest</button></div>
-          <div class="segment"><button type="button" onclick="selectOrientationPreset(90,'Est', this)">Est</button></div>
-          <div class="segment"><button type="button" onclick="selectOrientationPreset(270,'Ouest', this)">Ouest</button></div>
-          <div class="segment"><button type="button" onclick="selectOrientationPreset(180,'Je ne sais pas', this, true)">Je ne sais pas</button></div>
-        </div>
-        <div class="unknown">Si "Je ne sais pas", l’orientation utilisée est Sud (180°) pour une estimation non bloquante.</div>
+      <div id="ori-panel" class="ori-panel hidden">
+        <div class="inline-row"><span>Direction</span><strong id="arrow-label">—</strong></div>
+        <div class="inline-row"><span>Azimut</span><strong id="arrow-azimuth">—</strong></div>
+        <button class="btn btn-secondary" type="button" onclick="resetArrow()" style="margin-top:8px;">Recentrer la flèche</button>
       </div>
 
       <div style="margin-top:12px; display:flex; gap:8px; flex-direction:column;">
-        <button id="btn-confirm-roof" class="btn btn-primary" type="button" disabled onclick="goTo(3)">CONTINUER</button>
+        <button id="btn-confirm-roof" class="btn btn-primary" type="button" disabled onclick="validateRoofAndContinue()">VALIDER CETTE TOITURE</button>
       </div>
     </div>
   </section>
@@ -572,6 +572,8 @@ const S = {
   address: "",
   lat: null,
   lng: null,
+  roofLat: null,
+  roofLng: null,
   azimuthDeg: 180,
   azimuthLabel: "Sud",
   tiltDeg: 30,
@@ -591,6 +593,11 @@ const S = {
     content: null,
     term: null,
   },
+};
+
+window.__SCTD_SIM_DEBUG__ = window.__SCTD_SIM_DEBUG__ || {
+  pvgisCalls: [],
+  prospectPayloads: [],
 };
 
 const urlParams = new URLSearchParams(window.location.search);
@@ -672,21 +679,8 @@ window.enableBatteryAndRecalculate = async function() {
   await runSimulation(true);
 };
 
-window.selectOrientationPreset = function(deg, label, btn, unknown = false) {
-  S.azimuthDeg = Number(deg);
-  S.azimuthLabel = label;
-  S.orientationSource = unknown ? "manual-unknown" : "manual";
-  document.querySelectorAll("#orientation-choices button").forEach((b) => b.classList.remove("active"));
-  btn?.classList.add("active");
-  document.getElementById("roof-orientation").textContent = `${label} (${Math.round(S.azimuthDeg)}°)`;
-  document.getElementById("roof-pitch").textContent = `${S.tiltDeg || 30}°`;
-  document.getElementById("btn-confirm-roof").disabled = false;
-};
-
-window.toggleOrientationChoices = function(open) {
-  const panel = document.getElementById("orientation-choices");
-  panel.classList.toggle("hidden", !open);
-};
+window.selectOrientationPreset = function() {};
+window.toggleOrientationChoices = function() {};
 
 window.geocodeAddress = async function() {
   const addr = document.getElementById("address-input").value.trim();
@@ -722,6 +716,12 @@ window.geocodeAddress = async function() {
 
 let leafMap = null;
 let marker = null;
+let arrowStart = null;
+let arrowEnd = null;
+let arrowLine = null;
+let arrowHeadMark = null;
+let arrowHandle = null;
+let currentBearing = 180;
 
 function initMap(lat, lon) {
   const loadLeaflet = (cb) => {
@@ -749,8 +749,8 @@ function initMap(lat, lon) {
 
     leafMap.on("click", async (e) => {
       const { lat: cLat, lng: cLng } = e.latlng;
-      S.lat = cLat;
-      S.lng = cLng;
+      S.roofLat = cLat;
+      S.roofLng = cLng;
       if (marker) leafMap.removeLayer(marker);
       marker = window.L.circleMarker([cLat, cLng], {
         color: "#1b5e20",
@@ -765,19 +765,149 @@ function initMap(lat, lon) {
   });
 }
 
+function computeBearingDegrees(sLat, sLng, eLat, eLng) {
+  const phi1 = sLat * Math.PI / 180;
+  const phi2 = eLat * Math.PI / 180;
+  const dLam = (eLng - sLng) * Math.PI / 180;
+  const y = Math.sin(dLam) * Math.cos(phi2);
+  const x = Math.cos(phi1) * Math.sin(phi2) - Math.sin(phi1) * Math.cos(phi2) * Math.cos(dLam);
+  return ((Math.atan2(y, x) * 180 / Math.PI) + 360) % 360;
+}
+
+function getEndPoint(sLat, sLng, bearingDeg, distM) {
+  const R = 6371000;
+  const d = distM / R;
+  const phi1 = sLat * Math.PI / 180;
+  const lam1 = sLng * Math.PI / 180;
+  const th = bearingDeg * Math.PI / 180;
+  const phi2 = Math.asin(Math.sin(phi1) * Math.cos(d) + Math.cos(phi1) * Math.sin(d) * Math.cos(th));
+  const lam2 = lam1 + Math.atan2(Math.sin(th) * Math.sin(d) * Math.cos(phi1), Math.cos(d) - Math.sin(phi1) * Math.sin(phi2));
+  return [phi2 * 180 / Math.PI, lam2 * 180 / Math.PI];
+}
+
+function azimuthToCompassLabel(deg) {
+  const d = ((deg % 360) + 360) % 360;
+  if (d >= 337.5 || d < 22.5) return "Nord";
+  if (d < 67.5) return "Nord-Est";
+  if (d < 112.5) return "Est";
+  if (d < 157.5) return "Sud-Est";
+  if (d < 202.5) return "Sud";
+  if (d < 247.5) return "Sud-Ouest";
+  if (d < 292.5) return "Ouest";
+  return "Nord-Ouest";
+}
+
+function makeArrowHeadIcon(bearing) {
+  return window.L.divIcon({
+    html: `<svg width="32" height="32" viewBox="0 0 32 32" style="transform:rotate(${bearing}deg);transform-origin:16px 16px;filter:drop-shadow(0 2px 3px rgba(0,0,0,.4))"><polygon points="16,2 25,26 16,20 7,26" fill="#e65100" stroke="white" stroke-width="2"/></svg>`,
+    className: "",
+    iconSize: [32, 32],
+    iconAnchor: [16, 16],
+  });
+}
+
+function clearArrow() {
+  if (arrowLine) { arrowLine.remove(); arrowLine = null; }
+  if (arrowHeadMark) { arrowHeadMark.remove(); arrowHeadMark = null; }
+  if (arrowHandle) { arrowHandle.remove(); arrowHandle = null; }
+}
+
+function updateOrientationDisplay() {
+  const label = azimuthToCompassLabel(currentBearing);
+  document.getElementById("arrow-label").textContent = label;
+  document.getElementById("arrow-azimuth").textContent = `${Math.round(currentBearing)}°`;
+}
+
+function applyBearing(nextBearing) {
+  if (!arrowStart || !leafMap) return;
+  currentBearing = ((Number(nextBearing) % 360) + 360) % 360;
+  const mapZoom = leafMap ? leafMap.getZoom() : 19;
+  const distM = Math.max(20, Math.min(80, 1000000 / Math.pow(2, mapZoom)));
+  arrowEnd = getEndPoint(arrowStart[0], arrowStart[1], currentBearing, distM);
+  if (arrowLine) arrowLine.setLatLngs([arrowStart, arrowEnd]);
+  if (arrowHeadMark) {
+    arrowHeadMark.setLatLng(arrowEnd);
+    arrowHeadMark.setIcon(makeArrowHeadIcon(currentBearing));
+  }
+  if (arrowHandle) arrowHandle.setLatLng(arrowEnd);
+  updateOrientationDisplay();
+}
+
+function initOrientationArrow(lat, lng, initialBearing) {
+  const L = window.L;
+  clearArrow();
+  arrowStart = [lat, lng];
+  currentBearing = Number(initialBearing) || 180;
+
+  const mapZoom = leafMap ? leafMap.getZoom() : 19;
+  const distM = Math.max(20, Math.min(80, 1000000 / Math.pow(2, mapZoom)));
+  arrowEnd = getEndPoint(lat, lng, currentBearing, distM);
+
+  arrowLine = L.polyline([arrowStart, arrowEnd], {
+    color: "#e65100", weight: 5, opacity: 0.95, lineCap: "round",
+  }).addTo(leafMap);
+
+  arrowHeadMark = L.marker(arrowEnd, {
+    icon: makeArrowHeadIcon(currentBearing),
+    interactive: false,
+    zIndexOffset: 900,
+  }).addTo(leafMap);
+
+  arrowHandle = L.marker(arrowEnd, {
+    icon: L.divIcon({
+      html: `<div style="width:44px;height:44px;background:#e65100;border:3px solid white;border-radius:50%;box-shadow:0 3px 10px rgba(0,0,0,.4);cursor:grab;display:flex;align-items:center;justify-content:center;"><svg width="20" height="20" viewBox="0 0 24 24" fill="white"><path d="M12 2l-4 7h3v3H8v2h3v3l4 7 4-7h-3v-3h3v-2h-3V9h3z"/></svg></div>`,
+      className: "",
+      iconSize: [44, 44],
+      iconAnchor: [22, 22],
+    }),
+    draggable: true,
+    zIndexOffset: 1000,
+  }).addTo(leafMap);
+
+  function onDrag(e) {
+    const { lat: eLat, lng: eLng } = e.target.getLatLng();
+    arrowEnd = [eLat, eLng];
+    currentBearing = computeBearingDegrees(arrowStart[0], arrowStart[1], eLat, eLng);
+    arrowLine.setLatLngs([arrowStart, arrowEnd]);
+    arrowHeadMark.setLatLng(arrowEnd);
+    arrowHeadMark.setIcon(makeArrowHeadIcon(currentBearing));
+    updateOrientationDisplay();
+  }
+
+  arrowHandle.on("dragstart", () => leafMap.dragging && leafMap.dragging.disable());
+  arrowHandle.on("drag", onDrag);
+  arrowHandle.on("dragend", () => leafMap.dragging && leafMap.dragging.enable());
+
+  document.getElementById("ori-panel").classList.remove("hidden");
+  updateOrientationDisplay();
+  window.__SCTD_SIM_DEBUG__.setArrowBearing = applyBearing;
+}
+
+window.resetArrow = function() {
+  if (arrowStart) initOrientationArrow(arrowStart[0], arrowStart[1], 180);
+};
+
+window.validateRoofAndContinue = function() {
+  S.azimuthDeg = Math.round(currentBearing);
+  S.azimuthLabel = azimuthToCompassLabel(currentBearing);
+  S.orientationSource = "arrow-manual";
+  document.getElementById("roof-orientation").textContent = `${S.azimuthLabel} (${Math.round(S.azimuthDeg)}°)`;
+  document.getElementById("roof-pitch").textContent = `${S.tiltDeg || 30}°`;
+  goTo(3);
+};
+
 async function detectRoof(lat, lng) {
   const roofBox = document.getElementById("roof-box");
   const oriText = document.getElementById("roof-orientation");
   const pitchText = document.getElementById("roof-pitch");
   const detected = document.getElementById("orientation-detected");
-  const editBtn = document.getElementById("btn-edit-orientation");
   const confirmBtn = document.getElementById("btn-confirm-roof");
+  const roofPoint = document.getElementById("roof-point");
 
   roofBox.classList.remove("hidden");
   oriText.textContent = "Détection…";
   pitchText.textContent = "30°";
   detected.classList.add("hidden");
-  editBtn.classList.add("hidden");
   confirmBtn.disabled = true;
 
   let az = null;
@@ -812,11 +942,14 @@ async function detectRoof(lat, lng) {
   S.azimuthDeg = az;
   S.azimuthLabel = azimuthToLabel(az);
   S.tiltDeg = tilt;
+  S.roofLat = lat;
+  S.roofLng = lng;
 
   oriText.textContent = `${S.azimuthLabel} (${Math.round(S.azimuthDeg)}°)`;
   pitchText.textContent = `${S.tiltDeg}°`;
+  roofPoint.textContent = `${S.roofLat.toFixed(5)}, ${S.roofLng.toFixed(5)}`;
   detected.classList.remove("hidden");
-  editBtn.classList.remove("hidden");
+  initOrientationArrow(lat, lng, az);
   confirmBtn.disabled = false;
 }
 
@@ -844,6 +977,16 @@ window.runSimulation = async function(silent = false) {
       tiltDeg: S.tiltDeg || 30,
       azimuthDeg: S.azimuthDeg || 180,
       systemLossPercent: SCTD_SYSTEM_LOSS_PERCENT,
+    });
+
+    window.__SCTD_SIM_DEBUG__.pvgisCalls.push({
+      latitude: S.lat,
+      longitude: S.lng,
+      tiltDeg: S.tiltDeg || 30,
+      azimuthDeg: S.azimuthDeg || 180,
+      installedPowerKwp: kWc,
+      source: prod.source,
+      annualProductionKwh: Math.round(prod.annualProductionKwh || 0),
     });
 
     const annualKwh = Math.round(prod.annualProductionKwh);
@@ -943,6 +1086,8 @@ window.submitProspect = async function() {
     address: S.address,
     latitude: S.lat,
     longitude: S.lng,
+    roofLatitude: S.roofLat ?? S.lat,
+    roofLongitude: S.roofLng ?? S.lng,
     roofAzimuthDegrees: S.azimuthDeg,
     roofOrientationLabel: S.azimuthLabel,
     roofPitchDegrees: S.tiltDeg,
@@ -971,6 +1116,15 @@ window.submitProspect = async function() {
     source: "simulateur-solaire",
     createdAt: new Date().toISOString(),
   };
+
+  window.__SCTD_SIM_DEBUG__.prospectPayloads.push({
+    latitude: payload.latitude,
+    longitude: payload.longitude,
+    roofLatitude: payload.roofLatitude,
+    roofLongitude: payload.roofLongitude,
+    roofAzimuthDegrees: payload.roofAzimuthDegrees,
+    roofOrientationLabel: payload.roofOrientationLabel,
+  });
 
   try {
     const resp = await fetch("/api/simulator/prospect", {

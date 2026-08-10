@@ -46,15 +46,19 @@ def _build_simulation_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
         "annualProductionKwh": sim.get("production"),
         "saving": sim.get("saving"),
         "priceTtc": sim.get("price"),
-        "azimuthLabel": sim.get("orientation"),
-        "azimuthDeg": sim.get("azimuth"),
+        "azimuthLabel": sim.get("azimuthLabel") or sim.get("roofOrientation") or sim.get("roofOrientationLabel") or sim.get("orientation"),
+        "azimuthDeg": sim.get("azimuthDeg") or sim.get("roofAzimuth") or sim.get("roofAzimuthDegrees") or sim.get("azimuth"),
+        "roofAzimuth": sim.get("roofAzimuth") or sim.get("roofAzimuthDegrees") or sim.get("azimuthDeg") or sim.get("azimuth"),
+        "roofOrientation": sim.get("roofOrientation") or sim.get("roofOrientationLabel") or sim.get("azimuthLabel") or sim.get("orientation"),
         "tiltDeg": sim.get("pitch"),
         "phasing": sim.get("electricalPhase"),
         "batteryEnabled": sim.get("batteryRequired"),
         "roofType": sim.get("roofType"),
         "annualConsumptionKwh": sim.get("annualConsumption"),
-        "latitude": sim.get("latitude"),
-        "longitude": sim.get("longitude"),
+        "latitude": sim.get("latitude") or payload.get("latitude"),
+        "longitude": sim.get("longitude") or payload.get("longitude"),
+        "roofLatitude": sim.get("roofLatitude") or payload.get("roofLatitude") or sim.get("latitude") or payload.get("latitude"),
+        "roofLongitude": sim.get("roofLongitude") or payload.get("roofLongitude") or sim.get("longitude") or payload.get("longitude"),
         "address": payload.get("address") or sim.get("address") or "",
         "postalCode": payload.get("postalCode") or sim.get("postalCode"),
         "city": payload.get("city") or sim.get("city"),
@@ -75,7 +79,8 @@ def _build_notes(snapshot: dict[str, Any]) -> str:
         "=== SIMULATION SCTD V40 ===\n"
         "Source: simulateur-solaire\n"
         f"Adresse: {snapshot.get('address') or 'Non renseignée'}\n"
-        f"GPS: {snapshot.get('latitude')}, {snapshot.get('longitude')}\n"
+        f"GPS adresse: {snapshot.get('latitude')}, {snapshot.get('longitude')}\n"
+        f"GPS toiture: {snapshot.get('roofLatitude')}, {snapshot.get('roofLongitude')}\n"
         f"Orientation: {snapshot.get('azimuthLabel')} ({snapshot.get('azimuthDeg')}°)\n"
         f"Inclinaison: {snapshot.get('tiltDeg')}°\n"
         f"Puissance: {snapshot.get('powerKwc')} kWc — {snapshot.get('panelCount')} panneaux\n"
@@ -126,6 +131,8 @@ def build_internal_simulator_prospect_payload(client: Client, profile: CrmClient
             "price": sim_data.get("priceTtc"),
             "orientation": sim_data.get("azimuthLabel"),
             "azimuth": sim_data.get("azimuthDeg"),
+            "roofOrientation": sim_data.get("roofOrientation") or sim_data.get("azimuthLabel"),
+            "roofAzimuth": sim_data.get("roofAzimuth") or sim_data.get("azimuthDeg"),
             "pitch": sim_data.get("tiltDeg"),
             "electricalPhase": sim_data.get("phasing"),
             "batteryRequired": sim_data.get("batteryEnabled"),
@@ -133,6 +140,8 @@ def build_internal_simulator_prospect_payload(client: Client, profile: CrmClient
             "annualConsumption": sim_data.get("annualConsumptionKwh"),
             "latitude": sim_data.get("latitude"),
             "longitude": sim_data.get("longitude"),
+            "roofLatitude": sim_data.get("roofLatitude"),
+            "roofLongitude": sim_data.get("roofLongitude"),
         },
         "utmSource": sim_data.get("utmSource"),
         "utmCampaign": sim_data.get("utmCampaign"),

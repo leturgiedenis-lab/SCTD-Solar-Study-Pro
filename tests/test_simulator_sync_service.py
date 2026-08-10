@@ -47,6 +47,10 @@ def _remote_payload(updated_at: str, price: int = 11990) -> dict:
                     "annualConsumption": 5500,
                     "latitude": 48.8566,
                     "longitude": 2.3522,
+                    "roofLatitude": 48.85661,
+                    "roofLongitude": 2.35221,
+                    "roofAzimuth": 180,
+                    "roofOrientation": "Sud",
                 },
                 "utmSource": "google",
                 "utmCampaign": "ete-2026",
@@ -72,6 +76,10 @@ def test_sync_remote_simulator_prospects_imports_and_deduplicates() -> None:
         assert payload["remoteSimulatorProspectId"] == "render-prospect-1"
         assert payload["priceTtc"] == 11990
         assert payload["callbackRequested"] is True
+        assert payload["roofLatitude"] == 48.85661
+        assert payload["roofLongitude"] == 2.35221
+        assert payload["roofAzimuth"] == 180
+        assert payload["roofOrientation"] == "Sud"
         assert len(payload["simulations"]) == 1
         assert client.email_principal == "alice@example.com"
         assert client.telephone_principal == "0600000000"
@@ -91,6 +99,48 @@ def test_sync_remote_simulator_prospects_imports_and_deduplicates() -> None:
         assert payload["priceTtc"] == 12490
         assert len(payload["simulations"]) == 2
         assert get_last_simulator_sync_at(db) == "2026-08-09T11:00:00+00:00"
+    finally:
+        db.close()
+
+
+def test_sync_fallbacks_roof_coordinates_from_top_level_payload() -> None:
+    db = _make_session()
+    try:
+        payload = {
+            "prospects": [
+                {
+                    "prospectId": "render-prospect-roof-fallback",
+                    "createdAt": "2026-08-09T10:00:00+00:00",
+                    "updatedAt": "2026-08-09T10:00:00+00:00",
+                    "firstName": "Roof",
+                    "lastName": "Fallback",
+                    "phone": "0600112233",
+                    "email": "roof-fallback@example.com",
+                    "address": "10 rue du Toit 75011 Paris",
+                    "roofLatitude": 48.86001,
+                    "roofLongitude": 2.38001,
+                    "source": "simulateur-solaire",
+                    "simulationSnapshot": {
+                        "powerKwc": 6,
+                        "production": 7000,
+                        "latitude": 48.8599,
+                        "longitude": 2.3799,
+                    },
+                }
+            ]
+        }
+
+        result = sync_remote_simulator_prospects(db, payload)
+        assert result["created"] == 1
+
+        client = db.execute(select(Client).where(Client.email_principal == "roof-fallback@example.com")).scalar_one()
+        profile = db.execute(select(CrmClientProfile).where(CrmClientProfile.client_id == client.id)).scalar_one()
+        data = json.loads(profile.validated_fields_json or "{}")
+        assert data["latitude"] == 48.8599
+        assert data["longitude"] == 2.3799
+        assert data["roofLatitude"] == 48.86001
+        assert data["roofLongitude"] == 2.38001
+        assert data["remoteSimulatorProspectId"] == "render-prospect-roof-fallback"
     finally:
         db.close()
 
