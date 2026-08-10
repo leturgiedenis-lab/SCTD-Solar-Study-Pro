@@ -39,26 +39,30 @@ def _iso_utc(value: datetime | None) -> str | None:
 
 
 def _build_simulation_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
-    sim = payload.get("simulationSnapshot") or {}
+    sim = payload.get("simulationSnapshot") or payload.get("simulation") or {}
+    top_roof_azimuth = payload.get("roofAzimuth") or payload.get("roofAzimuthDegrees") or payload.get("azimuthDeg")
+    top_roof_orientation = payload.get("roofOrientation") or payload.get("roofOrientationLabel") or payload.get("azimuthLabel")
+    top_roof_lat = payload.get("roofLatitude") or payload.get("latitude")
+    top_roof_lon = payload.get("roofLongitude") or payload.get("longitude")
     return {
         "powerKwc": sim.get("powerKwc"),
         "panelCount": sim.get("panelCount"),
-        "annualProductionKwh": sim.get("production"),
-        "saving": sim.get("saving"),
-        "priceTtc": sim.get("price"),
+        "annualProductionKwh": sim.get("production") or sim.get("annualProductionKwh") or sim.get("estimatedProductionKwhYear"),
+        "saving": sim.get("saving") or sim.get("potentialAnnualSavingEur"),
+        "priceTtc": sim.get("price") or sim.get("priceTtc") or sim.get("estimatedPriceTtc"),
         "azimuthLabel": sim.get("azimuthLabel") or sim.get("roofOrientation") or sim.get("roofOrientationLabel") or sim.get("orientation"),
         "azimuthDeg": sim.get("azimuthDeg") or sim.get("roofAzimuth") or sim.get("roofAzimuthDegrees") or sim.get("azimuth"),
-        "roofAzimuth": sim.get("roofAzimuth") or sim.get("roofAzimuthDegrees") or sim.get("azimuthDeg") or sim.get("azimuth"),
-        "roofOrientation": sim.get("roofOrientation") or sim.get("roofOrientationLabel") or sim.get("azimuthLabel") or sim.get("orientation"),
-        "tiltDeg": sim.get("pitch"),
+        "roofAzimuth": sim.get("roofAzimuth") or sim.get("roofAzimuthDegrees") or sim.get("azimuthDeg") or sim.get("azimuth") or top_roof_azimuth,
+        "roofOrientation": sim.get("roofOrientation") or sim.get("roofOrientationLabel") or sim.get("azimuthLabel") or sim.get("orientation") or top_roof_orientation,
+        "tiltDeg": sim.get("pitch") or sim.get("tiltDeg") or sim.get("roofPitchDegrees"),
         "phasing": sim.get("electricalPhase"),
         "batteryEnabled": sim.get("batteryRequired"),
         "roofType": sim.get("roofType"),
-        "annualConsumptionKwh": sim.get("annualConsumption"),
+        "annualConsumptionKwh": sim.get("annualConsumption") or sim.get("annualConsumptionKwh"),
         "latitude": sim.get("latitude") or payload.get("latitude"),
         "longitude": sim.get("longitude") or payload.get("longitude"),
-        "roofLatitude": sim.get("roofLatitude") or payload.get("roofLatitude") or sim.get("latitude") or payload.get("latitude"),
-        "roofLongitude": sim.get("roofLongitude") or payload.get("roofLongitude") or sim.get("longitude") or payload.get("longitude"),
+        "roofLatitude": sim.get("roofLatitude") or payload.get("roofLatitude") or sim.get("latitude") or payload.get("latitude") or top_roof_lat,
+        "roofLongitude": sim.get("roofLongitude") or payload.get("roofLongitude") or sim.get("longitude") or payload.get("longitude") or top_roof_lon,
         "address": payload.get("address") or sim.get("address") or "",
         "postalCode": payload.get("postalCode") or sim.get("postalCode"),
         "city": payload.get("city") or sim.get("city"),
@@ -68,10 +72,20 @@ def _build_simulation_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
         "utmMedium": payload.get("utmMedium"),
         "utmContent": payload.get("utmContent"),
         "source": payload.get("source") or "simulateur-solaire",
-        "createdAt": payload.get("createdAt"),
-        "updatedAt": payload.get("updatedAt"),
-        "remoteSimulatorProspectId": payload.get("prospectId"),
+        "createdAt": payload.get("createdAt") or sim.get("createdAt"),
+        "updatedAt": payload.get("updatedAt") or sim.get("updatedAt"),
+        "remoteSimulatorProspectId": payload.get("prospectId") or payload.get("clientId") or sim.get("remoteSimulatorProspectId"),
     }
+
+
+def _resolve_remote_prospect_id(payload: dict[str, Any]) -> str:
+    sim = payload.get("simulationSnapshot") or payload.get("simulation") or {}
+    return str(
+        payload.get("prospectId")
+        or payload.get("clientId")
+        or sim.get("remoteSimulatorProspectId")
+        or ""
+    ).strip()
 
 
 def _build_notes(snapshot: dict[str, Any]) -> str:
@@ -188,14 +202,21 @@ def _load_existing_remote_index(db: Session) -> dict[str, tuple[Client, CrmClien
     return index
 
 
-def _load_deleted_remote_ids(db: Session) -> set[str]:
+def _load_deleted_remote_ids(db: Session) -> dict[str, datetime | None]:
     try:
         rows = db.execute(select(SimulatorDeletedProspectV1.remote_prospect_id)).all()
     except OperationalError:
         # Compatibilité: certaines bases locales/tests n'ont pas encore la table.
         SimulatorDeletedProspectV1.__table__.create(bind=db.get_bind(), checkfirst=True)
         rows = db.execute(select(SimulatorDeletedProspectV1.remote_prospect_id)).all()
-    return {str(remote_id).strip() for (remote_id,) in rows if str(remote_id or "").strip()}
+    deleted_index: dict[str, datetime | None] = {}
+    tombstones = db.execute(select(SimulatorDeletedProspectV1)).scalars().all()
+    for tombstone in tombstones:
+        remote_id = str(tombstone.remote_prospect_id or "").strip()
+        if not remote_id:
+            continue
+        deleted_index[remote_id] = tombstone.deleted_at
+    return deleted_index
 
 
 def _find_existing_client(db: Session, payload: dict[str, Any]) -> Client | None:
@@ -218,7 +239,7 @@ def _upsert_profile(
     payload: dict[str, Any],
     snapshot: dict[str, Any],
 ) -> CrmClientProfile:
-    remote_id = str(payload.get("prospectId") or "").strip()
+    remote_id = _resolve_remote_prospect_id(payload)
     if profile is None:
         profile = CrmClientProfile(client_id=client.id)
         db.add(profile)
@@ -318,7 +339,25 @@ async def fetch_remote_simulator_prospects(since: str | None = None, limit: int 
     if response.status_code == 403:
         raise PermissionError("Token de synchronisation invalide.")
     response.raise_for_status()
-    return response.json()
+    payload = response.json()
+
+    # Fallback défensif: si le curseur `since` est trop avancé (horloge/seed incohérent),
+    # refaire une lecture sans `since` pour récupérer les prospects récents manqués.
+    if since and isinstance(payload, dict):
+        prospects = payload.get("prospects") if isinstance(payload.get("prospects"), list) else []
+        if len(prospects) == 0:
+            retry_response = await client.get(
+                f"{sync_url}/api/internal/simulator/prospects",
+                params={"limit": params["limit"]},
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            if retry_response.status_code == 200:
+                retry_payload = retry_response.json()
+                retry_rows = retry_payload.get("prospects") if isinstance(retry_payload, dict) and isinstance(retry_payload.get("prospects"), list) else []
+                if retry_rows:
+                    return retry_payload
+
+    return payload
 
 
 def sync_remote_simulator_prospects(db: Session, payload: dict[str, Any]) -> dict[str, Any]:
@@ -334,14 +373,29 @@ def sync_remote_simulator_prospects(db: Session, payload: dict[str, Any]) -> dic
     for row in remote_rows:
         if not isinstance(row, dict):
             continue
-        remote_id = str(row.get("prospectId") or "").strip()
+        remote_id = _resolve_remote_prospect_id(row)
         if not remote_id:
-            continue
-        if remote_id in deleted_remote_ids:
-            ignored_deleted += 1
             continue
         snapshot = _build_simulation_snapshot(row)
         remote_dt = _parse_iso_datetime(row.get("updatedAt") or row.get("createdAt"))
+        deleted_at = deleted_remote_ids.get(remote_id)
+        if deleted_at is not None and remote_dt is not None and remote_dt <= deleted_at:
+            ignored_deleted += 1
+            continue
+        if deleted_at is not None and remote_dt is None:
+            ignored_deleted += 1
+            continue
+        if deleted_at is not None and remote_dt is not None and remote_dt > deleted_at:
+            tombstone = db.execute(
+                select(SimulatorDeletedProspectV1)
+                .where(SimulatorDeletedProspectV1.remote_prospect_id == remote_id)
+                .limit(1)
+            ).scalar_one_or_none()
+            if tombstone is not None:
+                db.delete(tombstone)
+                db.flush()
+            deleted_remote_ids.pop(remote_id, None)
+
         if remote_dt and (latest_remote_ts is None or remote_dt > latest_remote_ts):
             latest_remote_ts = remote_dt
 

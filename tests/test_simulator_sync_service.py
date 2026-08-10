@@ -1,4 +1,5 @@
 import json
+from datetime import datetime
 
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session, sessionmaker
@@ -186,7 +187,7 @@ def test_sync_ignores_remote_id_marked_deleted_tombstone() -> None:
         db.query(Client).delete()
         db.commit()
 
-        replay = sync_remote_simulator_prospects(db, _remote_payload("2026-08-09T11:00:00+00:00", price=12990))
+        replay = sync_remote_simulator_prospects(db, _remote_payload("2026-08-09T10:30:00+00:00", price=12990))
         assert replay["imported"] == 0
         assert replay["created"] == 0
         assert replay["ignored_deleted"] == 1
@@ -289,5 +290,39 @@ def test_sync_repeat_does_not_restore_deleted_and_imports_new_remote() -> None:
         assert len(count_a) == 0
         assert len(count_b) == 1
         assert len(count_c) == 1
+    finally:
+        db.close()
+
+
+def test_sync_restores_deleted_remote_when_resubmitted_after_tombstone() -> None:
+    db = _make_session()
+    try:
+        first = sync_remote_simulator_prospects(db, _remote_payload("2026-08-09T10:00:00+00:00"))
+        assert first["created"] == 1
+
+        client = db.execute(select(Client).limit(1)).scalar_one()
+        db.add(
+            SimulatorDeletedProspectV1(
+                remote_prospect_id="render-prospect-1",
+                local_client_id=client.id,
+                deleted_source="test",
+                deleted_at=datetime.fromisoformat("2026-08-09T10:30:00+00:00"),
+            )
+        )
+        db.commit()
+
+        db.query(CrmClientProfile).delete()
+        db.query(Client).delete()
+        db.commit()
+
+        replay = sync_remote_simulator_prospects(db, _remote_payload("2026-08-09T11:00:00+00:00", price=12990))
+        assert replay["ignored_deleted"] == 0
+        assert replay["created"] == 1
+        assert db.execute(select(Client)).scalars().all().__len__() == 1
+
+        tombstones = db.query(SimulatorDeletedProspectV1).filter(
+            SimulatorDeletedProspectV1.remote_prospect_id == "render-prospect-1"
+        ).all()
+        assert len(tombstones) == 0
     finally:
         db.close()
