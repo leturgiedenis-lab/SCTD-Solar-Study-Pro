@@ -4,7 +4,7 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from backend.database import Base
-from backend.models import Client, CrmClientProfile
+from backend.models import Client, CrmClientProfile, SimulatorDeletedProspectV1
 from backend.simulator_sync_service import get_last_simulator_sync_at, sync_remote_simulator_prospects
 
 
@@ -109,5 +109,135 @@ def test_sync_keeps_local_sans_suite_status() -> None:
         sync_remote_simulator_prospects(db, _remote_payload("2026-08-09T11:00:00+00:00", price=12990))
         profile = db.execute(select(CrmClientProfile).where(CrmClientProfile.client_id == client.id)).scalar_one()
         assert profile.workflow_status == "Sans suite"
+    finally:
+        db.close()
+
+
+def _remote_payload_many(rows: list[dict]) -> dict:
+    return {"prospects": rows}
+
+
+def test_sync_ignores_remote_id_marked_deleted_tombstone() -> None:
+    db = _make_session()
+    try:
+        first = sync_remote_simulator_prospects(db, _remote_payload("2026-08-09T10:00:00+00:00"))
+        assert first["imported"] == 1
+
+        db.add(
+            SimulatorDeletedProspectV1(
+                remote_prospect_id="render-prospect-1",
+                local_client_id=db.execute(select(Client).limit(1)).scalar_one().id,
+                deleted_source="test",
+            )
+        )
+        db.commit()
+
+        db.query(CrmClientProfile).delete()
+        db.query(Client).delete()
+        db.commit()
+
+        replay = sync_remote_simulator_prospects(db, _remote_payload("2026-08-09T11:00:00+00:00", price=12990))
+        assert replay["imported"] == 0
+        assert replay["created"] == 0
+        assert replay["ignored_deleted"] == 1
+        assert db.execute(select(Client)).scalars().all().__len__() == 0
+    finally:
+        db.close()
+
+
+def test_sync_repeat_does_not_restore_deleted_and_imports_new_remote() -> None:
+    db = _make_session()
+    try:
+        rows = [
+            {
+                "prospectId": "render-A",
+                "createdAt": "2026-08-09T10:00:00+00:00",
+                "updatedAt": "2026-08-09T10:00:00+00:00",
+                "firstName": "Test",
+                "lastName": "A",
+                "phone": "0600010001",
+                "email": "a@example.test",
+                "address": "1 rue A",
+                "postalCode": "75001",
+                "city": "Paris",
+                "callbackRequested": False,
+                "status": "Nouveau",
+                "source": "simulateur-solaire",
+                "simulationSnapshot": {"powerKwc": 6, "annualConsumption": 5000},
+            },
+            {
+                "prospectId": "render-B",
+                "createdAt": "2026-08-09T10:05:00+00:00",
+                "updatedAt": "2026-08-09T10:05:00+00:00",
+                "firstName": "Vrai",
+                "lastName": "Client",
+                "phone": "0600010002",
+                "email": "b@example.test",
+                "address": "2 rue B",
+                "postalCode": "33000",
+                "city": "Bordeaux",
+                "callbackRequested": True,
+                "status": "À rappeler",
+                "source": "simulateur-solaire",
+                "simulationSnapshot": {"powerKwc": 9, "annualConsumption": 9000},
+            },
+        ]
+
+        first = sync_remote_simulator_prospects(db, _remote_payload_many(rows))
+        assert first["created"] == 2
+
+        client_a = db.execute(select(Client).where(Client.email_principal == "a@example.test")).scalar_one()
+        db.add(
+            SimulatorDeletedProspectV1(
+                remote_prospect_id="render-A",
+                local_client_id=client_a.id,
+                deleted_source="test",
+            )
+        )
+        db.commit()
+        profile_a = db.execute(select(CrmClientProfile).where(CrmClientProfile.client_id == client_a.id)).scalar_one()
+        db.delete(profile_a)
+        client_a.email_principal = None
+        client_a.telephone_principal = None
+        db.commit()
+
+        second = sync_remote_simulator_prospects(db, _remote_payload_many(rows))
+        assert second["ignored_deleted"] == 1
+        assert second["created"] == 0
+
+        existing_b = db.execute(select(Client).where(Client.email_principal == "b@example.test")).scalars().all()
+        assert len(existing_b) == 1
+
+        new_row = {
+            "prospectId": "render-C",
+            "createdAt": "2026-08-09T11:00:00+00:00",
+            "updatedAt": "2026-08-09T11:00:00+00:00",
+            "firstName": "Vrai",
+            "lastName": "Nouveau",
+            "phone": "0600010003",
+            "email": "c@example.test",
+            "address": "3 rue C",
+            "postalCode": "69000",
+            "city": "Lyon",
+            "callbackRequested": False,
+            "status": "Nouveau",
+            "source": "simulateur-solaire",
+            "simulationSnapshot": {"powerKwc": 3, "annualConsumption": 3200},
+        }
+        third = sync_remote_simulator_prospects(db, _remote_payload_many(rows + [new_row]))
+        assert third["ignored_deleted"] == 1
+        assert third["created"] == 1
+
+        for _ in range(10):
+            replay = sync_remote_simulator_prospects(db, _remote_payload_many(rows + [new_row]))
+            assert replay["ignored_deleted"] == 1
+            assert replay["created"] == 0
+
+        count_a = db.execute(select(Client).where(Client.email_principal == "a@example.test")).scalars().all()
+        count_b = db.execute(select(Client).where(Client.email_principal == "b@example.test")).scalars().all()
+        count_c = db.execute(select(Client).where(Client.email_principal == "c@example.test")).scalars().all()
+        assert len(count_a) == 0
+        assert len(count_b) == 1
+        assert len(count_c) == 1
     finally:
         db.close()

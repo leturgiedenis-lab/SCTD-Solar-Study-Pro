@@ -1,10 +1,11 @@
 from fastapi.testclient import TestClient
 from uuid import uuid4
+import json
 
 from backend.public_simulator_app import app as public_app
 from backend.app import app as local_app
 from backend.database import SessionLocal
-from backend.models import Client, CrmClientProfile
+from backend.models import Client, CrmClientProfile, SimulatorDeletedProspectV1
 from backend.simulator_sync_service import sync_remote_simulator_prospects
 
 
@@ -149,6 +150,8 @@ def test_local_sync_endpoint_uses_remote_payload(monkeypatch):
     body = response.json()
     assert body["created"] == 1
     assert body["updated"] == 0
+    assert body["ignored_deleted"] == 0
+    assert body["fetched"] >= 1
     assert "rows" in body
     assert list_response.status_code == 200
     rows = list_response.json()["rows"]
@@ -197,3 +200,73 @@ def test_local_sync_endpoint_render_error_keeps_local_data(monkeypatch):
     assert response.status_code == 503
     rows = list_response.json().get("rows", [])
     assert any(row.get("email") == email for row in rows)
+
+
+def test_simulator_delete_creates_tombstone_and_blocks_reimport(monkeypatch):
+    _reset_simulator_rows()
+    remote_id = f"render-prospect-delete-{uuid4().hex[:8]}"
+    email = f"delete-test-{uuid4().hex[:8]}@example.test"
+    phone = f"06{uuid4().int % 90000000 + 10000000:08d}"
+
+    row = {
+        "prospectId": remote_id,
+        "createdAt": "2026-08-09T10:00:00+00:00",
+        "updatedAt": "2026-08-09T10:00:00+00:00",
+        "firstName": "Delete",
+        "lastName": "Me",
+        "phone": phone,
+        "email": email,
+        "address": "1 rue delete",
+        "postalCode": "75001",
+        "city": "Paris",
+        "callbackRequested": False,
+        "status": "Nouveau",
+        "source": "simulateur-solaire",
+        "simulationSnapshot": {"powerKwc": 6},
+    }
+
+    with SessionLocal() as db:
+        sync_remote_simulator_prospects(db, {"prospects": [row]})
+        candidates = db.query(CrmClientProfile).filter(CrmClientProfile.lead_origin == "simulateur-solaire").all()
+        target_client_id = None
+        for profile in candidates:
+            data = json.loads(profile.validated_fields_json or "{}") if profile.validated_fields_json else {}
+            if str(data.get("remoteSimulatorProspectId") or "").strip() == remote_id:
+                target_client_id = profile.client_id
+                break
+        assert target_client_id is not None
+
+    async def fake_fetch_remote(*args, **kwargs):
+        return {"prospects": [row]}
+
+    monkeypatch.setattr("backend.routes.fetch_remote_simulator_prospects", fake_fetch_remote)
+
+    with TestClient(local_app) as client:
+        delete_response = client.delete(f"/api/simulator/prospect/{target_client_id}")
+        assert delete_response.status_code == 200
+
+        delete_response_2 = client.delete(f"/api/simulator/prospect/{target_client_id}")
+        assert delete_response_2.status_code == 200
+
+        sync_response = client.post("/api/crm/simulator/sync")
+        assert sync_response.status_code == 200
+        body = sync_response.json()
+        assert body.get("created") == 0
+        assert body.get("ignored_deleted") == 1
+
+        list_response = client.get("/api/simulator/prospects")
+        assert list_response.status_code == 200
+        rows = list_response.json().get("rows", [])
+        assert all((r.get("email") or "") != email for r in rows)
+
+    with SessionLocal() as db:
+        tombstones = db.query(SimulatorDeletedProspectV1).filter(
+            SimulatorDeletedProspectV1.remote_prospect_id == remote_id
+        ).all()
+        assert len(tombstones) == 1
+
+
+def test_non_simulator_prospect_delete_route_unchanged():
+    with TestClient(local_app) as client:
+        response = client.delete("/api/prospects/non-sim-123")
+    assert response.status_code in (403, 404, 502)

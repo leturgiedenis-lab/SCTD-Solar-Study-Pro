@@ -477,17 +477,14 @@ export function createCrmProspectsPageV1(options = {}) {
 
     try {
       if (isSimulatorProspect(selected)) {
-        // Suppression côté simulateur : marquer "Sans suite" (pas d'endpoint DELETE dédié)
+        // Suppression côté simulateur : endpoint dédié (tombstone remote + masquage local)
         const cid = selected.sctd_client_id || selected.clientId;
         if (cid) {
-          await crmApi("/api/simulator/prospect/status", {
-            method: "POST",
-            body: { clientId: cid, status: "Sans suite" }
-          });
+          await crmApi(`/api/simulator/prospect/${encodeURIComponent(cid)}`, { method: "DELETE" });
         }
         state.simRows = state.simRows.filter((r) => String(r?.id || "") !== String(selected.id));
         state.selectedId = state.simRows[0] ? String(state.simRows[0].id) : "";
-        setMessage("Prospect simulateur retire de la liste (statut: Sans suite).");
+        setMessage("Prospect simulateur supprimé définitivement du CRM (ne sera plus réimporté).");
       } else {
         await crmApi(`/api/prospects/${encodeURIComponent(selected.id)}`, { method: "DELETE" });
         removeRowById(selected.id);

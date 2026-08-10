@@ -983,6 +983,16 @@ class SimulatorFunnelEventV1(Base):
 	created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
 
 
+class SimulatorDeletedProspectV1(Base):
+	__tablename__ = "simulator_deleted_prospects_v1"
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	remote_prospect_id: Mapped[str] = mapped_column(String(160), unique=True, nullable=False)
+	local_client_id: Mapped[Optional[str]] = mapped_column(ForeignKey("clients.id"))
+	deleted_source: Mapped[str] = mapped_column(String(80), default="crm-manual-delete", nullable=False)
+	deleted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
 __all__ = [
 	"AdresseSite",
 	"AddressStatus",
@@ -1031,5 +1041,6 @@ __all__ = [
 	"CrmBackupSnapshotV4",
 	"StudyTransmissionV1",
 	"SimulatorFunnelEventV1",
+	"SimulatorDeletedProspectV1",
 	"StudyStatus",
 ]

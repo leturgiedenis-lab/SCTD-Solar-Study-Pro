@@ -1468,9 +1468,13 @@ async def crm_simulator_sync_route(
     rows_payload = await simulator_prospects_list_route(db)
     return {
         "ok": bool(sync_payload.get("ok", True)),
+        "fetched": int(sync_payload.get("fetched", sync_payload.get("count", 0)) or 0),
         "created": int(sync_payload.get("created", sync_payload.get("imported", 0)) or 0),
+        "existing": int(sync_payload.get("existing", sync_payload.get("unchanged", 0)) or 0),
         "updated": int(sync_payload.get("updated", 0) or 0),
         "unchanged": int(sync_payload.get("unchanged", 0) or 0),
+        "ignored_deleted": int(sync_payload.get("ignored_deleted", 0) or 0),
+        "errors": int(sync_payload.get("errors", 0) or 0),
         "count": int(sync_payload.get("count", 0) or 0),
         "lastSimulatorSyncAt": sync_payload.get("lastSimulatorSyncAt") or since,
         "rows": rows_payload.get("rows", []),
@@ -1503,6 +1507,68 @@ async def simulator_prospect_status_route(
     profile.date_modification = datetime.now(timezone.utc)
     db.commit()
     return {"ok": True, "clientId": client_id, "status": new_status}
+
+
+@router.delete("/simulator/prospect/{client_id}", tags=["simulator"])
+async def simulator_prospect_delete_route(
+    client_id: str,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Suppression CRM simulateur persistante: tombstone remote_id + masquage local."""
+    import json as _json
+    from datetime import datetime, timezone
+    from sqlalchemy import select
+    from backend.models import CrmClientProfile, SimulatorDeletedProspectV1
+
+    target_client_id = str(client_id or "").strip()
+    if not target_client_id:
+        raise HTTPException(status_code=422, detail="client_id requis.")
+
+    profile = db.execute(
+        select(CrmClientProfile)
+        .where(CrmClientProfile.client_id == target_client_id)
+        .where(CrmClientProfile.lead_origin == "simulateur-solaire")
+        .limit(1)
+    ).scalar_one_or_none()
+    if not profile:
+        raise HTTPException(status_code=404, detail="Prospect simulateur non trouvé.")
+
+    sim_data: dict[str, Any] = {}
+    if profile.validated_fields_json:
+        try:
+            sim_data = _json.loads(profile.validated_fields_json)
+        except Exception:
+            sim_data = {}
+
+    remote_id = str(sim_data.get("remoteSimulatorProspectId") or "").strip()
+    if not remote_id:
+        raise HTTPException(status_code=409, detail="Identifiant remote introuvable; suppression définitive impossible.")
+
+    tombstone = db.execute(
+        select(SimulatorDeletedProspectV1)
+        .where(SimulatorDeletedProspectV1.remote_prospect_id == remote_id)
+        .limit(1)
+    ).scalar_one_or_none()
+    if tombstone is None:
+        tombstone = SimulatorDeletedProspectV1(
+            remote_prospect_id=remote_id,
+            local_client_id=target_client_id,
+            deleted_source="crm-manual-delete",
+        )
+        db.add(tombstone)
+
+    profile.workflow_status = "Sans suite"
+    profile.last_updated_by = "simulator-delete"
+    profile.date_modification = datetime.now(timezone.utc)
+    db.commit()
+
+    return {
+        "ok": True,
+        "deleted": True,
+        "clientId": target_client_id,
+        "status": "Sans suite",
+        "ignored_future_sync": True,
+    }
 
 
 @router.get("/simulator/health", tags=["simulator"])

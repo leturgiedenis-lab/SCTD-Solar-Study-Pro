@@ -6,10 +6,11 @@ from typing import Any
 
 import httpx
 from sqlalchemy import or_, select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from backend.config import settings
-from backend.models import Client, ClientType, CrmClientProfile
+from backend.models import Client, ClientType, CrmClientProfile, SimulatorDeletedProspectV1
 from backend.schemas import AddressUpdate, ClientCreate
 from backend.services import create_client, update_project_address
 
@@ -178,6 +179,16 @@ def _load_existing_remote_index(db: Session) -> dict[str, tuple[Client, CrmClien
     return index
 
 
+def _load_deleted_remote_ids(db: Session) -> set[str]:
+    try:
+        rows = db.execute(select(SimulatorDeletedProspectV1.remote_prospect_id)).all()
+    except OperationalError:
+        # Compatibilité: certaines bases locales/tests n'ont pas encore la table.
+        SimulatorDeletedProspectV1.__table__.create(bind=db.get_bind(), checkfirst=True)
+        rows = db.execute(select(SimulatorDeletedProspectV1.remote_prospect_id)).all()
+    return {str(remote_id).strip() for (remote_id,) in rows if str(remote_id or "").strip()}
+
+
 def _find_existing_client(db: Session, payload: dict[str, Any]) -> Client | None:
     email = str(payload.get("email") or "").strip()
     phone = str(payload.get("phone") or "").strip()
@@ -304,9 +315,11 @@ async def fetch_remote_simulator_prospects(since: str | None = None, limit: int 
 def sync_remote_simulator_prospects(db: Session, payload: dict[str, Any]) -> dict[str, Any]:
     remote_rows = payload.get("prospects") if isinstance(payload.get("prospects"), list) else []
     existing_by_remote_id = _load_existing_remote_index(db)
+    deleted_remote_ids = _load_deleted_remote_ids(db)
     imported = 0
     updated = 0
     unchanged = 0
+    ignored_deleted = 0
     latest_remote_ts: datetime | None = None
 
     for row in remote_rows:
@@ -314,6 +327,9 @@ def sync_remote_simulator_prospects(db: Session, payload: dict[str, Any]) -> dic
             continue
         remote_id = str(row.get("prospectId") or "").strip()
         if not remote_id:
+            continue
+        if remote_id in deleted_remote_ids:
+            ignored_deleted += 1
             continue
         snapshot = _build_simulation_snapshot(row)
         remote_dt = _parse_iso_datetime(row.get("updatedAt") or row.get("createdAt"))
@@ -362,10 +378,14 @@ def sync_remote_simulator_prospects(db: Session, payload: dict[str, Any]) -> dic
     db.commit()
     return {
         "ok": True,
+        "fetched": len(remote_rows),
         "created": imported,
         "imported": imported,
+        "existing": unchanged,
         "updated": updated,
         "unchanged": unchanged,
+        "ignored_deleted": ignored_deleted,
+        "errors": 0,
         "count": len(remote_rows),
         "lastSimulatorSyncAt": _iso_utc(latest_remote_ts),
     }
