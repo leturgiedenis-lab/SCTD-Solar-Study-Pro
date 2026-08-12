@@ -20,12 +20,19 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
 from backend.database import get_db
+from backend.config import settings
 from backend.integrations.brevo_transactional_service import (
     BrevoServiceError,
     get_brevo_transactional_service,
 )
 from backend.models import Client, Projet, StudyTransmissionV1
-from backend.simulator_sync_service import fetch_remote_simulator_prospects, get_last_simulator_sync_at, sync_remote_simulator_prospects
+from backend.simulator_sync_service import (
+    fetch_remote_simulator_prospects,
+    get_last_simulator_sync_at,
+    get_last_simulator_sync_attempt_at,
+    mark_simulator_sync_attempt_success,
+    sync_remote_simulator_prospects,
+)
 from backend.crm.clients_service_v1 import (
     add_crm_client_document_v1,
     add_crm_client_payment_v1,
@@ -43,6 +50,14 @@ from backend.crm.clients_service_v1 import (
     update_installer_dossier_checklist_v2,
     update_crm_client_profile_v1,
     update_crm_client_status_v1,
+)
+from backend.crm.edition_leads_service import (
+    create_edition_lead,
+    create_study_from_edition_lead,
+    delete_edition_lead,
+    get_edition_lead,
+    list_active_edition_leads,
+    update_edition_lead,
 )
 from backend.crm.workflow_v4_service import (
     capture_permission_snapshot_v4,
@@ -187,6 +202,11 @@ from backend.google_drive_documents import (
 )
 from backend.schemas import (
     AddressUpdate,
+    CrmEditionLeadCreateRequest,
+    CrmEditionLeadCreateStudyRequest,
+    CrmEditionLeadListResponse,
+    CrmEditionLeadRead,
+    CrmEditionLeadUpdateRequest,
     CrmClientFolderResponseV1,
     CrmClientsTableResponseV1,
     CrmClientDocumentCreateRequest,
@@ -324,6 +344,30 @@ class ProspectStatusUpdateRequest(BaseModel):
 
 class ProspectConvertRequest(BaseModel):
     forceCreate: bool = False
+
+
+class AddProspectToEditionRequest(BaseModel):
+    sourceType: str = Field(min_length=1, max_length=80)
+    sourceProspectId: str = Field(min_length=1, max_length=120)
+    firstName: str | None = None
+    lastName: str | None = None
+    phone: str | None = None
+    email: str | None = None
+    address: str | None = None
+    postalCode: str | None = None
+    city: str | None = None
+    annualConsumptionKwh: int | None = None
+    electricalPhase: str | None = None
+    batteryRequired: str | None = None
+    batteryCapacityKwh: float | None = None
+    desiredPowerKwc: float | None = None
+    roofType: str | None = None
+    roofOrientation: str | None = None
+    roofSlope: str | None = None
+    notes: str | None = None
+    callbackDate: str | None = None
+    callbackTime: str | None = None
+    status: str | None = "Nouveau"
 
 _ACCEPTED_STATUSES = {
     "Valide conforme",
@@ -1015,6 +1059,94 @@ def read_crm_client_folder_v1(
         raise HTTPException(status_code=404, detail=str(error)) from None
 
 
+@router.get("/crm/edition", response_model=CrmEditionLeadListResponse, tags=["crm-edition"])
+def list_crm_edition_leads_route(
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> CrmEditionLeadListResponse:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    return CrmEditionLeadListResponse(**list_active_edition_leads(db))
+
+
+@router.post("/crm/edition", response_model=CrmEditionLeadRead, tags=["crm-edition"])
+def create_crm_edition_lead_route(
+    request: CrmEditionLeadCreateRequest,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> CrmEditionLeadRead:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    return CrmEditionLeadRead(**create_edition_lead(db, request.model_dump()))
+
+
+@router.get("/crm/edition/{lead_id}", response_model=CrmEditionLeadRead, tags=["crm-edition"])
+def get_crm_edition_lead_route(
+    lead_id: str,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> CrmEditionLeadRead:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    try:
+        return CrmEditionLeadRead(**get_edition_lead(db, lead_id))
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+
+
+@router.patch("/crm/edition/{lead_id}", response_model=CrmEditionLeadRead, tags=["crm-edition"])
+def update_crm_edition_lead_route(
+    lead_id: str,
+    request: CrmEditionLeadUpdateRequest,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> CrmEditionLeadRead:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    try:
+        return CrmEditionLeadRead(**update_edition_lead(db, lead_id, request.model_dump()))
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+
+
+@router.delete("/crm/edition/{lead_id}", tags=["crm-edition"])
+def delete_crm_edition_lead_route(
+    lead_id: str,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    try:
+        return delete_edition_lead(db, lead_id)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+
+
+@router.post("/crm/edition/{lead_id}/create-study", tags=["crm-edition"])
+def create_study_from_crm_edition_lead_route(
+    lead_id: str,
+    request: CrmEditionLeadCreateStudyRequest,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_permission("crm.clients.create", x_sctd_permissions)
+    try:
+        force_error = bool(request.forceError) and settings.sctd_env != "production"
+        return create_study_from_edition_lead(db, lead_id, actor_user=request.actorUser, force_error=force_error)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
+    except RuntimeError as error:
+        raise HTTPException(status_code=500, detail=str(error)) from None
+
+
+@router.post("/crm/edition/from-prospect", response_model=CrmEditionLeadRead, tags=["crm-edition"])
+def add_prospect_to_crm_edition_route(
+    request: AddProspectToEditionRequest,
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> CrmEditionLeadRead:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    return CrmEditionLeadRead(**create_edition_lead(db, request.model_dump()))
+
+
 @router.patch("/crm/clients/v1/{client_id}/status", tags=["crm-clients"])
 def update_crm_client_status_route(
     client_id: str,
@@ -1397,12 +1529,21 @@ async def simulator_prospects_list_route(
     from sqlalchemy import or_, select
     from sqlalchemy.orm import joinedload
 
+    # Les demandes "converties" ou "sans suite" ne doivent plus apparaître
+    # dans l'onglet Demandes simulateur.
+    excluded_statuses = ["Sans suite", "Converti", "Étude créée", "Etude creee"]
+
     rows_q = (
         db.execute(
             select(Client, CrmClientProfile)
             .join(CrmClientProfile, CrmClientProfile.client_id == Client.id)
             .where(CrmClientProfile.lead_origin == "simulateur-solaire")
-            .where(or_(CrmClientProfile.workflow_status.is_(None), CrmClientProfile.workflow_status != "Sans suite"))
+            .where(
+                or_(
+                    CrmClientProfile.workflow_status.is_(None),
+                    ~CrmClientProfile.workflow_status.in_(excluded_statuses),
+                )
+            )
             .order_by(CrmClientProfile.date_creation.desc())
             .limit(200)
         )
@@ -1447,7 +1588,13 @@ async def simulator_prospects_list_route(
             "simulation_snapshot": sim_data,
         })
 
-    return {"rows": prospects, "count": len(prospects), "source": "simulateur-solaire"}
+    return {
+        "rows": prospects,
+        "count": len(prospects),
+        "source": "simulateur-solaire",
+        "lastSimulatorSyncAt": get_last_simulator_sync_attempt_at(db),
+        "syncedAt": get_last_simulator_sync_attempt_at(db),
+    }
 
 
 @router.post("/crm/simulator/sync", tags=["crm"])
@@ -1465,6 +1612,7 @@ async def crm_simulator_sync_route(
         raise HTTPException(status_code=502, detail=f"Synchronisation Render indisponible: {error}") from error
 
     sync_payload = sync_remote_simulator_prospects(db, remote_payload)
+    synced_at = mark_simulator_sync_attempt_success(db)
     rows_payload = await simulator_prospects_list_route(db)
     return {
         "ok": bool(sync_payload.get("ok", True)),
@@ -1476,9 +1624,9 @@ async def crm_simulator_sync_route(
         "ignored_deleted": int(sync_payload.get("ignored_deleted", 0) or 0),
         "errors": int(sync_payload.get("errors", 0) or 0),
         "count": int(sync_payload.get("count", 0) or 0),
-        "lastSimulatorSyncAt": sync_payload.get("lastSimulatorSyncAt") or since,
+        "lastSimulatorSyncAt": synced_at,
         "rows": rows_payload.get("rows", []),
-        "syncedAt": sync_payload.get("lastSimulatorSyncAt") or since,
+        "syncedAt": synced_at,
     }
 
 

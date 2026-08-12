@@ -164,6 +164,85 @@ def test_sync_keeps_local_sans_suite_status() -> None:
         db.close()
 
 
+def test_sync_imports_distinct_remote_ids_even_when_contact_data_matches() -> None:
+    db = _make_session()
+    try:
+        first_payload = {
+            "prospects": [{
+                "prospectId": "render-duplicate-contact-a",
+                "createdAt": "2026-08-12T09:50:25+00:00",
+                "updatedAt": "2026-08-12T09:50:25+00:00",
+                "firstName": "Jean",
+                "lastName": "Test",
+                "phone": "0600000000",
+                "email": "same-contact@example.test",
+                "address": "1 rue du Test 75001 Paris",
+                "postalCode": "75001",
+                "city": "Paris",
+                "callbackRequested": False,
+                "status": "Nouveau",
+                "source": "simulateur-solaire",
+                "simulationSnapshot": {"roofType": "tuile", "annualConsumption": 10000, "phasing": "mono"},
+            }]
+        }
+        second_payload = {
+            "prospects": [{
+                "prospectId": "render-duplicate-contact-b",
+                "createdAt": "2026-08-12T09:55:00+00:00",
+                "updatedAt": "2026-08-12T09:55:00+00:00",
+                "firstName": "Jean",
+                "lastName": "Test 2",
+                "phone": "0600000000",
+                "email": "same-contact@example.test",
+                "address": "2 rue du Test 75001 Paris",
+                "postalCode": "75001",
+                "city": "Paris",
+                "callbackRequested": False,
+                "status": "Nouveau",
+                "source": "simulateur-solaire",
+                "simulationSnapshot": {"roofType": "tuile", "annualConsumption": 12000, "phasing": "mono"},
+            }]
+        }
+
+        first_result = sync_remote_simulator_prospects(db, first_payload)
+        second_result = sync_remote_simulator_prospects(db, second_payload)
+
+        assert first_result["created"] == 1
+        assert second_result["created"] == 1
+        assert db.execute(select(Client)).scalars().all().__len__() == 2
+    finally:
+        db.close()
+
+
+def test_sync_imports_row_when_remote_id_missing_in_payload() -> None:
+    db = _make_session()
+    try:
+        payload = {
+            "prospects": [{
+                "createdAt": "2026-08-12T09:50:25+00:00",
+                "updatedAt": "2026-08-12T09:50:25+00:00",
+                "firstName": "Sans",
+                "lastName": "RemoteId",
+                "phone": "0699999999",
+                "email": "without-remote-id@example.test",
+                "address": "15 rue sans remote 75015 Paris",
+                "postalCode": "75015",
+                "city": "Paris",
+                "callbackRequested": False,
+                "status": "Nouveau",
+                "source": "simulateur-solaire",
+                "simulationSnapshot": {"roofType": "ardoise", "annualConsumption": 11000, "phasing": "tri"},
+            }]
+        }
+
+        result = sync_remote_simulator_prospects(db, payload)
+        assert result["created"] == 1
+        assert result["imported"] == 1
+        assert db.execute(select(Client)).scalars().all().__len__() == 1
+    finally:
+        db.close()
+
+
 def _remote_payload_many(rows: list[dict]) -> dict:
     return {"prospects": rows}
 

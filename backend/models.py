@@ -674,6 +674,15 @@ class CrmInstallationStatus(StrEnum):
 	CANCELLED = "Annulée"
 
 
+class CrmEditionLeadStatus(StrEnum):
+	NEW = "Nouveau"
+	CALLBACK = "À rappeler"
+	DISCUSSION = "En discussion"
+	WAITING_DOCUMENTS = "En attente documents"
+	READY = "Prêt pour étude"
+	CONVERTED = "Converti"
+
+
 class CrmClientProfile(Base):
 	__tablename__ = "crm_client_profiles"
 	__table_args__ = (UniqueConstraint("client_id", name="uq_crm_client_profile_client"),)
@@ -708,6 +717,38 @@ class CrmClientProfile(Base):
 	last_updated_by: Mapped[Optional[str]] = mapped_column(String(120))
 	date_creation: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
 	date_modification: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+
+class CrmEditionLeadV1(Base):
+	__tablename__ = "crm_edition_leads_v1"
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+	updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+	first_name: Mapped[Optional[str]] = mapped_column(String(160))
+	last_name: Mapped[Optional[str]] = mapped_column(String(160))
+	phone: Mapped[Optional[str]] = mapped_column(String(40))
+	email: Mapped[Optional[str]] = mapped_column(String(320))
+	address: Mapped[Optional[str]] = mapped_column(String(220))
+	postal_code: Mapped[Optional[str]] = mapped_column(String(20))
+	city: Mapped[Optional[str]] = mapped_column(String(160))
+	annual_consumption_kwh: Mapped[Optional[int]] = mapped_column(Integer)
+	electrical_phase: Mapped[Optional[str]] = mapped_column(String(40))
+	battery_required: Mapped[Optional[str]] = mapped_column(String(40))
+	battery_capacity_kwh: Mapped[Optional[float]] = mapped_column()
+	desired_power_kwc: Mapped[Optional[float]] = mapped_column()
+	roof_type: Mapped[Optional[str]] = mapped_column(String(80))
+	roof_orientation: Mapped[Optional[str]] = mapped_column(String(80))
+	roof_slope: Mapped[Optional[str]] = mapped_column(String(80))
+	notes: Mapped[Optional[str]] = mapped_column(Text)
+	callback_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+	status: Mapped[str] = mapped_column(String(80), default=CrmEditionLeadStatus.NEW, nullable=False)
+	source_type: Mapped[Optional[str]] = mapped_column(String(80))
+	source_prospect_id: Mapped[Optional[str]] = mapped_column(String(120), index=True)
+	converted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+	study_id: Mapped[Optional[str]] = mapped_column(String(36))
+	project_id: Mapped[Optional[str]] = mapped_column(String(36))
+	client_id: Mapped[Optional[str]] = mapped_column(String(36))
 
 
 class CrmClientPlanning(Base):
@@ -993,6 +1034,15 @@ class SimulatorDeletedProspectV1(Base):
 	deleted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
 
 
+class SimulatorSyncStateV1(Base):
+	__tablename__ = "simulator_sync_state_v1"
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	sync_key: Mapped[str] = mapped_column(String(80), unique=True, nullable=False)
+	last_successful_sync_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+	updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+
 __all__ = [
 	"AdresseSite",
 	"AddressStatus",
@@ -1042,5 +1092,6 @@ __all__ = [
 	"StudyTransmissionV1",
 	"SimulatorFunnelEventV1",
 	"SimulatorDeletedProspectV1",
+	"SimulatorSyncStateV1",
 	"StudyStatus",
 ]

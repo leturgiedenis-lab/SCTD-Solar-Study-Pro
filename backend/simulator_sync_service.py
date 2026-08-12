@@ -1,5 +1,6 @@
 """Synchronisation serveur-a-serveur des prospects du simulateur public."""
 
+import hashlib
 import json
 from datetime import datetime, timezone
 from typing import Any
@@ -10,7 +11,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from backend.config import settings
-from backend.models import Client, ClientType, CrmClientProfile, SimulatorDeletedProspectV1
+from backend.models import Client, ClientType, CrmClientProfile, SimulatorDeletedProspectV1, SimulatorSyncStateV1
 from backend.schemas import AddressUpdate, ClientCreate
 from backend.services import create_client, update_project_address
 
@@ -38,6 +39,41 @@ def _iso_utc(value: datetime | None) -> str | None:
     return value.astimezone(timezone.utc).isoformat()
 
 
+def _as_utc(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def _to_optional_float(value: Any) -> float | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    try:
+        return float(text)
+    except (TypeError, ValueError):
+        return None
+
+
+def _to_optional_int(value: Any) -> int | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    digits = "".join(ch for ch in text if ch.isdigit() or ch in {"-", "+"})
+    if not digits:
+        return None
+    try:
+        return int(digits)
+    except (TypeError, ValueError):
+        return None
+
+
 def _build_simulation_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
     sim = payload.get("simulationSnapshot") or payload.get("simulation") or {}
     top_roof_azimuth = payload.get("roofAzimuth") or payload.get("roofAzimuthDegrees") or payload.get("azimuthDeg")
@@ -63,6 +99,9 @@ def _build_simulation_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
         "longitude": sim.get("longitude") or payload.get("longitude"),
         "roofLatitude": sim.get("roofLatitude") or payload.get("roofLatitude") or sim.get("latitude") or payload.get("latitude") or top_roof_lat,
         "roofLongitude": sim.get("roofLongitude") or payload.get("roofLongitude") or sim.get("longitude") or payload.get("longitude") or top_roof_lon,
+        "roofMapZoom": sim.get("roofMapZoom") or payload.get("roofMapZoom"),
+        "roofMapCenterLatitude": sim.get("roofMapCenterLatitude") or payload.get("roofMapCenterLatitude"),
+        "roofMapCenterLongitude": sim.get("roofMapCenterLongitude") or payload.get("roofMapCenterLongitude"),
         "address": payload.get("address") or sim.get("address") or "",
         "postalCode": payload.get("postalCode") or sim.get("postalCode"),
         "city": payload.get("city") or sim.get("city"),
@@ -78,14 +117,29 @@ def _build_simulation_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _fallback_remote_prospect_id(payload: dict[str, Any]) -> str:
+    seed = "|".join([
+        str(payload.get("prospectId") or payload.get("clientId") or payload.get("firstName") or ""),
+        str(payload.get("lastName") or ""),
+        str(payload.get("phone") or ""),
+        str(payload.get("email") or ""),
+        str(payload.get("address") or ""),
+        str(payload.get("createdAt") or payload.get("updatedAt") or ""),
+    ])
+    return f"synthetic:{hashlib.sha256(seed.encode('utf-8')).hexdigest()}"
+
+
 def _resolve_remote_prospect_id(payload: dict[str, Any]) -> str:
     sim = payload.get("simulationSnapshot") or payload.get("simulation") or {}
-    return str(
+    raw_id = str(
         payload.get("prospectId")
         or payload.get("clientId")
         or sim.get("remoteSimulatorProspectId")
         or ""
     ).strip()
+    if raw_id:
+        return raw_id
+    return _fallback_remote_prospect_id(payload)
 
 
 def _build_notes(snapshot: dict[str, Any]) -> str:
@@ -156,6 +210,9 @@ def build_internal_simulator_prospect_payload(client: Client, profile: CrmClient
             "longitude": sim_data.get("longitude"),
             "roofLatitude": sim_data.get("roofLatitude"),
             "roofLongitude": sim_data.get("roofLongitude"),
+            "roofMapZoom": sim_data.get("roofMapZoom"),
+            "roofMapCenterLatitude": sim_data.get("roofMapCenterLatitude"),
+            "roofMapCenterLongitude": sim_data.get("roofMapCenterLongitude"),
         },
         "utmSource": sim_data.get("utmSource"),
         "utmCampaign": sim_data.get("utmCampaign"),
@@ -180,6 +237,47 @@ def get_last_simulator_sync_at(db: Session) -> str | None:
         if candidate and (latest is None or candidate > latest):
             latest = candidate
     return _iso_utc(latest)
+
+
+def get_last_simulator_sync_attempt_at(db: Session) -> str | None:
+    try:
+        row = db.execute(
+            select(SimulatorSyncStateV1)
+            .where(SimulatorSyncStateV1.sync_key == "crm-simulator-sync")
+            .limit(1)
+        ).scalar_one_or_none()
+    except OperationalError:
+        SimulatorSyncStateV1.__table__.create(bind=db.get_bind(), checkfirst=True)
+        row = db.execute(
+            select(SimulatorSyncStateV1)
+            .where(SimulatorSyncStateV1.sync_key == "crm-simulator-sync")
+            .limit(1)
+        ).scalar_one_or_none()
+    return _iso_utc(row.last_successful_sync_at) if row and row.last_successful_sync_at else None
+
+
+def mark_simulator_sync_attempt_success(db: Session, synced_at: datetime | None = None) -> str:
+    sync_time = synced_at.astimezone(timezone.utc) if synced_at and synced_at.tzinfo else (synced_at.replace(tzinfo=timezone.utc) if synced_at else datetime.now(timezone.utc))
+    try:
+        row = db.execute(
+            select(SimulatorSyncStateV1)
+            .where(SimulatorSyncStateV1.sync_key == "crm-simulator-sync")
+            .limit(1)
+        ).scalar_one_or_none()
+    except OperationalError:
+        SimulatorSyncStateV1.__table__.create(bind=db.get_bind(), checkfirst=True)
+        row = db.execute(
+            select(SimulatorSyncStateV1)
+            .where(SimulatorSyncStateV1.sync_key == "crm-simulator-sync")
+            .limit(1)
+        ).scalar_one_or_none()
+
+    if row is None:
+        row = SimulatorSyncStateV1(sync_key="crm-simulator-sync")
+        db.add(row)
+    row.last_successful_sync_at = sync_time
+    db.commit()
+    return _iso_utc(sync_time) or datetime.now(timezone.utc).isoformat()
 
 
 def _load_existing_remote_index(db: Session) -> dict[str, tuple[Client, CrmClientProfile, dict[str, Any]]]:
@@ -215,21 +313,16 @@ def _load_deleted_remote_ids(db: Session) -> dict[str, datetime | None]:
         remote_id = str(tombstone.remote_prospect_id or "").strip()
         if not remote_id:
             continue
-        deleted_index[remote_id] = tombstone.deleted_at
+        deleted_index[remote_id] = _as_utc(tombstone.deleted_at)
     return deleted_index
 
 
 def _find_existing_client(db: Session, payload: dict[str, Any]) -> Client | None:
-    email = str(payload.get("email") or "").strip()
-    phone = str(payload.get("phone") or "").strip()
-    conditions = []
-    if email:
-        conditions.append(Client.email_principal == email)
-    if phone:
-        conditions.append(Client.telephone_principal == phone)
-    if not conditions:
-        return None
-    return db.execute(select(Client).where(or_(*conditions)).limit(1)).scalar_one_or_none()
+    """On ne réutilise plus un client local uniquement par téléphone/email pour les prospects Render.
+    Les remote IDs distincts doivent rester distincts, même si le contact est identique.
+    La synchronisation est pilotée par l'identifiant remote et non par la simple ressemblance.
+    """
+    return None
 
 
 def _upsert_profile(
@@ -265,7 +358,7 @@ def _upsert_profile(
     if existing_status != "Sans suite":
         profile.workflow_status = str(payload.get("status") or ("À rappeler" if payload.get("callbackRequested") else "Nouveau"))
     profile.notes = _build_notes(snapshot)
-    profile.annual_consumption_kwh = int(snapshot.get("annualConsumptionKwh") or 0) or None
+    profile.annual_consumption_kwh = _to_optional_int(snapshot.get("annualConsumptionKwh"))
     profile.housing_type = str(snapshot.get("roofType") or "").capitalize() or None
     phase = str(snapshot.get("phasing") or "").strip().lower()
     profile.meter_type = "Monophasee" if phase == "mono" else "Triphasee" if phase == "tri" else None
@@ -310,8 +403,8 @@ def _update_client_project_address(client: Client, payload: dict[str, Any], snap
             ligne_principale=address,
             code_postal=str(payload.get("postalCode") or snapshot.get("postalCode") or "").strip() or None,
             commune=str(payload.get("city") or snapshot.get("city") or "").strip() or None,
-            latitude=float(snapshot.get("latitude")) if snapshot.get("latitude") is not None else None,
-            longitude=float(snapshot.get("longitude")) if snapshot.get("longitude") is not None else None,
+            latitude=_to_optional_float(snapshot.get("latitude")),
+            longitude=_to_optional_float(snapshot.get("longitude")),
         ),
     )
 
@@ -334,28 +427,28 @@ async def fetch_remote_simulator_prospects(since: str | None = None, limit: int 
             params=params,
             headers={"Authorization": f"Bearer {token}"},
         )
-    if response.status_code == 401:
-        raise PermissionError("Token de synchronisation absent.")
-    if response.status_code == 403:
-        raise PermissionError("Token de synchronisation invalide.")
-    response.raise_for_status()
-    payload = response.json()
+        if response.status_code == 401:
+            raise PermissionError("Token de synchronisation absent.")
+        if response.status_code == 403:
+            raise PermissionError("Token de synchronisation invalide.")
+        response.raise_for_status()
+        payload = response.json()
 
-    # Fallback défensif: si le curseur `since` est trop avancé (horloge/seed incohérent),
-    # refaire une lecture sans `since` pour récupérer les prospects récents manqués.
-    if since and isinstance(payload, dict):
-        prospects = payload.get("prospects") if isinstance(payload.get("prospects"), list) else []
-        if len(prospects) == 0:
-            retry_response = await client.get(
-                f"{sync_url}/api/internal/simulator/prospects",
-                params={"limit": params["limit"]},
-                headers={"Authorization": f"Bearer {token}"},
-            )
-            if retry_response.status_code == 200:
-                retry_payload = retry_response.json()
-                retry_rows = retry_payload.get("prospects") if isinstance(retry_payload, dict) and isinstance(retry_payload.get("prospects"), list) else []
-                if retry_rows:
-                    return retry_payload
+        # Fallback défensif: si le curseur `since` est trop avancé (horloge/seed incohérent),
+        # refaire une lecture sans `since` pour récupérer les prospects récents manqués.
+        if since and isinstance(payload, dict):
+            prospects = payload.get("prospects") if isinstance(payload.get("prospects"), list) else []
+            if len(prospects) == 0:
+                retry_response = await client.get(
+                    f"{sync_url}/api/internal/simulator/prospects",
+                    params={"limit": params["limit"]},
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+                if retry_response.status_code == 200:
+                    retry_payload = retry_response.json()
+                    retry_rows = retry_payload.get("prospects") if isinstance(retry_payload, dict) and isinstance(retry_payload.get("prospects"), list) else []
+                    if retry_rows:
+                        return retry_payload
 
     return payload
 
@@ -368,75 +461,81 @@ def sync_remote_simulator_prospects(db: Session, payload: dict[str, Any]) -> dic
     updated = 0
     unchanged = 0
     ignored_deleted = 0
+    errors = 0
     latest_remote_ts: datetime | None = None
 
     for row in remote_rows:
-        if not isinstance(row, dict):
-            continue
-        remote_id = _resolve_remote_prospect_id(row)
-        if not remote_id:
-            continue
-        snapshot = _build_simulation_snapshot(row)
-        remote_dt = _parse_iso_datetime(row.get("updatedAt") or row.get("createdAt"))
-        deleted_at = deleted_remote_ids.get(remote_id)
-        if deleted_at is not None and remote_dt is not None and remote_dt <= deleted_at:
-            ignored_deleted += 1
-            continue
-        if deleted_at is not None and remote_dt is None:
-            ignored_deleted += 1
-            continue
-        if deleted_at is not None and remote_dt is not None and remote_dt > deleted_at:
-            tombstone = db.execute(
-                select(SimulatorDeletedProspectV1)
-                .where(SimulatorDeletedProspectV1.remote_prospect_id == remote_id)
-                .limit(1)
-            ).scalar_one_or_none()
-            if tombstone is not None:
-                db.delete(tombstone)
-                db.flush()
-            deleted_remote_ids.pop(remote_id, None)
-
-        if remote_dt and (latest_remote_ts is None or remote_dt > latest_remote_ts):
-            latest_remote_ts = remote_dt
-
-        existing_entry = existing_by_remote_id.get(remote_id)
-        if existing_entry:
-            client, profile, existing_data = existing_entry
-            if _snapshot_remote_marker(existing_data) == _snapshot_remote_marker(snapshot):
-                unchanged += 1
+        try:
+            if not isinstance(row, dict):
                 continue
+            remote_id = _resolve_remote_prospect_id(row)
+            if not remote_id:
+                continue
+            snapshot = _build_simulation_snapshot(row)
+            remote_dt = _as_utc(_parse_iso_datetime(row.get("updatedAt") or row.get("createdAt")))
+            deleted_at = _as_utc(deleted_remote_ids.get(remote_id))
+            if deleted_at is not None and remote_dt is not None and remote_dt <= deleted_at:
+                ignored_deleted += 1
+                continue
+            if deleted_at is not None and remote_dt is None:
+                ignored_deleted += 1
+                continue
+            if deleted_at is not None and remote_dt is not None and remote_dt > deleted_at:
+                tombstone = db.execute(
+                    select(SimulatorDeletedProspectV1)
+                    .where(SimulatorDeletedProspectV1.remote_prospect_id == remote_id)
+                    .limit(1)
+                ).scalar_one_or_none()
+                if tombstone is not None:
+                    db.delete(tombstone)
+                    db.flush()
+                deleted_remote_ids.pop(remote_id, None)
+
+            if remote_dt and (latest_remote_ts is None or remote_dt > latest_remote_ts):
+                latest_remote_ts = remote_dt
+
+            existing_entry = existing_by_remote_id.get(remote_id)
+            if existing_entry:
+                client, profile, existing_data = existing_entry
+                if _snapshot_remote_marker(existing_data) == _snapshot_remote_marker(snapshot):
+                    unchanged += 1
+                    continue
+                _apply_client_identity(client, row)
+                _upsert_profile(db, client, profile, row, snapshot)
+                updated += 1
+                existing_by_remote_id[remote_id] = (client, profile, snapshot)
+                continue
+
+            client = _find_existing_client(db, row)
+            profile = None
+            if client is None:
+                client = create_client(
+                    db,
+                    ClientCreate(
+                        prenom=str(row.get("firstName") or "").strip() or None,
+                        nom=str(row.get("lastName") or "").strip() or "Prospect simulateur",
+                        telephone_principal=str(row.get("phone") or "").strip() or None,
+                        email_principal=str(row.get("email") or "").strip() or None,
+                        type_client=ClientType.PARTICULIER,
+                    ),
+                )
+                imported += 1
+            else:
+                profile = db.execute(
+                    select(CrmClientProfile).where(CrmClientProfile.client_id == client.id).limit(1)
+                ).scalar_one_or_none()
+                updated += 1
+
             _apply_client_identity(client, row)
-            _upsert_profile(db, client, profile, row, snapshot)
-            updated += 1
+            profile = _upsert_profile(db, client, profile, row, snapshot)
+            db.commit()
+            db.refresh(client)
+            _update_client_project_address(client, row, snapshot, db)
             existing_by_remote_id[remote_id] = (client, profile, snapshot)
+        except Exception:
+            db.rollback()
+            errors += 1
             continue
-
-        client = _find_existing_client(db, row)
-        profile = None
-        if client is None:
-            client = create_client(
-                db,
-                ClientCreate(
-                    prenom=str(row.get("firstName") or "").strip() or None,
-                    nom=str(row.get("lastName") or "").strip() or "Prospect simulateur",
-                    telephone_principal=str(row.get("phone") or "").strip() or None,
-                    email_principal=str(row.get("email") or "").strip() or None,
-                    type_client=ClientType.PARTICULIER,
-                ),
-            )
-            imported += 1
-        else:
-            profile = db.execute(
-                select(CrmClientProfile).where(CrmClientProfile.client_id == client.id).limit(1)
-            ).scalar_one_or_none()
-            updated += 1
-
-        _apply_client_identity(client, row)
-        profile = _upsert_profile(db, client, profile, row, snapshot)
-        db.commit()
-        db.refresh(client)
-        _update_client_project_address(client, row, snapshot, db)
-        existing_by_remote_id[remote_id] = (client, profile, snapshot)
 
     db.commit()
     return {
@@ -448,7 +547,7 @@ def sync_remote_simulator_prospects(db: Session, payload: dict[str, Any]) -> dic
         "updated": updated,
         "unchanged": unchanged,
         "ignored_deleted": ignored_deleted,
-        "errors": 0,
+        "errors": errors,
         "count": len(remote_rows),
         "lastSimulatorSyncAt": _iso_utc(latest_remote_ts),
     }
