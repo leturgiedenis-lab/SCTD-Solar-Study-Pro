@@ -381,70 +381,56 @@ body {
 <div class="wrap">
   <section id="screen-1" class="screen active">
     <div class="card">
-      <h1 class="title">Combien votre toiture peut-elle produire ? ☀️</h1>
-      <p class="subtitle">Découvrez gratuitement votre production solaire et le prix estimé de votre installation.</p>
-      <div class="promise">Aucune coordonnée demandée pour voir votre résultat.</div>
+      <h1 class="title">Votre projet solaire, simple et rapide</h1>
+      <p class="subtitle">Ce formulaire sert à qualifier votre besoin avant un appel avec notre équipe.</p>
+      <div class="promise">Aucune pression commerciale. Une qualification claire, puis un échange humain.</div>
       <div class="price-grid">
-        <div class="price-chip"><strong>6 kWc</strong> — à partir de <strong>7 990 € TTC</strong></div>
-        <div class="price-chip"><strong>9 kWc</strong> — à partir de <strong>10 990 € TTC</strong></div>
+        <div class="price-chip"><strong>Qualification</strong> — simple, rapide et sans démarche technique.</div>
+        <div class="price-chip"><strong>Appel</strong> — échange téléphonique pour confirmer le besoin et la pertinence.</div>
       </div>
-      <div class="field">
-        <label class="label" for="address-input">Adresse de votre projet</label>
-        <input id="address-input" class="input" type="text" placeholder="Ex : 12 rue des Lilas, 69003 Lyon" autocomplete="street-address">
-        <div id="address-error" class="error">Adresse introuvable. Vérifiez la saisie et réessayez.</div>
-      </div>
-      <button id="btn-geocode" class="btn btn-primary" type="button" onclick="geocodeAddress()">VOIR MA MAISON</button>
-      <div class="meta">SCTD — SARL familiale<br>23 ans d’expérience<br>Simulation gratuite et sans engagement</div>
+      <button class="btn btn-primary" type="button" onclick="goTo(2)">COMMENCER</button>
+      <div class="meta">SCTD — qualification gratuite<br>Votre demande est traitée après votre appel téléphonique</div>
     </div>
   </section>
 
   <section id="screen-2" class="screen">
     <button class="btn-ghost" type="button" onclick="goTo(1)">← Retour</button>
     <div class="card">
-      <h2 class="title" style="font-size:24px;">Votre maison</h2>
-      <p class="tip">Cliquez sur le pan de toiture à équiper.</p>
-      <div id="sim-map" class="map"></div>
-      <div id="roof-box" class="roof-box hidden">
-        <div class="inline-row"><span>Orientation</span><strong id="roof-orientation">—</strong></div>
-        <div class="inline-row"><span>Inclinaison</span><strong id="roof-pitch">30°</strong></div>
-        <div class="inline-row"><span>Point toiture</span><strong id="roof-point">—</strong></div>
-      </div>
+      <h2 class="title" style="font-size:24px;">Vos coordonnées</h2>
+      <p class="subtitle">Nous avons besoin de quelques informations pour vous recontacter.</p>
 
-      <div id="orientation-detected" class="orientation-info hidden"></div>
-      <div id="ori-panel" class="ori-panel hidden">
-        <div class="inline-row"><span>Direction</span><strong id="arrow-label">—</strong></div>
-        <div class="inline-row"><span>Azimut</span><strong id="arrow-azimuth">—</strong></div>
-        <button class="btn btn-secondary" type="button" onclick="resetArrow()" style="margin-top:8px;">Recentrer la flèche</button>
+      <div class="field"><label class="label" for="f-prenom">Prénom *</label><input id="f-prenom" class="input" type="text" placeholder="Jean" autocomplete="given-name"></div>
+      <div class="field"><label class="label" for="f-tel">Téléphone *</label><input id="f-tel" class="input" type="tel" placeholder="06 12 34 56 78" autocomplete="tel"></div>
+      <div class="field"><label class="label" for="f-nom">Nom (facultatif)</label><input id="f-nom" class="input" type="text" placeholder="Dupont" autocomplete="family-name"></div>
+      <div class="field"><label class="label" for="f-email">Email (facultatif)</label><input id="f-email" class="input" type="email" placeholder="jean@email.fr" autocomplete="email"></div>
+      <div class="field">
+        <label class="label" for="address-input">Adresse du logement</label>
+        <input id="address-input" class="input" type="text" placeholder="Ex : 12 rue des Lilas, 69003 Lyon" autocomplete="street-address">
+        <div id="address-error" class="error">Adresse introuvable. Vérifiez la saisie et réessayez.</div>
       </div>
+      <label style="display:flex;align-items:flex-start;gap:8px;background:#f1f8e9;border:1px solid #c8e6c9;padding:10px;border-radius:8px;margin: 0 0 12px;">
+        <input id="callback-check" type="checkbox" style="margin-top:2px;">
+        <span style="font-size:13px;color:#2e7d32;">Je souhaite être rappelé sous 24 h par notre équipe.</span>
+      </label>
 
-      <div style="margin-top:12px; display:flex; gap:8px; flex-direction:column;">
-        <button id="btn-confirm-roof" class="btn btn-primary" type="button" disabled onclick="validateRoofAndContinue()">VALIDER CETTE TOITURE</button>
-      </div>
+      <button id="btn-geocode" class="btn btn-primary" type="button" onclick="geocodeAddress()">LOCALISER MA MAISON</button>
+      <div class="small-note" style="margin-top:10px;">La localisation sert à préparer le cadrage du projet lors de l’appel.</div>
     </div>
   </section>
 
   <section id="screen-3" class="screen">
     <button class="btn-ghost" type="button" onclick="goTo(2)">← Retour</button>
     <div class="card">
-      <h2 class="title" style="font-size:24px;">Configuration rapide</h2>
-      <p class="subtitle">Quelques réponses pour calculer votre estimation.</p>
+      <h2 class="title" style="font-size:24px;">Votre installation</h2>
+      <p class="subtitle">Quelques éléments techniques pour orienter l’échange.</p>
 
       <div class="field">
-        <label class="label">Votre consommation annuelle</label>
-        <div class="segment-grid cols3" id="consumption-grid">
-          <div class="segment"><button type="button" onclick="pickConsumption(4000, this)">4 000 kWh</button></div>
-          <div class="segment"><button type="button" onclick="pickConsumption(5500, this)">5 500 kWh</button></div>
-          <div class="segment"><button type="button" onclick="pickConsumption(7000, this)">7 000 kWh</button></div>
-          <div class="segment"><button type="button" onclick="pickConsumption(10000, this)">10 000 kWh</button></div>
-          <div class="segment"><button type="button" onclick="pickConsumption(15000, this)">15 000 kWh</button></div>
-          <div class="segment"><button type="button" onclick="pickConsumption(5500, this, true)">Je ne sais pas</button></div>
+        <label class="label">Phase électrique</label>
+        <div class="segment-grid">
+          <div class="segment"><input type="radio" name="phasing" id="ph-mono" value="mono"><label for="ph-mono">Monophasé</label></div>
+          <div class="segment"><input type="radio" name="phasing" id="ph-tri" value="tri"><label for="ph-tri">Triphasé</label></div>
+          <div class="segment"><input type="radio" name="phasing" id="ph-unk" value="unknown" checked><label for="ph-unk">Je ne sais pas</label></div>
         </div>
-        <div class="unknown">"Je ne sais pas" utilise 5 500 kWh/an pour l’estimation.</div>
-      </div>
-
-      <div class="field">
-        <label class="label" for="consumption-input">Saisie manuelle (facultatif)</label>
-        <input id="consumption-input" class="input" type="number" min="500" max="30000" value="5500" placeholder="Ex : 5500">
       </div>
 
       <div class="field">
@@ -453,103 +439,81 @@ body {
           <div class="segment"><input type="radio" name="roofType" id="rt-tuile" value="tuile" checked><label for="rt-tuile">Tuile</label></div>
           <div class="segment"><input type="radio" name="roofType" id="rt-ardoise" value="ardoise"><label for="rt-ardoise">Ardoise</label></div>
           <div class="segment"><input type="radio" name="roofType" id="rt-flat" value="toitPlat"><label for="rt-flat">Toit plat</label></div>
-          <div class="segment"><input type="radio" name="roofType" id="rt-unk" value="tuile"><label for="rt-unk">Autre / Je ne sais pas</label></div>
+          <div class="segment"><input type="radio" name="roofType" id="rt-unk" value="unknown"><label for="rt-unk">Autre / Je ne sais pas</label></div>
         </div>
       </div>
 
-      <div class="field">
-        <label class="label">Type d’installation électrique</label>
-        <div class="segment-grid">
-          <div class="segment"><input type="radio" name="phasing" id="ph-mono" value="mono"><label for="ph-mono">Monophasé</label></div>
-          <div class="segment"><input type="radio" name="phasing" id="ph-tri" value="tri"><label for="ph-tri">Triphasé</label></div>
-          <div class="segment"><input type="radio" name="phasing" id="ph-unk" value="unknown" checked><label for="ph-unk">Je ne sais pas</label></div>
-        </div>
-      </div>
-
-      <button class="btn btn-primary" type="button" onclick="runSimulation()">CALCULER MON ESTIMATION GRATUITE</button>
+      <button class="btn btn-primary" type="button" onclick="goTo(4)">CONTINUER</button>
     </div>
   </section>
 
   <section id="screen-4" class="screen">
+    <button class="btn-ghost" type="button" onclick="goTo(3)">← Retour</button>
     <div class="card">
-      <div class="loading">
-        <div class="spinner"></div>
-        <p><strong>Calcul en cours…</strong><br><span class="small-note">Interrogation des données solaires (PVGIS)</span></p>
+      <h2 class="title" style="font-size:24px;">Votre consommation</h2>
+      <p class="subtitle">Indiquez votre besoin en kWh ou en budget mensuel.</p>
+
+      <div class="field">
+        <label class="label">Consommation</label>
+        <div class="segment-grid cols3" id="consumption-grid">
+          <div class="segment"><button type="button" onclick="pickConsumption(4000, this, false, 'kwh')">4 000 kWh</button></div>
+          <div class="segment"><button type="button" onclick="pickConsumption(5500, this, false, 'kwh')">5 500 kWh</button></div>
+          <div class="segment"><button type="button" onclick="pickConsumption(7000, this, false, 'kwh')">7 000 kWh</button></div>
+          <div class="segment"><button type="button" onclick="pickConsumption(120, this, false, 'eur')">120 €/mois</button></div>
+          <div class="segment"><button type="button" onclick="pickConsumption(180, this, false, 'eur')">180 €/mois</button></div>
+          <div class="segment"><button type="button" onclick="pickConsumption(5500, this, true, 'kwh')">Je ne sais pas</button></div>
+        </div>
       </div>
+
+      <div class="field">
+        <label class="label" for="consumption-input">Saisie libre</label>
+        <input id="consumption-input" class="input" type="number" min="100" max="50000" value="5500" placeholder="Ex : 5500 ou 120">
+      </div>
+
+      <button class="btn btn-primary" type="button" onclick="goTo(5)">CONTINUER</button>
     </div>
   </section>
 
   <section id="screen-5" class="screen">
-    <div class="result-hero">
-      <div style="font-size:13px;opacity:0.9;text-transform:uppercase;letter-spacing:0.4px;">Production annuelle estimée</div>
-      <div class="kwh" id="res-production">—</div>
-      <div style="font-size:15px;opacity:0.92;">kWh/an</div>
-    </div>
-
-    <div class="result-grid">
-      <div class="result-box">
-        <div style="font-size:12px;color:#607d8b;">Économie potentielle annuelle</div>
-        <div class="v" id="res-saving">—</div>
-        <div style="font-size:12px;color:#607d8b;">€/an</div>
+    <button class="btn-ghost" type="button" onclick="goTo(4)">← Retour</button>
+    <div class="card">
+      <h2 class="title" style="font-size:24px;">Votre maison</h2>
+      <p class="tip">Cliquez sur le toit de votre logement pour positionner la maison.</p>
+      <div id="sim-map" class="map"></div>
+      <div id="roof-box" class="roof-box hidden">
+        <div class="inline-row"><span>Orientation</span><strong id="roof-orientation">—</strong></div>
+        <div class="inline-row"><span>Inclinaison</span><strong id="roof-pitch">30°</strong></div>
+        <div class="inline-row"><span>Point toiture</span><strong id="roof-point">—</strong></div>
       </div>
-      <div class="result-box">
-        <div style="font-size:12px;color:#607d8b;">Puissance recommandée</div>
-        <div class="v"><span id="res-power">—</span> kWc</div>
-        <div style="font-size:12px;color:#607d8b;"><span id="res-panels">—</span> panneaux</div>
+      <div id="orientation-detected" class="orientation-info hidden"></div>
+      <div id="house-selection-status" class="orientation-info" style="margin-top:10px;">Maison non sélectionnée</div>
+      <div id="ori-panel" class="ori-panel hidden">
+        <div class="inline-row"><span>Direction</span><strong id="arrow-label">—</strong></div>
+        <div class="inline-row"><span>Azimut</span><strong id="arrow-azimuth">—</strong></div>
+        <button class="btn btn-secondary" type="button" onclick="resetArrow()" style="margin-top:8px;">Recentrer la flèche</button>
       </div>
-      <div class="result-box">
-        <div style="font-size:12px;color:#607d8b;">Orientation</div>
-        <div class="v" style="font-size:16px;" id="res-azimuth">—</div>
+      <div style="margin-top:12px; display:flex; gap:8px; flex-direction:column;">
+        <button id="btn-confirm-roof" class="btn btn-primary" type="button" disabled onclick="validateRoofAndContinue()">VALIDER MA MAISON</button>
       </div>
-      <div class="result-box">
-        <div style="font-size:12px;color:#607d8b;">Inclinaison</div>
-        <div class="v" style="font-size:16px;" id="res-tilt">—</div>
-      </div>
-    </div>
-
-    <div class="price-stack">
-      <div class="line"><span>6 kWc</span><strong>7 990 € TTC</strong></div>
-      <div class="line"><span>9 kWc</span><strong>10 990 € TTC</strong></div>
-      <div class="line" style="border-top:1px solid #ffd180;margin-top:4px;padding-top:8px;"><span>Prix estimatif TTC (votre cas)</span><strong id="res-price">—</strong></div>
-      <div id="res-price-note" style="margin-top:4px;font-size:11px;color:#607d8b;"></div>
-    </div>
-
-    <div id="res-config-tags" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;"></div>
-
-    <div class="disclaimer">Estimation indicative. Production PVGIS réel lorsque disponible. Valeur énergie utilisée : 0,24 €/kWh.</div>
-
-    <div class="collapse" id="battery-collapse">
-      <button class="collapse-btn" type="button" onclick="toggleBatteryOption()">Souhaitez-vous également étudier une solution avec batterie ?</button>
-      <div class="collapse-body">
-        <button class="btn btn-secondary" type="button" onclick="enableBatteryAndRecalculate()">VOIR L’OPTION BATTERIE 15,36 kWh</button>
-      </div>
-    </div>
-
-    <div class="card" style="margin-top:10px;">
-      <h3 style="font-size:20px;color:var(--green);margin-bottom:8px;">Ce projet vous intéresse ?</h3>
-      <p class="subtitle" style="margin-bottom:10px;">Un technicien SCTD peut vérifier gratuitement cette estimation avec vous et répondre à vos questions.</p>
-
-      <div class="field"><label class="label" for="f-prenom">Prénom *</label><input id="f-prenom" class="input" type="text" placeholder="Jean" autocomplete="given-name"></div>
-      <div class="field"><label class="label" for="f-tel">Téléphone *</label><input id="f-tel" class="input" type="tel" placeholder="06 12 34 56 78" autocomplete="tel"></div>
-
-      <div class="field"><label class="label" for="f-nom">Nom (facultatif)</label><input id="f-nom" class="input" type="text" placeholder="Dupont" autocomplete="family-name"></div>
-      <div class="field"><label class="label" for="f-email">Email (facultatif)</label><input id="f-email" class="input" type="email" placeholder="jean@email.fr" autocomplete="email"></div>
-
-      <label style="display:flex;align-items:flex-start;gap:8px;background:#f1f8e9;border:1px solid #c8e6c9;padding:10px;border-radius:8px;margin-bottom:10px;">
-        <input id="callback-check" type="checkbox" style="margin-top:2px;">
-        <span style="font-size:13px;color:#2e7d32;">Je souhaite être rappelé sous 24 h par un technicien SCTD.</span>
-      </label>
-
-      <div id="submit-error" class="error">Veuillez renseigner prénom et téléphone.</div>
-      <button class="btn btn-primary" type="button" onclick="submitProspect()">RECEVOIR MON ÉTUDE GRATUITE</button>
-      <p class="small-note">Vos coordonnées restent confidentielles et sont utilisées uniquement par SCTD pour votre demande.</p>
     </div>
   </section>
 
   <section id="screen-6" class="screen">
+    <button class="btn-ghost" type="button" onclick="goTo(5)">← Retour</button>
+    <div class="card">
+      <h2 class="title" style="font-size:24px;">Récapitulatif</h2>
+      <p class="subtitle">Vérifiez vos informations avant envoi.</p>
+      <div id="summary-box" class="card" style="box-shadow:none;border:1px solid #e0e0e0;text-align:left;margin-bottom:12px;"></div>
+      <div id="submit-error" class="error">Veuillez renseigner prénom et téléphone.</div>
+      <button class="btn btn-primary" type="button" onclick="submitProspect()">ENVOYER MA DEMANDE</button>
+      <p class="small-note">Votre demande est transmise à notre équipe pour qualification puis échange téléphonique après votre appel.</p>
+    </div>
+  </section>
+
+  <section id="screen-7" class="screen">
     <div class="card confirm">
       <div style="font-size:54px;">✅</div>
-      <h2>Demande envoyée !</h2>
+      <h2>Demande enregistrée</h2>
       <p id="confirm-text">Votre demande a bien été transmise à l’équipe SCTD.</p>
       <div id="confirm-summary" class="card" style="box-shadow:none;border:1px solid #e0e0e0;text-align:left;margin-top:12px;"></div>
     </div>
@@ -574,6 +538,9 @@ const S = {
   lng: null,
   roofLat: null,
   roofLng: null,
+  roofMapZoom: null,
+  roofMapCenterLat: null,
+  roofMapCenterLng: null,
   azimuthDeg: 180,
   azimuthLabel: "Sud",
   tiltDeg: 30,
@@ -615,7 +582,7 @@ try {
   S.analyticsSessionId = `sim-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
 }
 
-const PROGRESS = { 1: 10, 2: 32, 3: 52, 4: 65, 5: 88, 6: 100 };
+const PROGRESS = { 1: 12, 2: 28, 3: 46, 4: 64, 5: 82, 6: 92, 7: 100 };
 let cur = 1;
 
 function setProgress(step) {
@@ -627,6 +594,9 @@ window.goTo = function(step) {
   document.getElementById(`screen-${step}`)?.classList.add("active");
   cur = step;
   setProgress(step);
+  if (step === 6) {
+    renderQualificationSummary();
+  }
   window.scrollTo({ top: 0, behavior: "smooth" });
 };
 
@@ -662,10 +632,20 @@ document.getElementById("address-input").addEventListener("input", () => {
   }
 });
 
-window.pickConsumption = function(value, btn, estimated = false) {
-  S.consumption = Number(value) || 5500;
+window.pickConsumption = function(value, btn, estimated = false, unit = "kwh") {
+  const raw = Number(value) || 0;
+  S.consumptionUnit = unit === "eur" ? "eur" : "kwh";
   S.consumptionEstimated = Boolean(estimated);
-  document.getElementById("consumption-input").value = String(S.consumption);
+
+  if (unit === "eur") {
+    const monthly = Math.max(0, raw);
+    S.consumption = Math.max(1000, Math.round((monthly * 12) / SIMULATOR_ENERGY_VALUE_EUR_PER_KWH));
+    document.getElementById("consumption-input").value = String(Math.round(monthly));
+  } else {
+    S.consumption = raw || 5500;
+    document.getElementById("consumption-input").value = String(S.consumption);
+  }
+
   document.querySelectorAll("#consumption-grid button").forEach((b) => b.classList.remove("active"));
   btn?.classList.add("active");
 };
@@ -705,7 +685,7 @@ window.geocodeAddress = async function() {
 
     await trackEvent("address_validated");
     initMap(lat, lon);
-    goTo(2);
+    goTo(3);
   } catch {
     err.classList.add("visible");
   } finally {
@@ -891,9 +871,16 @@ window.validateRoofAndContinue = function() {
   S.azimuthDeg = Math.round(currentBearing);
   S.azimuthLabel = azimuthToCompassLabel(currentBearing);
   S.orientationSource = "arrow-manual";
+  if (leafMap) {
+    const center = leafMap.getCenter();
+    S.roofMapZoom = Number(leafMap.getZoom()) || null;
+    S.roofMapCenterLat = Number(center?.lat);
+    S.roofMapCenterLng = Number(center?.lng);
+  }
   document.getElementById("roof-orientation").textContent = `${S.azimuthLabel} (${Math.round(S.azimuthDeg)}°)`;
   document.getElementById("roof-pitch").textContent = `${S.tiltDeg || 30}°`;
-  goTo(3);
+  document.getElementById("house-selection-status").textContent = "MAISON SÉLECTIONNÉE";
+  goTo(6);
 };
 
 async function detectRoof(lat, lng) {
@@ -1021,6 +1008,41 @@ window.runSimulation = async function(silent = false) {
   }
 };
 
+function prepareQualificationEstimate() {
+  const estimatedKwh = Number(document.getElementById("consumption-input")?.value) || S.consumption || 5500;
+  const powerKwc = recommendPower(Number(estimatedKwh) || 5500);
+  return {
+    powerKwc,
+    panelCount: panelCountForPower(powerKwc, SCTD_DEFAULT_PANEL_WP),
+    annualProductionKwh: Math.round((Number(estimatedKwh) || 5500) * 1.35),
+    potentialAnnualSavingEur: Math.round((Number(estimatedKwh) || 5500) * SIMULATOR_ENERGY_VALUE_EUR_PER_KWH),
+    priceTtc: getPriceTtc({ powerKwc, phasing: S.phasing === "tri" ? "tri" : "mono", battery: false, roofType: S.roofType }),
+    azimuthLabel: S.azimuthLabel || "Sud",
+    tiltDeg: S.tiltDeg || 30,
+    phasing: S.phasing,
+    source: "qualification-estimate",
+    isEstimate: true,
+  };
+}
+
+function renderQualificationSummary() {
+  const summaryBox = document.getElementById("summary-box");
+  if (!summaryBox) return;
+
+  summaryBox.innerHTML = `
+    <div style="font-size:14px;line-height:1.7;">
+      <div><strong>Nom :</strong> ${document.getElementById("f-prenom")?.value?.trim() || "—"} ${document.getElementById("f-nom")?.value?.trim() || ""}</div>
+      <div><strong>Téléphone :</strong> ${document.getElementById("f-tel")?.value?.trim() || "—"}</div>
+      <div><strong>Email :</strong> ${document.getElementById("f-email")?.value?.trim() || "—"}</div>
+      <div><strong>Adresse :</strong> ${S.address || "Non renseignée"}</div>
+      <div><strong>Phase :</strong> ${S.phasing === "tri" ? "Triphasé" : S.phasing === "mono" ? "Monophasé" : "Je ne sais pas"}</div>
+      <div><strong>Toiture :</strong> ${({ tuile: "Tuile", ardoise: "Ardoise", toitPlat: "Toit plat", unknown: "Autre / Je ne sais pas" })[S.roofType] || "—"}</div>
+      <div><strong>Consommation :</strong> ${S.consumption?.toLocaleString("fr-FR") || "—"} ${S.consumptionUnit === "eur" ? "€/mois" : "kWh/an"}</div>
+      <div><strong>Maison :</strong> ${S.roofLat && S.roofLng ? "Sélectionnée" : "À confirmer"}</div>
+    </div>
+  `;
+}
+
 function renderResults(r) {
   document.getElementById("res-production").textContent = r.annualProductionKwh.toLocaleString("fr-FR");
   document.getElementById("res-saving").textContent = r.potentialAnnualSavingEur.toLocaleString("fr-FR");
@@ -1063,7 +1085,6 @@ window.submitProspect = async function() {
   const phone = document.getElementById("f-tel").value.trim();
   const lastNameRaw = document.getElementById("f-nom").value.trim();
   const emailRaw = document.getElementById("f-email").value.trim();
-  const callbackRequested = Boolean(document.getElementById("callback-check").checked);
   const err = document.getElementById("submit-error");
   const submitBtn = document.querySelector('button[onclick="submitProspect()"]');
   err.classList.remove("visible");
@@ -1076,8 +1097,10 @@ window.submitProspect = async function() {
 
   const lastName = lastNameRaw || "Prospect";
   const email = emailRaw || null;
+  const callbackEl = document.getElementById("callback-check");
+  const callbackRequested = Boolean(callbackEl ? callbackEl.checked : false);
 
-  const r = S.result;
+  const r = S.result || prepareQualificationEstimate();
   const payload = {
     firstName,
     lastName,
@@ -1089,6 +1112,9 @@ window.submitProspect = async function() {
     longitude: S.lng,
     roofLatitude: S.roofLat ?? S.lat,
     roofLongitude: S.roofLng ?? S.lng,
+    roofMapZoom: S.roofMapZoom,
+    roofMapCenterLatitude: S.roofMapCenterLat,
+    roofMapCenterLongitude: S.roofMapCenterLng,
     roofAzimuthDegrees: S.azimuthDeg,
     roofOrientationLabel: S.azimuthLabel,
     roofPitchDegrees: S.tiltDeg,
@@ -1156,13 +1182,14 @@ window.submitProspect = async function() {
     document.getElementById("confirm-summary").innerHTML = `
       <div style="font-size:14px;line-height:1.6;">
         <div><strong>Adresse :</strong> ${S.address || "Non renseignée"}</div>
-        <div><strong>Puissance :</strong> ${r?.powerKwc || "—"} kWc</div>
-        <div><strong>Production :</strong> ${r?.annualProductionKwh?.toLocaleString("fr-FR") || "—"} kWh/an</div>
-        <div><strong>Économie :</strong> ${r?.potentialAnnualSavingEur?.toLocaleString("fr-FR") || "—"} €/an</div>
-        <div><strong>Prix estimatif :</strong> ${r?.priceTtc?.toLocaleString("fr-FR") || "—"} € TTC</div>
+        <div><strong>Phase :</strong> ${S.phasing === "tri" ? "Triphasé" : S.phasing === "mono" ? "Monophasé" : "Je ne sais pas"}</div>
+        <div><strong>Toiture :</strong> ${({ tuile: "Tuile", ardoise: "Ardoise", toitPlat: "Toit plat", unknown: "Autre / Je ne sais pas" })[S.roofType] || "—"}</div>
+        <div><strong>Consommation :</strong> ${S.consumption?.toLocaleString("fr-FR") || "—"} ${S.consumptionUnit === "eur" ? "€/mois" : "kWh/an"}</div>
+        <div><strong>Maison :</strong> ${S.roofLat && S.roofLng ? "Sélectionnée" : "À confirmer"}</div>
       </div>
     `;
-    goTo(6);
+    renderQualificationSummary();
+    goTo(7);
   } catch (e) {
     console.error("Erreur envoi prospect", {
       message: e?.message || String(e),

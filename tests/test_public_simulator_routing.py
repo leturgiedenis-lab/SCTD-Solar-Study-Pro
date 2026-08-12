@@ -48,6 +48,16 @@ def test_public_health_endpoint(monkeypatch):
     assert response.status_code == 200
 
 
+def test_public_simulator_uses_qualification_flow(monkeypatch):
+    with _make_client(monkeypatch) as client:
+        response = client.get("/simulateur")
+    assert response.status_code == 200
+    body = response.text
+    assert "qualification" in body.lower()
+    assert "après votre appel" in body.lower() or "après notre appel" in body.lower()
+    assert "Calculer mon estimation gratuite" not in body
+
+
 def test_public_funnel_event_endpoint(monkeypatch):
     with _make_client(monkeypatch) as client:
         response = client.post(
