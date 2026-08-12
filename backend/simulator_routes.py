@@ -334,6 +334,7 @@ async def simulator_prospect_route(request: Request, db: Session = Depends(get_d
     phone = str(body.get("phone") or "").strip()[:30]
     email = str(body.get("email") or "").strip()[:120] or None
     address = str(body.get("address") or "").strip()[:200]
+    comment = str(body.get("comment") or "").strip()[:2000]
     callback_requested = bool(body.get("callbackRequested"))
 
     if phone and not _re.search(r'\d{6,}', phone.replace(" ", "").replace("-", "").replace(".", "")):
@@ -406,6 +407,7 @@ async def simulator_prospect_route(request: Request, db: Session = Depends(get_d
         f"Orientation: {simulation_snapshot.get('azimuthLabel')} ({simulation_snapshot.get('azimuthDeg')}°)\n"
         f"Inclinaison: {simulation_snapshot.get('tiltDeg')}°\n"
         f"Puissance: {simulation_snapshot.get('powerKwc')} kWc — {simulation_snapshot.get('panelCount')} panneaux\n"
+        f"Projet: {comment or 'Non communiqué'}\n"
         f"Production: {simulation_snapshot.get('annualProductionKwh')} kWh/an\n"
         f"Économie: {simulation_snapshot.get('saving')} €/an\n"
         f"Prix TTC: {simulation_snapshot.get('priceTtc')} €\n"

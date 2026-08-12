@@ -454,6 +454,12 @@ body {
       <div id="sim-map" class="map"></div>
       <div id="house-selection-status" class="status-info" style="margin-top:10px;">Maison non sélectionnée</div>
       <div id="map-help" class="small-note" style="margin-top:10px;">Votre maison sera envoyée à l’équipe SCTD pour l’étude et le devis.</div>
+
+      <div class="field" style="margin-top:12px;">
+        <label class="label" for="project-comment-input">Détails du projet</label>
+        <textarea id="project-comment-input" class="input" rows="4" placeholder="Expliquez votre projet, la puissance souhaitée, l’usage prévu, et toute précision utile à l’étude."></textarea>
+      </div>
+
       <button id="btn-confirm-house" class="btn btn-primary" type="button" disabled onclick="submitProspect()">CONFIRMER CETTE MAISON</button>
       <div id="submit-error" class="error" style="margin-top:10px;">Veuillez sélectionner un point sur la carte.</div>
     </div>
@@ -478,6 +484,7 @@ const S = {
   consumptionValue: 10000,
   analyticsSessionId: null,
   analyticsSent: new Set(),
+  comment: "",
   utm: { source: null, medium: null, campaign: null, content: null, term: null },
 };
 
@@ -676,8 +683,10 @@ window.submitProspect = async function() {
   S.phasing = document.getElementById("electrical-phase-select")?.value || "unknown";
   const annualInput = document.getElementById("annual-consumption-input");
   const billInput = document.getElementById("monthly-bill-input");
+  const commentInput = document.getElementById("project-comment-input");
   S.annualConsumptionKwh = Number(annualInput?.value || 0);
   S.monthlyElectricityBillEuro = Number(billInput?.value || 0);
+  S.comment = String(commentInput?.value || "").trim();
   S.consumptionValue = S.annualConsumptionKwh || S.monthlyElectricityBillEuro || 0;
 
   const payload = {
@@ -695,8 +704,7 @@ window.submitProspect = async function() {
     electricalPhase: S.phasing,
     annualConsumptionKwh: S.annualConsumptionKwh || 0,
     monthlyElectricityBillEuro: S.monthlyElectricityBillEuro || 0,
-    consumptionMode: S.consumptionMode,
-    consumptionValue: S.consumptionValue,
+    comment: S.comment,
     source: "simulateur-solaire",
     createdAt: new Date().toISOString(),
     utmSource: S.utm.source,
