@@ -78,3 +78,24 @@ def test_internal_frontend_and_api_routes_are_blocked_or_missing(monkeypatch):
     assert dp.status_code in (403, 404)
     assert devis.status_code in (403, 404)
     assert clients_api.status_code in (403, 404)
+
+
+def test_public_simulator_uses_compact_direct_consumption_fields_and_arcgis_tiles(monkeypatch):
+    with _make_client(monkeypatch) as client:
+        response = client.get("/simulateur")
+
+    assert response.status_code == 200
+    body = response.text
+    expected_strings = [
+        "Consommation annuelle",
+        "Facture mensuelle",
+        "Type de toiture",
+        "Installation électrique",
+        "World_Imagery",
+        "ArcGIS",
+    ]
+    for marker in expected_strings:
+        assert marker in body
+
+    assert "consumption-mode" not in body.lower()
+    assert "roofType" not in body.lower() or "name=\"roofType\"" not in body.lower()

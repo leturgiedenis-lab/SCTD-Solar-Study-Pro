@@ -411,40 +411,35 @@ body {
       <h2 class="title" style="font-size:24px;">VOTRE PROJET</h2>
 
       <div class="field">
-        <label class="label">Quelle est votre consommation électrique ?</label>
-        <div class="segment-grid cols2" id="consumption-mode-grid">
-          <label class="segment"><input type="radio" name="consumption-mode" value="kwh" checked><span>Consommation annuelle en kWh</span></label>
-          <label class="segment"><input type="radio" name="consumption-mode" value="eur-month"><span>Facture en € / mois</span></label>
-          <label class="segment"><input type="radio" name="consumption-mode" value="eur-year"><span>Facture en € / an</span></label>
-          <label class="segment"><input type="radio" name="consumption-mode" value="unknown"><span>Je ne sais pas</span></label>
-        </div>
+        <label class="label" for="annual-consumption-input">Consommation annuelle</label>
+        <input id="annual-consumption-input" class="input" type="number" min="0" step="100" value="10000" placeholder="Ex : 10000">
       </div>
 
       <div class="field">
-        <label class="label" id="consumption-label" for="consumption-input">kWh / an</label>
-        <input id="consumption-input" class="input" type="number" min="0" step="1" value="10000" placeholder="Ex : 10000">
+        <label class="label" for="monthly-bill-input">Facture mensuelle</label>
+        <input id="monthly-bill-input" class="input" type="number" min="0" step="10" value="250" placeholder="Ex : 250">
       </div>
 
       <div class="field">
-        <label class="label">Quel est votre type de toiture ?</label>
-        <div class="segment-grid cols2">
-          <label class="segment"><input type="radio" name="roofType" value="tuile" checked><span>TUILE</span></label>
-          <label class="segment"><input type="radio" name="roofType" value="ardoise"><span>ARDOISE</span></label>
-          <label class="segment"><input type="radio" name="roofType" value="bac-acier"><span>BAC ACIER</span></label>
-          <label class="segment"><input type="radio" name="roofType" value="fibrociment"><span>FIBROCIMENT</span></label>
-          <label class="segment"><input type="radio" name="roofType" value="toit-plat"><span>TOIT PLAT</span></label>
-          <label class="segment"><input type="radio" name="roofType" value="pose-au-sol"><span>POSE AU SOL</span></label>
-          <label class="segment full-span"><input type="radio" name="roofType" value="unknown"><span>AUTRE / JE NE SAIS PAS</span></label>
-        </div>
+        <label class="label" for="roof-type-select">Type de toiture</label>
+        <select id="roof-type-select" class="input">
+          <option value="tuile" selected>Tuiles</option>
+          <option value="ardoise">Ardoise</option>
+          <option value="bac-acier">Bac acier</option>
+          <option value="fibrociment">Fibrociment</option>
+          <option value="toit-plat">Toit plat</option>
+          <option value="pose-au-sol">Pose au sol</option>
+          <option value="unknown">Autre / Je ne sais pas</option>
+        </select>
       </div>
 
       <div class="field">
-        <label class="label">Votre installation électrique est :</label>
-        <div class="segment-grid cols3">
-          <label class="segment"><input type="radio" name="phasing" value="mono"><span>MONOPHASÉE</span></label>
-          <label class="segment"><input type="radio" name="phasing" value="tri"><span>TRIPHASÉE</span></label>
-          <label class="segment"><input type="radio" name="phasing" value="unknown" checked><span>JE NE SAIS PAS</span></label>
-        </div>
+        <label class="label" for="electrical-phase-select">Installation électrique</label>
+        <select id="electrical-phase-select" class="input">
+          <option value="mono">Monophasée</option>
+          <option value="tri">Triphasée</option>
+          <option value="unknown" selected>Je ne sais pas</option>
+        </select>
       </div>
 
       <button class="btn btn-primary" type="button" onclick="goTo(4)">CONTINUER</button>
@@ -547,35 +542,36 @@ async function trackEvent(name) {
 trackEvent("landing_view");
 
 function syncConsumptionUi() {
-  const mode = document.querySelector('input[name="consumption-mode"]:checked')?.value || "kwh";
-  const label = document.getElementById("consumption-label");
-  const input = document.getElementById("consumption-input");
-  S.consumptionMode = mode;
+  const annual = document.getElementById("annual-consumption-input");
+  const bill = document.getElementById("monthly-bill-input");
+  if (!annual || !bill) return;
 
-  if (mode === "kwh") {
-    label.textContent = "kWh / an";
-    input.placeholder = "Ex : 10000";
-    input.value = input.value || "10000";
-  } else if (mode === "eur-month") {
-    label.textContent = "€ / mois";
-    input.placeholder = "Ex : 250";
-    input.value = input.value || "250";
-  } else if (mode === "eur-year") {
-    label.textContent = "€ / an";
-    input.placeholder = "Ex : 3000";
-    input.value = input.value || "3000";
-  } else {
-    label.textContent = "Je ne sais pas";
-    input.placeholder = "Ex : 10000";
-    input.value = "";
-  }
+  if (!annual.value) annual.value = "10000";
+  if (!bill.value) bill.value = "250";
+
+  S.consumptionMode = "annual-kwh";
+  S.annualConsumptionKwh = Number(annual.value || 0);
+  S.monthlyElectricityBillEuro = Number(bill.value || 0);
 }
 
 window.addEventListener("DOMContentLoaded", () => {
-  document.querySelectorAll('input[name="consumption-mode"]').forEach((el) => {
-    el.addEventListener("change", syncConsumptionUi);
-  });
   syncConsumptionUi();
+
+  const roofSelect = document.getElementById("roof-type-select");
+  const phaseSelect = document.getElementById("electrical-phase-select");
+  const annualInput = document.getElementById("annual-consumption-input");
+  const billInput = document.getElementById("monthly-bill-input");
+
+  roofSelect?.addEventListener("change", () => {
+    S.roofType = roofSelect.value || "unknown";
+  });
+
+  phaseSelect?.addEventListener("change", () => {
+    S.phasing = phaseSelect.value || "unknown";
+  });
+
+  annualInput?.addEventListener("input", syncConsumptionUi);
+  billInput?.addEventListener("input", syncConsumptionUi);
 });
 
 let leafMap = null;
@@ -601,7 +597,14 @@ async function resolveAddressCoordinates() {
   return [S.lat ?? 48.8566, S.lng ?? 2.3522];
 }
 
-function initializeHouseMap() {
+async function initializeHouseMap() {
+  const address = document.getElementById("address-input")?.value?.trim();
+  if (address) {
+    const [resolvedLat, resolvedLng] = await resolveAddressCoordinates();
+    S.lat = resolvedLat;
+    S.lng = resolvedLng;
+  }
+
   const targetLat = Number.isFinite(Number(S.lat)) ? Number(S.lat) : 48.8566;
   const targetLng = Number.isFinite(Number(S.lng)) ? Number(S.lng) : 2.3522;
 
@@ -622,6 +625,7 @@ function initializeHouseMap() {
       leafMap.remove();
       leafMap = null;
     }
+
     leafMap = window.L.map("sim-map").setView([targetLat, targetLng], 18);
     window.L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
       attribution: "© Esri",
@@ -668,9 +672,13 @@ window.submitProspect = async function() {
   }
 
   S.address = address || S.address || "";
-  S.roofType = document.querySelector('input[name="roofType"]:checked')?.value || "unknown";
-  S.phasing = document.querySelector('input[name="phasing"]:checked')?.value || "unknown";
-  S.consumptionValue = Number(document.getElementById("consumption-input").value || 0);
+  S.roofType = document.getElementById("roof-type-select")?.value || "unknown";
+  S.phasing = document.getElementById("electrical-phase-select")?.value || "unknown";
+  const annualInput = document.getElementById("annual-consumption-input");
+  const billInput = document.getElementById("monthly-bill-input");
+  S.annualConsumptionKwh = Number(annualInput?.value || 0);
+  S.monthlyElectricityBillEuro = Number(billInput?.value || 0);
+  S.consumptionValue = S.annualConsumptionKwh || S.monthlyElectricityBillEuro || 0;
 
   const payload = {
     firstName,
@@ -685,7 +693,8 @@ window.submitProspect = async function() {
     roofType: S.roofType,
     phasing: S.phasing,
     electricalPhase: S.phasing,
-    annualConsumptionKwh: S.consumptionMode === "kwh" ? S.consumptionValue : 0,
+    annualConsumptionKwh: S.annualConsumptionKwh || 0,
+    monthlyElectricityBillEuro: S.monthlyElectricityBillEuro || 0,
     consumptionMode: S.consumptionMode,
     consumptionValue: S.consumptionValue,
     source: "simulateur-solaire",
