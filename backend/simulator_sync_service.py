@@ -236,6 +236,20 @@ def _snapshot_remote_marker(snapshot: dict[str, Any]) -> str | None:
     return str(snapshot.get("updatedAt") or snapshot.get("createdAt") or "").strip() or None
 
 
+def _extract_comment_from_notes(notes: Any) -> str:
+    """Recupere le commentaire prospect des anciennes notes formatees (ligne 'Projet: ...')."""
+    text = str(notes or "")
+    if not text:
+        return ""
+    match = re.search(r"(?:^|\n)Projet:\s*(.+?)(?:\n|$)", text)
+    if not match:
+        return ""
+    value = str(match.group(1) or "").strip()
+    if not value or value.lower() in {"non communique", "non communiqué", "-"}:
+        return ""
+    return value[:2000]
+
+
 def build_internal_simulator_prospect_payload(client: Client, profile: CrmClientProfile) -> dict[str, Any]:
     sim_data: dict[str, Any] = {}
     if profile.validated_fields_json:
@@ -243,6 +257,8 @@ def build_internal_simulator_prospect_payload(client: Client, profile: CrmClient
             sim_data = json.loads(profile.validated_fields_json)
         except Exception:
             sim_data = {}
+
+    client_comment = str(sim_data.get("clientComment") or "").strip() or _extract_comment_from_notes(profile.notes)
 
     created_at = _iso_utc(profile.date_creation)
     updated_at = _iso_utc(profile.date_modification) or created_at
@@ -258,12 +274,12 @@ def build_internal_simulator_prospect_payload(client: Client, profile: CrmClient
         "postalCode": sim_data.get("postalCode") or "",
         "city": sim_data.get("city") or "",
         "callbackRequested": bool(sim_data.get("callbackRequested")),
-        "comment": sim_data.get("clientComment") or "",
+        "comment": client_comment,
         "status": profile.workflow_status or "Nouveau",
         "source": profile.lead_origin or "simulateur-solaire",
         "simulationSnapshot": {
             "powerKwc": sim_data.get("powerKwc"),
-            "clientComment": sim_data.get("clientComment") or "",
+            "clientComment": client_comment,
             "panelCount": sim_data.get("panelCount"),
             "production": sim_data.get("annualProductionKwh"),
             "saving": sim_data.get("saving"),

@@ -348,6 +348,7 @@ async def simulator_prospect_route(request: Request, db: Session = Depends(get_d
 
     simulation_snapshot = {
         "createdAt": body.get("createdAt"),
+        "clientComment": comment,
         "address": address,
         "latitude": body.get("latitude"),
         "longitude": body.get("longitude"),
