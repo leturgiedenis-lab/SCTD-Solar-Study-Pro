@@ -587,7 +587,12 @@ def sync_remote_simulator_prospects(db: Session, payload: dict[str, Any]) -> dic
             existing_entry = existing_by_remote_id.get(remote_id)
             if existing_entry:
                 client, profile, existing_data = existing_entry
-                if _snapshot_remote_marker(existing_data) == _snapshot_remote_marker(snapshot):
+                # Un commentaire nouvellement disponible doit passer meme si le marqueur distant n'a pas bouge.
+                comment_to_recover = bool(
+                    str(snapshot.get("clientComment") or "").strip()
+                    and not str(existing_data.get("clientComment") or "").strip()
+                )
+                if _snapshot_remote_marker(existing_data) == _snapshot_remote_marker(snapshot) and not comment_to_recover:
                     unchanged += 1
                     continue
                 _apply_client_identity(client, row)
