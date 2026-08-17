@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 from datetime import datetime, timezone
 from typing import Any
 
@@ -74,14 +75,81 @@ def _to_optional_int(value: Any) -> int | None:
         return None
 
 
+def _extract_postal_city_from_address(address: Any) -> tuple[str | None, str | None]:
+    raw = str(address or "").strip()
+    if not raw:
+        return None, None
+    match = re.search(r"\b(\d{5})\b\s*([A-Za-zÀ-ÖØ-öø-ÿ'\- ]+)$", raw)
+    if not match:
+        return None, None
+    postal = str(match.group(1) or "").strip() or None
+    city = str(match.group(2) or "").strip() or None
+    return postal, city
+
+
+def _compose_full_address_line(address: Any, postal_code: Any, city: Any) -> str:
+    base = str(address or "").strip()
+    cp = str(postal_code or "").strip()
+    locality = str(city or "").strip()
+
+    if not base:
+        return " ".join([part for part in (cp, locality) if part]).strip()
+    if not cp and not locality:
+        return base
+
+    tail = f"{cp} {locality}".strip()
+    if tail and tail.lower() in base.lower():
+        return base
+    return f"{base}, {tail}".strip().strip(",")
+
+
+def _extract_client_comment(payload: dict[str, Any], sim: dict[str, Any]) -> str:
+    for source in (sim, payload):
+        if not isinstance(source, dict):
+            continue
+        for key in ("clientComment", "comment", "comments", "commentaire", "message", "customerComment", "projectComment"):
+            value = str(source.get(key) or "").strip()
+            if value:
+                return value[:2000]
+    return ""
+
+
 def _build_simulation_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
     sim = payload.get("simulationSnapshot") or payload.get("simulation") or {}
     top_roof_azimuth = payload.get("roofAzimuth") or payload.get("roofAzimuthDegrees") or payload.get("azimuthDeg")
     top_roof_orientation = payload.get("roofOrientation") or payload.get("roofOrientationLabel") or payload.get("azimuthLabel")
     top_roof_lat = payload.get("roofLatitude") or payload.get("latitude")
     top_roof_lon = payload.get("roofLongitude") or payload.get("longitude")
+    address_raw = (
+        payload.get("address")
+        or sim.get("address")
+        or sim.get("addressLine")
+        or sim.get("formattedAddress")
+        or ""
+    )
+    postal_code = (
+        payload.get("postalCode")
+        or sim.get("postalCode")
+        or sim.get("postcode")
+        or sim.get("postal_code")
+    )
+    city = (
+        payload.get("city")
+        or sim.get("city")
+        or sim.get("municipality")
+        or sim.get("locality")
+    )
+
+    if not postal_code or not city:
+        parsed_postal, parsed_city = _extract_postal_city_from_address(address_raw)
+        postal_code = postal_code or parsed_postal
+        city = city or parsed_city
+
+    normalized_address = _compose_full_address_line(address_raw, postal_code, city)
+
     return {
         "powerKwc": sim.get("powerKwc"),
+        "clientComment": _extract_client_comment(payload, sim),
         "panelCount": sim.get("panelCount"),
         "annualProductionKwh": sim.get("production") or sim.get("annualProductionKwh") or sim.get("estimatedProductionKwhYear"),
         "saving": sim.get("saving") or sim.get("potentialAnnualSavingEur"),
@@ -102,9 +170,9 @@ def _build_simulation_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
         "roofMapZoom": sim.get("roofMapZoom") or payload.get("roofMapZoom"),
         "roofMapCenterLatitude": sim.get("roofMapCenterLatitude") or payload.get("roofMapCenterLatitude"),
         "roofMapCenterLongitude": sim.get("roofMapCenterLongitude") or payload.get("roofMapCenterLongitude"),
-        "address": payload.get("address") or sim.get("address") or "",
-        "postalCode": payload.get("postalCode") or sim.get("postalCode"),
-        "city": payload.get("city") or sim.get("city"),
+        "address": normalized_address,
+        "postalCode": str(postal_code or "").strip() or None,
+        "city": str(city or "").strip() or None,
         "callbackRequested": bool(payload.get("callbackRequested")),
         "utmSource": payload.get("utmSource"),
         "utmCampaign": payload.get("utmCampaign"),
@@ -146,6 +214,7 @@ def _build_notes(snapshot: dict[str, Any]) -> str:
     return (
         "=== SIMULATION SCTD V40 ===\n"
         "Source: simulateur-solaire\n"
+        f"Projet: {snapshot.get('clientComment') or 'Non communiqué'}\n"
         f"Adresse: {snapshot.get('address') or 'Non renseignée'}\n"
         f"GPS adresse: {snapshot.get('latitude')}, {snapshot.get('longitude')}\n"
         f"GPS toiture: {snapshot.get('roofLatitude')}, {snapshot.get('roofLongitude')}\n"
@@ -189,10 +258,12 @@ def build_internal_simulator_prospect_payload(client: Client, profile: CrmClient
         "postalCode": sim_data.get("postalCode") or "",
         "city": sim_data.get("city") or "",
         "callbackRequested": bool(sim_data.get("callbackRequested")),
+        "comment": sim_data.get("clientComment") or "",
         "status": profile.workflow_status or "Nouveau",
         "source": profile.lead_origin or "simulateur-solaire",
         "simulationSnapshot": {
             "powerKwc": sim_data.get("powerKwc"),
+            "clientComment": sim_data.get("clientComment") or "",
             "panelCount": sim_data.get("panelCount"),
             "production": sim_data.get("annualProductionKwh"),
             "saving": sim_data.get("saving"),
@@ -351,13 +422,16 @@ def _upsert_profile(
         simulations.append(snapshot)
 
     merged = {**existing_data, **snapshot, "simulations": simulations, "remoteSimulatorProspectId": remote_id}
+    # Un commentaire prospect deja stocke ne doit jamais etre efface par une synchro sans commentaire.
+    effective_comment = str(snapshot.get("clientComment") or "").strip() or str(existing_data.get("clientComment") or "").strip()
+    merged["clientComment"] = effective_comment
     profile.validated_fields_json = json.dumps(merged, ensure_ascii=False)
     profile.lead_origin = "simulateur-solaire"
     profile.last_updated_by = "simulator-sync"
     existing_status = str(profile.workflow_status or "").strip()
     if existing_status != "Sans suite":
         profile.workflow_status = str(payload.get("status") or ("À rappeler" if payload.get("callbackRequested") else "Nouveau"))
-    profile.notes = _build_notes(snapshot)
+    profile.notes = _build_notes({**snapshot, "clientComment": effective_comment})
     profile.annual_consumption_kwh = _to_optional_int(snapshot.get("annualConsumptionKwh"))
     profile.housing_type = str(snapshot.get("roofType") or "").capitalize() or None
     phase = str(snapshot.get("phasing") or "").strip().lower()
