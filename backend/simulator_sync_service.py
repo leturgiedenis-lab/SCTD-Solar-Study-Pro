@@ -524,21 +524,39 @@ async def fetch_remote_simulator_prospects(since: str | None = None, limit: int 
         response.raise_for_status()
         payload = response.json()
 
-        # Fallback défensif: si le curseur `since` est trop avancé (horloge/seed incohérent),
-        # refaire une lecture sans `since` pour récupérer les prospects récents manqués.
         if since and isinstance(payload, dict):
-            prospects = payload.get("prospects") if isinstance(payload.get("prospects"), list) else []
-            if len(prospects) == 0:
-                retry_response = await client.get(
-                    f"{sync_url}/api/internal/simulator/prospects",
-                    params={"limit": params["limit"]},
-                    headers={"Authorization": f"Bearer {token}"},
-                )
-                if retry_response.status_code == 200:
-                    retry_payload = retry_response.json()
-                    retry_rows = retry_payload.get("prospects") if isinstance(retry_payload, dict) and isinstance(retry_payload.get("prospects"), list) else []
-                    if retry_rows:
-                        return retry_payload
+            # Backfill défensif: fusionner l'incrémental avec une lecture sans `since`
+            # pour éviter les trous historiques non encore importés localement.
+            incremental_rows = payload.get("prospects") if isinstance(payload.get("prospects"), list) else []
+            backfill_response = await client.get(
+                f"{sync_url}/api/internal/simulator/prospects",
+                params={"limit": params["limit"]},
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            if backfill_response.status_code == 200:
+                backfill_payload = backfill_response.json()
+                backfill_rows = backfill_payload.get("prospects") if isinstance(backfill_payload, dict) and isinstance(backfill_payload.get("prospects"), list) else []
+
+                seen_ids: set[str] = set()
+                merged_rows: list[dict[str, Any]] = []
+
+                def _append_unique(rows: list[dict[str, Any]]) -> None:
+                    for row in rows:
+                        if not isinstance(row, dict):
+                            continue
+                        rid = _resolve_remote_prospect_id(row)
+                        key = rid or json.dumps(row, sort_keys=True, ensure_ascii=False)
+                        if key in seen_ids:
+                            continue
+                        seen_ids.add(key)
+                        merged_rows.append(row)
+
+                _append_unique(incremental_rows)
+                _append_unique(backfill_rows)
+
+                if merged_rows:
+                    payload["prospects"] = merged_rows
+                    payload["count"] = len(merged_rows)
 
     return payload
 
