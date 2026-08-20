@@ -75,6 +75,13 @@ def _to_optional_int(value: Any) -> int | None:
         return None
 
 
+def _compact(value: Any) -> str:
+    text = str(value or "").strip().lower()
+    text = re.sub(r"[’'`´]", "", text)
+    text = re.sub(r"[^a-z0-9]+", "", text)
+    return text
+
+
 def _extract_postal_city_from_address(address: Any) -> tuple[str | None, str | None]:
     raw = str(address or "").strip()
     if not raw:
@@ -185,6 +192,35 @@ def _build_simulation_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _remote_site_signature(payload: dict[str, Any]) -> str:
+    sim = payload.get("simulationSnapshot") or payload.get("simulation") or {}
+    address = _compose_full_address_line(
+        payload.get("address") or sim.get("address") or sim.get("addressLine") or sim.get("formattedAddress") or "",
+        payload.get("postalCode") or sim.get("postalCode") or sim.get("postcode") or sim.get("postal_code"),
+        payload.get("city") or sim.get("city") or sim.get("municipality") or sim.get("locality"),
+    )
+    roof_lat = sim.get("roofLatitude") or payload.get("roofLatitude") or sim.get("latitude") or payload.get("latitude")
+    roof_lon = sim.get("roofLongitude") or payload.get("roofLongitude") or sim.get("longitude") or payload.get("longitude")
+    seed = "|".join([
+        _compact(address),
+        _compact(payload.get("postalCode") or sim.get("postalCode") or ""),
+        _compact(payload.get("city") or sim.get("city") or ""),
+        str(roof_lat or "").strip(),
+        str(roof_lon or "").strip(),
+    ])
+    return hashlib.sha256(seed.encode("utf-8")).hexdigest()[:16]
+
+
+def _base_remote_prospect_id(payload: dict[str, Any]) -> str:
+    sim = payload.get("simulationSnapshot") or payload.get("simulation") or {}
+    return str(
+        payload.get("prospectId")
+        or payload.get("clientId")
+        or sim.get("remoteSimulatorProspectId")
+        or ""
+    ).strip()
+
+
 def _fallback_remote_prospect_id(payload: dict[str, Any]) -> str:
     seed = "|".join([
         str(payload.get("prospectId") or payload.get("clientId") or payload.get("firstName") or ""),
@@ -197,16 +233,12 @@ def _fallback_remote_prospect_id(payload: dict[str, Any]) -> str:
     return f"synthetic:{hashlib.sha256(seed.encode('utf-8')).hexdigest()}"
 
 
-def _resolve_remote_prospect_id(payload: dict[str, Any]) -> str:
-    sim = payload.get("simulationSnapshot") or payload.get("simulation") or {}
-    raw_id = str(
-        payload.get("prospectId")
-        or payload.get("clientId")
-        or sim.get("remoteSimulatorProspectId")
-        or ""
-    ).strip()
+def _resolve_remote_prospect_id(payload: dict[str, Any], *, force_site_scope: bool = False) -> str:
+    raw_id = _base_remote_prospect_id(payload)
     if raw_id:
-        return raw_id
+        if "::site:" in raw_id:
+            return raw_id
+        return f"{raw_id}::site:{_remote_site_signature(payload)}" if force_site_scope else raw_id
     return _fallback_remote_prospect_id(payload)
 
 
@@ -307,6 +339,44 @@ def build_internal_simulator_prospect_payload(client: Client, profile: CrmClient
         "utmContent": sim_data.get("utmContent"),
     }
 
+def _site_scoped_remote_prospect_id(payload: dict[str, Any]) -> str:
+    raw_id = _base_remote_prospect_id(payload)
+    if raw_id:
+        return raw_id if "::site:" in raw_id else f"{raw_id}::site:{_remote_site_signature(payload)}"
+    return _fallback_remote_prospect_id(payload)
+
+def build_internal_simulator_prospect_payloads(client: Client, profile: CrmClientProfile) -> list[dict[str, Any]]:
+    base_payload = build_internal_simulator_prospect_payload(client, profile)
+    base_snapshot = base_payload.get("simulationSnapshot") if isinstance(base_payload.get("simulationSnapshot"), dict) else {}
+    simulations = base_snapshot.get("simulations") if isinstance(base_snapshot.get("simulations"), list) else []
+    if len(simulations) <= 1:
+        return [base_payload]
+
+    rows: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for index, simulation in enumerate(simulations):
+        if not isinstance(simulation, dict):
+            continue
+        snapshot = {**base_snapshot, **simulation}
+        row = {
+            **base_payload,
+            "prospectId": str(base_payload.get("prospectId") or client.id),
+            "createdAt": snapshot.get("createdAt") or base_payload.get("createdAt"),
+            "updatedAt": snapshot.get("updatedAt") or base_payload.get("updatedAt"),
+            "address": snapshot.get("address") or base_payload.get("address"),
+            "postalCode": snapshot.get("postalCode") or base_payload.get("postalCode"),
+            "city": snapshot.get("city") or base_payload.get("city"),
+            "comment": snapshot.get("clientComment") or base_payload.get("comment"),
+            "simulationSnapshot": snapshot,
+        }
+        row["prospectId"] = _site_scoped_remote_prospect_id(row)
+        if not row["prospectId"] or row["prospectId"] in seen:
+            row["prospectId"] = f"{base_payload.get('prospectId') or client.id}::simulation:{index}"
+        seen.add(str(row["prospectId"]))
+        row["simulationSnapshot"]["remoteSimulatorProspectId"] = row["prospectId"]
+        rows.append(row)
+
+    return rows or [base_payload]
 
 def get_last_simulator_sync_at(db: Session) -> str | None:
     profiles = db.execute(
@@ -384,6 +454,9 @@ def _load_existing_remote_index(db: Session) -> dict[str, tuple[Client, CrmClien
         remote_id = str(data.get("remoteSimulatorProspectId") or "").strip()
         if remote_id:
             index[remote_id] = (client, profile, data)
+            if "::site:" not in remote_id:
+                scoped_id = f"{remote_id}::site:{_remote_site_signature(data)}"
+                index.setdefault(scoped_id, (client, profile, data))
     return index
 
 
@@ -418,8 +491,9 @@ def _upsert_profile(
     profile: CrmClientProfile | None,
     payload: dict[str, Any],
     snapshot: dict[str, Any],
+    remote_id_override: str | None = None,
 ) -> CrmClientProfile:
-    remote_id = _resolve_remote_prospect_id(payload)
+    remote_id = str(remote_id_override or _resolve_remote_prospect_id(payload)).strip()
     if profile is None:
         profile = CrmClientProfile(client_id=client.id)
         db.add(profile)
@@ -544,7 +618,8 @@ async def fetch_remote_simulator_prospects(since: str | None = None, limit: int 
                     for row in rows:
                         if not isinstance(row, dict):
                             continue
-                        rid = _resolve_remote_prospect_id(row)
+                        base_rid = _base_remote_prospect_id(row)
+                        rid = f"{base_rid}::site:{_remote_site_signature(row)}" if base_rid else _resolve_remote_prospect_id(row)
                         key = rid or json.dumps(row, sort_keys=True, ensure_ascii=False)
                         if key in seen_ids:
                             continue
@@ -563,6 +638,13 @@ async def fetch_remote_simulator_prospects(since: str | None = None, limit: int 
 
 def sync_remote_simulator_prospects(db: Session, payload: dict[str, Any]) -> dict[str, Any]:
     remote_rows = payload.get("prospects") if isinstance(payload.get("prospects"), list) else []
+    base_id_counts: dict[str, int] = {}
+    for row in remote_rows:
+        if not isinstance(row, dict):
+            continue
+        base_id = _base_remote_prospect_id(row)
+        if base_id:
+            base_id_counts[base_id] = base_id_counts.get(base_id, 0) + 1
     existing_by_remote_id = _load_existing_remote_index(db)
     deleted_remote_ids = _load_deleted_remote_ids(db)
     imported = 0
@@ -576,10 +658,14 @@ def sync_remote_simulator_prospects(db: Session, payload: dict[str, Any]) -> dic
         try:
             if not isinstance(row, dict):
                 continue
-            remote_id = _resolve_remote_prospect_id(row)
+            base_remote_id = _base_remote_prospect_id(row)
+            snapshot = _build_simulation_snapshot(row)
+            remote_id = _resolve_remote_prospect_id(
+                {**row, "simulationSnapshot": snapshot},
+                force_site_scope=bool(base_remote_id and base_id_counts.get(base_remote_id, 0) > 1),
+            )
             if not remote_id:
                 continue
-            snapshot = _build_simulation_snapshot(row)
             remote_dt = _as_utc(_parse_iso_datetime(row.get("updatedAt") or row.get("createdAt")))
             deleted_at = _as_utc(deleted_remote_ids.get(remote_id))
             if deleted_at is not None and remote_dt is not None and remote_dt <= deleted_at:
@@ -614,7 +700,7 @@ def sync_remote_simulator_prospects(db: Session, payload: dict[str, Any]) -> dic
                     unchanged += 1
                     continue
                 _apply_client_identity(client, row)
-                _upsert_profile(db, client, profile, row, snapshot)
+                _upsert_profile(db, client, profile, row, snapshot, remote_id_override=remote_id)
                 updated += 1
                 existing_by_remote_id[remote_id] = (client, profile, snapshot)
                 continue
@@ -640,7 +726,7 @@ def sync_remote_simulator_prospects(db: Session, payload: dict[str, Any]) -> dic
                 updated += 1
 
             _apply_client_identity(client, row)
-            profile = _upsert_profile(db, client, profile, row, snapshot)
+            profile = _upsert_profile(db, client, profile, row, snapshot, remote_id_override=remote_id)
             db.commit()
             db.refresh(client)
             _update_client_project_address(client, row, snapshot, db)

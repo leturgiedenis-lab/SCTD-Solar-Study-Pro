@@ -214,6 +214,88 @@ def test_sync_imports_distinct_remote_ids_even_when_contact_data_matches() -> No
         db.close()
 
 
+def test_sync_imports_same_render_id_when_installation_sites_differ() -> None:
+    db = _make_session()
+    try:
+        rows = []
+        for index, address in enumerate([
+            "1 rue du Site A 74000 Annecy",
+            "2 avenue du Site B 74200 Thonon-les-Bains",
+            "3 chemin du Site C 74100 Annemasse",
+        ], start=1):
+            rows.append({
+                "prospectId": "render-remi-bourgeois",
+                "createdAt": f"2026-08-20T10:0{index}:00+00:00",
+                "updatedAt": f"2026-08-20T10:0{index}:00+00:00",
+                "firstName": "Rémi",
+                "lastName": "BOURGEOIS",
+                "phone": "0600000000",
+                "email": "remi.bourgeois@example.test",
+                "address": address,
+                "callbackRequested": True,
+                "status": "Nouveau",
+                "source": "simulateur-solaire",
+                "simulationSnapshot": {
+                    "address": address,
+                    "roofLatitude": 45.0 + index,
+                    "roofLongitude": 6.0 + index,
+                    "powerKwc": 6 + index,
+                    "annualConsumption": 5000 + index,
+                },
+            })
+
+        first_result = sync_remote_simulator_prospects(db, _remote_payload_many(rows))
+        assert first_result["created"] == 3
+        assert db.execute(select(Client)).scalars().all().__len__() == 3
+
+        remote_ids = []
+        for profile in db.execute(select(CrmClientProfile)).scalars().all():
+            data = json.loads(profile.validated_fields_json or "{}")
+            remote_ids.append(data.get("remoteSimulatorProspectId"))
+        assert len(set(remote_ids)) == 3
+        assert all(str(remote_id).startswith("render-remi-bourgeois::site:") for remote_id in remote_ids)
+
+        replay = sync_remote_simulator_prospects(db, _remote_payload_many(rows))
+        assert replay["created"] == 0
+        assert replay["unchanged"] == 3
+        assert db.execute(select(Client)).scalars().all().__len__() == 3
+    finally:
+        db.close()
+
+
+def test_sync_migrates_existing_unsuffixed_render_id_to_site_scoped_rows() -> None:
+    db = _make_session()
+    try:
+        first_site = {
+            "prospectId": "render-remi-existing",
+            "createdAt": "2026-08-20T10:01:00+00:00",
+            "updatedAt": "2026-08-20T10:01:00+00:00",
+            "firstName": "Rémi",
+            "lastName": "BOURGEOIS",
+            "phone": "0600000000",
+            "email": "remi.bourgeois@example.test",
+            "address": "1 rue du Site A 74000 Annecy",
+            "callbackRequested": True,
+            "status": "Nouveau",
+            "source": "simulateur-solaire",
+            "simulationSnapshot": {"address": "1 rue du Site A 74000 Annecy", "roofLatitude": 45.1, "roofLongitude": 6.1},
+        }
+        initial = sync_remote_simulator_prospects(db, _remote_payload_many([first_site]))
+        assert initial["created"] == 1
+
+        rows = [
+            first_site,
+            {**first_site, "updatedAt": "2026-08-20T10:02:00+00:00", "address": "2 rue du Site B 74200 Thonon-les-Bains", "simulationSnapshot": {"address": "2 rue du Site B 74200 Thonon-les-Bains", "roofLatitude": 45.2, "roofLongitude": 6.2}},
+            {**first_site, "updatedAt": "2026-08-20T10:03:00+00:00", "address": "3 chemin du Site C 74100 Annemasse", "simulationSnapshot": {"address": "3 chemin du Site C 74100 Annemasse", "roofLatitude": 45.3, "roofLongitude": 6.3}},
+        ]
+        replay = sync_remote_simulator_prospects(db, _remote_payload_many(rows))
+
+        assert replay["created"] == 2
+        assert db.execute(select(Client)).scalars().all().__len__() == 3
+    finally:
+        db.close()
+
+
 def test_sync_imports_row_when_remote_id_missing_in_payload() -> None:
     db = _make_session()
     try:

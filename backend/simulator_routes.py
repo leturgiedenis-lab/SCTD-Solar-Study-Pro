@@ -276,7 +276,7 @@ async def internal_simulator_prospects_route(
 ) -> dict[str, Any]:
     _require_internal_token(request)
     from backend.models import Client, CrmClientProfile
-    from backend.simulator_sync_service import build_internal_simulator_prospect_payload
+    from backend.simulator_sync_service import build_internal_simulator_prospect_payloads
     from sqlalchemy import select
 
     stmt = (
@@ -306,7 +306,7 @@ async def internal_simulator_prospects_route(
     rows = db.execute(stmt).all()
     prospects = []
     for client, profile in rows:
-        prospects.append(build_internal_simulator_prospect_payload(client, profile))
+        prospects.extend(build_internal_simulator_prospect_payloads(client, profile))
     return {"ok": True, "count": len(prospects), "prospects": prospects}
 
 
@@ -348,8 +348,8 @@ async def simulator_prospect_route(request: Request, db: Session = Depends(get_d
 
     simulation_snapshot = {
         "createdAt": body.get("createdAt"),
-        "clientComment": comment,
         "address": address,
+        "clientComment": comment,
         "latitude": body.get("latitude"),
         "longitude": body.get("longitude"),
         "roofLatitude": body.get("roofLatitude") or body.get("latitude"),
@@ -423,6 +423,7 @@ async def simulator_prospect_route(request: Request, db: Session = Depends(get_d
     from backend.models import Client, CrmClientProfile
     from sqlalchemy import select, or_
 
+    possible_duplicate = False
     duplicate_client_id: str | None = None
     if email or phone:
         conditions = []
@@ -432,45 +433,11 @@ async def simulator_prospect_route(request: Request, db: Session = Depends(get_d
             conditions.append(Client.telephone_principal == phone)
         existing = db.execute(select(Client).where(or_(*conditions)).limit(1)).scalar_one_or_none()
         if existing:
+            possible_duplicate = True
             duplicate_client_id = existing.id
 
-    if duplicate_client_id:
-        try:
-            profile = db.execute(
-                select(CrmClientProfile).where(CrmClientProfile.client_id == duplicate_client_id).limit(1)
-            ).scalar_one_or_none()
-            if profile is None:
-                profile = CrmClientProfile(client_id=duplicate_client_id)
-                db.add(profile)
-            existing_json = {}
-            if profile.validated_fields_json:
-                try:
-                    existing_json = _json.loads(profile.validated_fields_json)
-                except Exception:
-                    pass
-            sims = existing_json.get("simulations", [])
-            sims.append(simulation_snapshot)
-            existing_json["simulations"] = sims
-            existing_json["remoteSimulatorProspectId"] = str(
-                existing_json.get("remoteSimulatorProspectId")
-                or simulation_snapshot.get("remoteSimulatorProspectId")
-                or duplicate_client_id
-            )
-            existing_json.update({k: v for k, v in simulation_snapshot.items() if k != "simulations"})
-            profile.validated_fields_json = _json.dumps(existing_json, ensure_ascii=False)
-            profile.lead_origin = "simulateur-solaire"
-            profile.last_updated_by = "simulator-v1"
-            if callback_requested:
-                profile.workflow_status = "À rappeler"
-            elif not profile.workflow_status or profile.workflow_status in ("Prospect",):
-                profile.workflow_status = "Nouveau"
-            profile.notes = sim_notes
-            profile.date_modification = datetime.now(timezone.utc)
-            db.commit()
-        except Exception:
-            pass
-        return {"ok": True, "clientId": duplicate_client_id, "projectId": None, "isDuplicate": True,
-                "message": f"Simulation ajoutée au prospect existant ({first_name} {last_name})."}
+    simulation_snapshot["possibleDuplicate"] = possible_duplicate
+    simulation_snapshot["duplicateClientId"] = duplicate_client_id
 
     from backend.schemas import ClientCreate
     from backend.services import create_client
@@ -525,7 +492,9 @@ async def simulator_prospect_route(request: Request, db: Session = Depends(get_d
         "ok": True,
         "clientId": client_id,
         "projectId": project_id,
-        "isDuplicate": False,
+        "isDuplicate": bool(possible_duplicate),
+        "possibleDuplicate": bool(possible_duplicate),
+        "duplicateClientId": duplicate_client_id,
         "message": f"Prospect {first_name} {last_name} enregistré avec succès.",
         "simulationData": {
             "powerKwc": simulation_snapshot.get("powerKwc"),
