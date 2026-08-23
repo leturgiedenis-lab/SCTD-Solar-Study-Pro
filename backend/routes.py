@@ -1600,6 +1600,9 @@ async def simulator_prospects_list_route(
             "imported_into_sctd": profile.workflow_status not in ("Prospect", None),
             "sctd_client_id": client.id,
             "sctd_project_id": project_id_by_client_id.get(client.id),
+            "pdl_prm": sim_data.get("pdlPrm") or "",
+            "enedis_consent": bool(sim_data.get("enedisConsent")),
+            "enedis_consent_at": sim_data.get("enedisConsentAt"),
             "simulation_snapshot": sim_data,
         })
 
@@ -1956,6 +1959,9 @@ async def simulator_prospect_route(
     postal_code = str(body.get("postalCode") or "").strip()[:16] or None
     city = str(body.get("city") or "").strip()[:120] or None
     callback_requested = bool(body.get("callbackRequested"))
+    pdl_prm = str(body.get("pdlPrm") or body.get("pdl_prm") or "").strip()[:64] or None
+    enedis_consent = bool(body.get("enedisConsent") or body.get("enedis_consent"))
+    enedis_consent_at = datetime.now(timezone.utc).isoformat() if enedis_consent else None
     client_comment = str(
         body.get("comment")
         or body.get("clientComment")
@@ -2035,6 +2041,9 @@ async def simulator_prospect_route(
         "saving": body.get("saving") or body.get("annualSavingEuro") or body.get("potentialAnnualSavingEur"),
         "postalCode": postal_code,
         "city": city,
+        "pdlPrm": pdl_prm,
+        "enedisConsent": enedis_consent,
+        "enedisConsentAt": enedis_consent_at,
     }
 
     # Extraire code postal / ville depuis l'adresse si non fournis explicitement.
@@ -2129,7 +2138,6 @@ async def simulator_prospect_route(
                 f"Projet: {existing_json.get('clientComment') or 'Non communiqué'}",
                 1,
             )
-            from datetime import datetime, timezone
             profile.date_modification = datetime.now(timezone.utc)
             db.commit()
         except Exception:
@@ -2212,7 +2220,6 @@ async def simulator_prospect_route(
                 {**simulation_snapshot, "simulations": [simulation_snapshot]},
                 ensure_ascii=False
             )
-            from datetime import datetime, timezone
             profile.date_modification = datetime.now(timezone.utc)
             db.commit()
         except Exception:

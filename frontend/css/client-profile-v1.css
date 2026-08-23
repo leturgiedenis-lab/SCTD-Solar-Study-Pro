@@ -1,0 +1,165 @@
+/* Page "Profil client" — style sobre, coherent avec la charte SCTD (teal/orange/gris). */
+
+.client-profile-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 4px 0 24px;
+}
+
+.client-profile-workspace header h2 {
+  margin: 0 0 4px;
+}
+
+.client-profile-block {
+  background: #ffffff;
+  border: 1px solid #d7e2e6;
+  border-radius: 10px;
+  padding: 16px 18px;
+}
+
+.client-profile-block h3 {
+  margin: 0 0 12px;
+  font-size: 14px;
+  letter-spacing: 0.4px;
+  color: #0f3f4c;
+}
+
+.client-profile-source-toggle {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+.client-profile-toggle-btn {
+  border: 2px solid #cfdde1;
+  background: #f8fbfc;
+  color: #1a2a2e;
+  border-radius: 8px;
+  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.client-profile-toggle-btn.is-active {
+  border-color: #0f3f4c;
+  background: #0f3f4c;
+  color: #ffffff;
+}
+
+.client-profile-toggle-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.client-profile-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.client-profile-field label {
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+  color: #556a70;
+  margin-bottom: 6px;
+  letter-spacing: 0.3px;
+}
+
+.client-profile-field input[type="text"],
+.client-profile-field input[type="number"] {
+  width: 100%;
+  max-width: 320px;
+  border: 2px solid #cfdde1;
+  border-radius: 8px;
+  padding: 9px 12px;
+  font-size: 14px;
+}
+
+.client-profile-profile-grid,
+.client-profile-equipment-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.client-profile-equipment-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  border: 1px solid #d7e2e6;
+  border-radius: 8px;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+
+.client-profile-enedis-status {
+  font-size: 13px;
+  color: #1a2a2e;
+}
+
+.client-profile-battery-info {
+  font-size: 13px;
+  background: #f4f7fb;
+  border: 1px solid #d4deea;
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+
+.client-profile-source-label {
+  font-size: 13px;
+  color: #556a70;
+}
+
+.client-profile-chart svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.client-profile-synthesis {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.client-profile-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.client-profile-kpi span {
+  font-size: 11px;
+  font-weight: 700;
+  color: #556a70;
+  letter-spacing: 0.3px;
+}
+
+.client-profile-kpi strong {
+  font-size: 20px;
+  color: #0f3f4c;
+}
+
+.client-profile-comparison-table {
+  border-collapse: collapse;
+  width: 100%;
+  max-width: 420px;
+  font-size: 13px;
+}
+
+.client-profile-comparison-table th,
+.client-profile-comparison-table td {
+  border: 1px solid #d7e2e6;
+  padding: 6px 10px;
+  text-align: center;
+}
+
+.client-profile-comparison-table th:first-child,
+.client-profile-comparison-table td:first-child {
+  text-align: left;
+}

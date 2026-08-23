@@ -76,6 +76,17 @@ export function calculateQuoteSectionTotalsV1(items = [], options = {}) {
   }, { totalHt: 0, totalVat: 0, totalTtc: 0 });
 }
 
+// Source unique de verite pour le numero du devis batterie: toujours le
+// numero reel du devis solaire (quoteNumber/reference) suffixe de "-B".
+// Idempotent: n'ajoute jamais un second suffixe si deja present.
+export function getBatteryQuoteNumber(solarQuoteNumber) {
+  const value = String(solarQuoteNumber || "").trim();
+  if (!value) {
+    return "";
+  }
+  return value.endsWith("-B") ? value : `${value}-B`;
+}
+
 export function buildIndependentBatteryQuoteV1(quote = {}) {
   const { batteryItems } = splitQuoteItemsBySectionV1(quote?.items);
   if (!batteryItems.length) {
@@ -83,10 +94,13 @@ export function buildIndependentBatteryQuoteV1(quote = {}) {
   }
   const normalizedBatteryItems = batteryItems.map((item) => normalizeBatteryQuoteLineV1(item));
   const totals = calculateQuoteSectionTotalsV1(normalizedBatteryItems, { forcedVatRate: 20 });
+  const solarQuoteNumber = String(quote?.quoteNumber || quote?.reference || "").trim() || "DEVIS";
+  const batteryQuoteNumber = getBatteryQuoteNumber(solarQuoteNumber);
   return {
     ...quote,
     id: `${String(quote?.id || "quote")}-battery`,
-    reference: `${String(quote?.reference || "DEVIS").trim() || "DEVIS"}-BAT`,
+    reference: batteryQuoteNumber,
+    quoteNumber: batteryQuoteNumber,
     title: "DEVIS N°2 — OPTION INDÉPENDANTE DE STOCKAGE D'ÉNERGIE",
     status: quote?.batteryStatus || "draft",
     defaultVatRate: 20,

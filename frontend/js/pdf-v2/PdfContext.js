@@ -1,4 +1,4 @@
-import { buildSctdPdfViewModel } from "../pdf-html/SctdPdfViewModel.js?cb=20260820-material-battery-v1";
+import { buildSctdPdfViewModel } from "../pdf-html/SctdPdfViewModel.js?cb=20260823-commercial-charts-v1";
 
 function cloneJson(value, fallback) {
   if (value == null) {

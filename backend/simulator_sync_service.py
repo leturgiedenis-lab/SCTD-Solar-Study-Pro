@@ -192,6 +192,9 @@ def _build_simulation_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
         "createdAt": payload.get("createdAt") or sim.get("createdAt"),
         "updatedAt": payload.get("updatedAt") or sim.get("updatedAt"),
         "remoteSimulatorProspectId": payload.get("prospectId") or payload.get("clientId") or sim.get("remoteSimulatorProspectId"),
+        "pdlPrm": payload.get("pdlPrm") or sim.get("pdlPrm"),
+        "enedisConsent": bool(payload.get("enedisConsent") or sim.get("enedisConsent")),
+        "enedisConsentAt": payload.get("enedisConsentAt") or sim.get("enedisConsentAt"),
     }
 
 
@@ -312,6 +315,9 @@ def build_internal_simulator_prospect_payload(client: Client, profile: CrmClient
         "comment": client_comment,
         "status": profile.workflow_status or "Nouveau",
         "source": profile.lead_origin or "simulateur-solaire",
+        "pdlPrm": sim_data.get("pdlPrm"),
+        "enedisConsent": bool(sim_data.get("enedisConsent")),
+        "enedisConsentAt": sim_data.get("enedisConsentAt"),
         "simulationSnapshot": {
             "powerKwc": sim_data.get("powerKwc"),
             "clientComment": client_comment,
@@ -335,6 +341,9 @@ def build_internal_simulator_prospect_payload(client: Client, profile: CrmClient
             "roofMapZoom": sim_data.get("roofMapZoom"),
             "roofMapCenterLatitude": sim_data.get("roofMapCenterLatitude"),
             "roofMapCenterLongitude": sim_data.get("roofMapCenterLongitude"),
+            "pdlPrm": sim_data.get("pdlPrm"),
+            "enedisConsent": bool(sim_data.get("enedisConsent")),
+            "enedisConsentAt": sim_data.get("enedisConsentAt"),
         },
         "utmSource": sim_data.get("utmSource"),
         "utmCampaign": sim_data.get("utmCampaign"),

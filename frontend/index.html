@@ -28,6 +28,7 @@
     <link rel="stylesheet" href="/css/dp-mairie-v1.css?cb=20260731-dp-mairie-v1">
       <link rel="stylesheet" href="/css/wattuneed-integration-v1.css?cb=20260729-wattuneed-last-50-orders-v1">
       <link rel="stylesheet" href="/css/crm-study-quote.css?cb=20260729-crm-study-quote-v2-gmail-oauth">
+    <link rel="stylesheet" href="/css/client-profile-v1.css?cb=20260823-client-profile-v1">
   </head>
   <body>
     <div class="app-shell">
@@ -48,10 +49,11 @@
             <div id="study-quote-step-proxy" aria-hidden="false">
               <button class="nav-item is-active" id="client-step-button" type="button" data-step="client" data-page-target="client-page"><span class="nav-icon">01</span>1. Coordonnées client</button>
               <button class="nav-item" id="layout-step-button" type="button" data-step="layout" data-page-target="layout-page-v11"><span class="nav-icon">02</span>2. Localisation &amp; calepinage</button>
-              <button class="nav-item" id="production-step-button" type="button" data-step="production" data-page-target="production-study-page"><span class="nav-icon">03</span>3. Étude de production</button>
-              <button class="nav-item" id="quote-step-button" type="button" data-step="quote" data-page-target="quote-page"><span class="nav-icon">04</span>4. Devis</button>
-              <button class="nav-item" id="single-line-schema-step-button" type="button" data-step="single-line-schema" data-page-target="single-line-schema-page"><span class="nav-icon">05</span>5. Schéma unifilaire</button>
-              <button class="nav-item" id="financial-step-button" type="button" data-step="financial" data-page-target="financial-data-page"><span class="nav-icon">06</span>6. Données financières</button>
+              <button class="nav-item" id="client-profile-step-button" type="button" data-step="client-profile" data-page-target="client-profile-page"><span class="nav-icon">03</span>3. Profil client</button>
+              <button class="nav-item" id="production-step-button" type="button" data-step="production" data-page-target="production-study-page"><span class="nav-icon">04</span>4. Étude de production</button>
+              <button class="nav-item" id="quote-step-button" type="button" data-step="quote" data-page-target="quote-page"><span class="nav-icon">05</span>5. Devis</button>
+              <button class="nav-item" id="single-line-schema-step-button" type="button" data-step="single-line-schema" data-page-target="single-line-schema-page"><span class="nav-icon">06</span>6. Schéma unifilaire</button>
+              <button class="nav-item" id="financial-step-button" type="button" data-step="financial" data-page-target="financial-data-page"><span class="nav-icon">07</span>7. Données financières</button>
             </div>
             <button class="nav-item saved-quotes-nav-item" id="saved-quotes-step-button" type="button" data-step="saved-quotes" data-page-target="saved-quotes-page"><span class="nav-icon">05B</span>DEVIS ENREGISTRES</button>
             <span class="is-hidden" aria-hidden="true">4. Données financières</span>
@@ -382,10 +384,12 @@
                   <p class="layout-comment-hint">Si le client ne laisse pas de message, la demande peut quand même être validée.</p>
                 </section>
                 <div class="study-actions">
-                  <button id="layout-next-button" type="button" class="primary-action" data-page-target="production-study-page">Valider et passer à l'étape suivante</button>
+                  <button id="layout-next-button" type="button" class="primary-action" data-page-target="client-profile-page">Valider et passer à l'étape suivante</button>
                 </div>
               </section>
             </section>
+
+            <section id="client-profile-page" class="application-step-view application-page is-hidden" aria-label="Étape profil client" aria-hidden="true" hidden></section>
 
             <section id="production-study-page" class="application-step-view application-page is-hidden" aria-label="Étape étude de production" aria-hidden="true" hidden>
               <section class="production-page">
@@ -900,6 +904,6 @@
         bind();
       }());
     </script>
-    <script type="module" defer src="/js/app.js?v=20260822-prospect-address-reverse-geocode-v1"></script>
+    <script type="module" defer src="/js/app.js?v=20260823-client-profile-page-v1"></script>
   </body>
 </html>

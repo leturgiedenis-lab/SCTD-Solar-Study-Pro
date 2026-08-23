@@ -53,6 +53,7 @@
         <section class="production-chart production-chart--pdf-production" style="margin-top:4mm;">
           <h3>{{ chart.title }}</h3>
           {{ chart.svg | safe }}
+          {% if chart.caption %}<p class="production-chart__caption">{{ chart.caption }}</p>{% endif %}
         </section>
       {% endfor %}
     {% endif %}

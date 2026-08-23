@@ -6,6 +6,7 @@ import {
   buildIndependentBatteryQuoteV1,
   buildIndependentQuoteSetV1,
   buildMainPhotovoltaicQuoteV1,
+  getBatteryQuoteNumber,
   getQuoteLineSectionV1,
   isBatteryQuoteLineV1,
   QUOTE_SECTION_V1
@@ -45,9 +46,17 @@ test("Produit BATTERIE -> devis stockage", () => {
   const batteryQuote = buildIndependentBatteryQuoteV1({ reference: "DEV-1", items: [pvLine, batteryLine] });
 
   assert.ok(batteryQuote);
-  assert.equal(batteryQuote.reference, "DEV-1-BAT");
+  assert.equal(batteryQuote.reference, "DEV-1-B");
+  assert.equal(batteryQuote.quoteNumber, "DEV-1-B");
   assert.equal(batteryQuote.title, "DEVIS N°2 — OPTION INDÉPENDANTE DE STOCKAGE D'ÉNERGIE");
   assert.deepEqual(batteryQuote.items.map((item) => item.lineId), ["bat-1"]);
+});
+
+test("getBatteryQuoteNumber -> suffixe -B idempotent", () => {
+  assert.equal(getBatteryQuoteNumber("SCTD-2618"), "SCTD-2618-B");
+  assert.equal(getBatteryQuoteNumber("SCTD-2618-B"), "SCTD-2618-B");
+  assert.equal(getBatteryQuoteNumber(""), "");
+  assert.equal(getBatteryQuoteNumber(null), "");
 });
 
 test("TVA batterie -> 20 %", () => {

@@ -143,6 +143,21 @@ body {
   outline: none;
   border-color: var(--green-mid);
 }
+.field-checkbox { margin-bottom: 16px; }
+.checkbox-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.checkbox-label input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  flex-shrink: 0;
+}
 .btn {
   width: 100%;
   border: none;
@@ -440,6 +455,18 @@ body {
           <option value="tri">Triphasée</option>
           <option value="unknown" selected>Je ne sais pas</option>
         </select>
+      </div>
+
+      <div class="field">
+        <label class="label" for="pdl-prm-input">PDL / PRM</label>
+        <input id="pdl-prm-input" class="input" type="text" placeholder="">
+      </div>
+
+      <div class="field field-checkbox">
+        <label class="checkbox-label" for="enedis-consent-input">
+          <input id="enedis-consent-input" type="checkbox">
+          J’autorise SCTD INDUSTRIES à récupérer auprès d’Enedis mes données de consommation.
+        </label>
       </div>
 
       <button class="btn btn-primary" type="button" onclick="goTo(4)">CONTINUER</button>
@@ -762,6 +789,8 @@ window.submitProspect = async function() {
     annualConsumptionKwh: S.annualConsumptionKwh || 0,
     monthlyElectricityBillEuro: S.monthlyElectricityBillEuro || 0,
     comment: S.comment,
+    pdlPrm: String(document.getElementById("pdl-prm-input")?.value || "").trim() || null,
+    enedisConsent: Boolean(document.getElementById("enedis-consent-input")?.checked),
     source: "simulateur-solaire",
     createdAt: new Date().toISOString(),
     utmSource: S.utm.source,

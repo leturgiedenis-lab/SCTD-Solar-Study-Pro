@@ -235,6 +235,9 @@ async def simulator_prospects_list_route(db: Session = Depends(get_db)) -> dict[
             "electrical_phase": "Monophasee" if sim_data.get("phasing") == "mono" else "Triphasee" if sim_data.get("phasing") == "tri" else "",
             "comment": profile.notes or "",
             "callback_requested": callback,
+            "pdl_prm": sim_data.get("pdlPrm") or "",
+            "enedis_consent": bool(sim_data.get("enedisConsent")),
+            "enedis_consent_at": sim_data.get("enedisConsentAt"),
             "imported_into_sctd": profile.workflow_status not in ("Prospect", None),
             "sctd_client_id": client.id,
             "simulation_snapshot": sim_data,
@@ -338,6 +341,9 @@ async def simulator_prospect_route(request: Request, db: Session = Depends(get_d
     city = str(body.get("city") or body.get("municipality") or body.get("locality") or "").strip()[:120] or None
     comment = str(body.get("comment") or "").strip()[:2000]
     callback_requested = bool(body.get("callbackRequested"))
+    pdl_prm = str(body.get("pdlPrm") or body.get("pdl_prm") or "").strip()[:64] or None
+    enedis_consent = bool(body.get("enedisConsent") or body.get("enedis_consent"))
+    enedis_consent_at = datetime.now(timezone.utc).isoformat() if enedis_consent else None
 
     if phone and not _re.search(r'\d{6,}', phone.replace(" ", "").replace("-", "").replace(".", "")):
         raise HTTPException(status_code=422, detail="Numéro de téléphone invalide.")
@@ -394,6 +400,9 @@ async def simulator_prospect_route(request: Request, db: Session = Depends(get_d
         "saving": body.get("saving") or body.get("annualSavingEuro") or body.get("potentialAnnualSavingEur"),
         "postalCode": postal_code,
         "city": city,
+        "pdlPrm": pdl_prm,
+        "enedisConsent": enedis_consent,
+        "enedisConsentAt": enedis_consent_at,
     }
 
     m = _re.search(r"\b(\d{5})\b\s*([A-Za-zÀ-ÖØ-öø-ÿ'\- ]+)$", address)

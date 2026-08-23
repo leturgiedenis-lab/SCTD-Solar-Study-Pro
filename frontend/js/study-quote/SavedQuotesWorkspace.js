@@ -1,4 +1,5 @@
 import { isQuoteVisibleInMainLists, quoteStatusLabelFromLifecycle } from "../shared/quoteStatus.js";
+import { getBatteryQuoteNumber } from "./QuoteSectionRoutingV1.js";
 
 function clearElement(element) {
   while (element.firstChild) {
@@ -109,6 +110,21 @@ function normalizeQuoteRecord(rawQuote, context) {
     archiveReason: isConvertieClient ? "Convertie" : (hasPdfGenerated ? "PDF genere" : ""),
     rawQuote,
     history: context.history || []
+  };
+}
+
+// Le devis batterie est un document independant du meme projet: meme quoteId
+// racine (donc memes actions Ouvrir/Modifier/Dupliquer/PDF) mais son propre
+// numero SCTD-XXXX-B et ses propres totaux (splitTotals.battery*).
+function normalizeBatteryQuoteRecord(solarRow, rawQuote) {
+  const splitTotals = rawQuote?.splitTotals || {};
+  return {
+    ...solarRow,
+    quoteNumber: getBatteryQuoteNumber(solarRow.quoteNumber),
+    totalHt: safeNumber(splitTotals.batteryTotalHT),
+    totalVat: safeNumber(splitTotals.batteryVAT),
+    totalTtc: safeNumber(splitTotals.batteryTotalTTC),
+    isBatteryQuote: true
   };
 }
 
@@ -274,18 +290,25 @@ export function createSavedQuotesWorkspace(options = {}) {
           ? savedQuotes
           : (quotation.quoteId ? [quotation] : []);
 
-        const normalized = uniqueQuotes(mergedQuotes).map((quote) => normalizeQuoteRecord(quote, {
-          clientId: folder?.clientId || clientRow.clientId,
-          // Prioritize quote/client row project id so we reopen the exact study bound to the quote.
-          projectId: quote?.projectId || clientRow?.projectId || folder?.projectId || "",
-          clientLabel: safeText(folder?.header?.fullName || clientRow.fullName || clientRow.clientReference, "Client"),
-          projectReference: safeText(folder?.projectReference || clientRow.projectReference || clientRow.clientReference, "-"),
-          address: safeText(folder?.header?.address || clientRow.fullAddress || clientRow.address, "-"),
-          dpLinked: Boolean(projectState?.dpMairieV1 && Object.keys(projectState.dpMairieV1).length),
-          lastPdfGeneratedAt: folder?.lastPdfGeneratedAt || null,
-          workflowStatus: folder?.profile?.workflowStatus || clientRow?.status || "",
-          history: savedQuotes
-        }));
+        const normalized = uniqueQuotes(mergedQuotes).flatMap((quote) => {
+          const solarRow = normalizeQuoteRecord(quote, {
+            clientId: folder?.clientId || clientRow.clientId,
+            // Prioritize quote/client row project id so we reopen the exact study bound to the quote.
+            projectId: quote?.projectId || clientRow?.projectId || folder?.projectId || "",
+            clientLabel: safeText(folder?.header?.fullName || clientRow.fullName || clientRow.clientReference, "Client"),
+            projectReference: safeText(folder?.projectReference || clientRow.projectReference || clientRow.clientReference, "-"),
+            address: safeText(folder?.header?.address || clientRow.fullAddress || clientRow.address, "-"),
+            dpLinked: Boolean(projectState?.dpMairieV1 && Object.keys(projectState.dpMairieV1).length),
+            lastPdfGeneratedAt: folder?.lastPdfGeneratedAt || null,
+            workflowStatus: folder?.profile?.workflowStatus || clientRow?.status || "",
+            history: savedQuotes
+          });
+          const batteryTotalTtc = safeNumber(quote?.splitTotals?.batteryTotalTTC);
+          if (!solarRow.withBattery || batteryTotalTtc <= 0) {
+            return [solarRow];
+          }
+          return [solarRow, normalizeBatteryQuoteRecord(solarRow, quote)];
+        });
 
         quoteRows.push(...normalized);
       }

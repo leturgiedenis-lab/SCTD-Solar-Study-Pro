@@ -93,7 +93,7 @@ def test_pdf_battery_quote_is_independent_three_lines_20_percent_vat() -> None:
     assert model["storageLineTitles"] == ["DeLong LVM15", "Coffret batterie", "Forfait pose batterie"]
     assert model["storageLineVatRates"] == [20, 20, 20]
     assert model["storageVatRate"] == 20
-    assert model["storageReference"] == "DEV-42-BAT"
+    assert model["storageReference"] == "DEV-42-B"
     assert model["quoteSplitTotals"]["batteryVAT"] == 300
     assert model["quoteSplitTotals"]["batteryTotalTTC"] == 1800
 
@@ -122,7 +122,7 @@ def test_pdf_main_quote_excludes_battery_and_creates_storage_quote() -> None:
     assert model["storageEnabled"] is True
     assert model["storageLineTitles"] == ["DeLong LVM15"]
     assert model["storageVatRate"] == 20
-    assert model["storageReference"] == "DEV-42-BAT"
+    assert model["storageReference"] == "DEV-42-B"
 
 
 def test_pdf_without_battery_has_no_storage_quote() -> None:

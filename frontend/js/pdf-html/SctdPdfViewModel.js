@@ -12,7 +12,8 @@ import {
 import { normalizeFrenchAddress, sanitizeHtmlText, sanitizeNullableText, sanitizePdfText } from "./SctdPdfSanitizer.js";
 import { buildSctdDocumentCoverV1 } from "./SctdDocumentCoverV1.js";
 import { SCTD_CGV_2026_TEXT } from "./SctdCgvText2026.js";
-import { buildIndependentQuoteSetV1, calculateQuoteSectionTotalsV1, isBatteryQuoteLineV1 } from "../study-quote/QuoteSectionRoutingV1.js";
+import { buildIndependentQuoteSetV1, calculateQuoteSectionTotalsV1, isBatteryQuoteLineV1, getBatteryQuoteNumber } from "../study-quote/QuoteSectionRoutingV1.js";
+import { distributeAnnualConsumptionByMonthV1, buildMonthlyProductionConsumptionChartV1, buildBatteryComparisonChartV1, buildTypicalDayChartV1 } from "./SctdPdfChartsV1.js";
 
 function safeNumber(value) {
   if (value === null || value === undefined) {
@@ -185,47 +186,6 @@ function svgMarkupToDataUrl(svgMarkup = "") {
   } catch {
     return "";
   }
-}
-
-function makeMonthlyChartSvg(monthlyValues = []) {
-  const labels = ["Jan", "Fev", "Mar", "Avr", "Mai", "Juin", "Juil", "Aout", "Sep", "Oct", "Nov", "Dec"];
-  const values = Array.from({ length: 12 }, (_, index) => Math.max(0, Number(monthlyValues[index]) || 0));
-  const maxValue = Math.max(...values, 1);
-  const width = 980;
-  const height = 300;
-  const padLeft = 46;
-  const padRight = 30;
-  const padTop = 24;
-  const padBottom = 56;
-  const chartW = width - padLeft - padRight;
-  const chartH = height - padTop - padBottom;
-
-  const points = values.map((value, index) => {
-    const x = padLeft + (index * (chartW / 11));
-    const y = padTop + chartH - ((value / maxValue) * chartH);
-    return { x, y, value, label: labels[index] };
-  });
-
-  const linePath = points
-    .map((point, index) => `${index === 0 ? "M" : "L"} ${point.x.toFixed(2)} ${point.y.toFixed(2)}`)
-    .join(" ");
-  const areaPath = `${linePath} L ${(padLeft + chartW).toFixed(2)} ${(padTop + chartH).toFixed(2)} L ${padLeft.toFixed(2)} ${(padTop + chartH).toFixed(2)} Z`;
-
-  const xLabels = points
-    .map((point) => `<text x="${point.x.toFixed(2)}" y="${(height - 18).toFixed(2)}" text-anchor="middle" font-size="12" font-weight="700" fill="#4E655A">${point.label}</text>`)
-    .join("");
-  const dots = points
-    .map((point) => `<g><circle cx="${point.x.toFixed(2)}" cy="${point.y.toFixed(2)}" r="4.2" fill="#FFFFFF" stroke="#1F8F67" stroke-width="2.5"/><text x="${point.x.toFixed(2)}" y="${(point.y - 10).toFixed(2)}" text-anchor="middle" font-size="11" font-weight="800" fill="#214438">${Math.round(point.value).toLocaleString("fr-FR")}</text></g>`)
-    .join("");
-  const gridLines = [0.25, 0.5, 0.75, 1]
-    .map((ratio) => {
-      const y = padTop + chartH - (chartH * ratio);
-      const labelValue = Math.round(maxValue * ratio).toLocaleString("fr-FR");
-      return `<g><line x1="${padLeft}" y1="${y.toFixed(2)}" x2="${(padLeft + chartW).toFixed(2)}" y2="${y.toFixed(2)}" stroke="#DBE5DE" stroke-width="1"/><text x="${(padLeft - 8).toFixed(2)}" y="${(y + 4).toFixed(2)}" text-anchor="end" font-size="12" font-weight="700" fill="#6A8074">${labelValue}</text></g>`;
-    })
-    .join("");
-
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="Courbe mensuelle de production photovoltaïque">\n<defs><linearGradient id="monthlyCurveAreaGradientPdf" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2cb67d" stop-opacity="0.34"/><stop offset="100%" stop-color="#2cb67d" stop-opacity="0.04"/></linearGradient></defs><rect width="100%" height="100%" fill="transparent"/>${gridLines}<path d="${areaPath}" fill="url(#monthlyCurveAreaGradientPdf)"/><path d="${linePath}" fill="none" stroke="#1F8F67" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>${dots}${xLabels}\n</svg>`;
 }
 
 function buildSupplementaryResourcesHtml(sourceContext = {}) {
@@ -1550,6 +1510,59 @@ function resolveElectricalDiagramSelection(sourceContext = {}) {
     clientAddress: electricalDiagramAddressLine
   };
 
+  // Graphiques commerciaux (charte SCTD): production/consommation mensuelle,
+  // comparatif sans/avec batterie (uniquement si une batterie est reellement
+  // incluse au devis) et journee type. Aucun impact sur les calculs metier,
+  // uniquement une lecture des valeurs deja resolues ci-dessus.
+  const monthlyConsumptionForPdf = distributeAnnualConsumptionByMonthV1(annualConsumptionForPdf);
+  const monthlyCommercialChart = buildMonthlyProductionConsumptionChartV1(monthlyRoundedForDisplay, monthlyConsumptionForPdf);
+
+  const withoutBatterySelfConsumptionPercent = annualProductionForPdf > 0 ? (directSelfKwh / annualProductionForPdf) * 100 : 0;
+  const withoutBatteryAutonomyPercent = annualConsumptionForPdf > 0 ? (directSelfKwh / annualConsumptionForPdf) * 100 : 0;
+  const withoutBatteryGridPurchaseKwh = Math.max(0, annualConsumptionForPdf - directSelfKwh);
+  const withoutBatteryCurtailedKwh = Math.max(0, annualProductionForPdf - directSelfKwh);
+  const withBatteryGridPurchaseKwh = Math.max(0, annualConsumptionForPdf - usedSolarKwh);
+  const withBatteryCurtailedKwh = Math.max(0, annualProductionForPdf - usedSolarKwh);
+  const batteryCapacityKwhForChart = safeNumber(sourceContext?.applicationState?.financialData?.battery?.capacityKwh) || 0;
+  const showBatteryComparisonChart = coherentBattery === true && batterySelfKwh > 0;
+  const batteryComparisonChart = showBatteryComparisonChart
+    ? buildBatteryComparisonChartV1({
+        withoutBattery: {
+          selfConsumptionPercent: withoutBatterySelfConsumptionPercent,
+          autonomyPercent: withoutBatteryAutonomyPercent,
+          gridPurchaseKwh: withoutBatteryGridPurchaseKwh,
+          curtailedKwh: withoutBatteryCurtailedKwh
+        },
+        withBattery: {
+          selfConsumptionPercent: safeNumber(selfConsumptionRatePercent) ?? withoutBatterySelfConsumptionPercent,
+          autonomyPercent: safeNumber(autonomyRatePercent) ?? withoutBatteryAutonomyPercent,
+          gridPurchaseKwh: withBatteryGridPurchaseKwh,
+          curtailedKwh: withBatteryCurtailedKwh
+        }
+      })
+    : null;
+
+  const typicalDayChart = (annualProductionForPdf > 0 || annualConsumptionForPdf > 0)
+    ? buildTypicalDayChartV1({
+        dailyProductionKwh: annualProductionForPdf / 365,
+        dailyConsumptionKwh: annualConsumptionForPdf / 365,
+        batteryCapacityKwh: showBatteryComparisonChart ? batteryCapacityKwhForChart : 0,
+        minimumSocPercent: 15
+      })
+    : null;
+
+  const pdfCommercialCharts = [
+    ...(hasMonthlyValues(monthlyRoundedForDisplay) || hasMonthlyValues(monthlyConsumptionForPdf)
+      ? [{ title: "Production solaire et consommation mensuelles", svg: monthlyCommercialChart.svg, caption: monthlyCommercialChart.caption }]
+      : []),
+    ...(batteryComparisonChart
+      ? [{ title: "Comparatif sans batterie / avec batterie", svg: batteryComparisonChart.svg, caption: batteryComparisonChart.caption }]
+      : []),
+    ...(typicalDayChart
+      ? [{ title: "Journée type (24h)", svg: typicalDayChart.svg, caption: typicalDayChart.caption }]
+      : [])
+  ];
+
   return {
     document: {
       type: options.documentType || "full-report",
@@ -1617,9 +1630,7 @@ function resolveElectricalDiagramSelection(sourceContext = {}) {
       summaryEstimatedAnnualSavings: formatCurrencyFr(projectSummaryEstimatedAnnualSavingEuro),
       showFinancialIndicators: includeFinancialStudy || hasPositiveNumber(selfConsumptionRatePercent) || hasPositiveNumber(autonomyRatePercent),
       monthly: monthlyRoundedForDisplay,
-      charts: hasMonthlyValues(monthlyRoundedForDisplay)
-        ? [{ title: "Courbe de production mensuelle", svg: makeMonthlyChartSvg(monthlyRoundedForDisplay) }]
-        : [],
+      charts: pdfCommercialCharts,
       roofs: roofs.map((roof, index) => ({
         roofLabel: sanitizeNullableText(roof.name || roof.roofId, `Toiture ${index + 1}`),
         panelCount: Number(roof.panelCount || 0),
@@ -1686,7 +1697,7 @@ function resolveElectricalDiagramSelection(sourceContext = {}) {
     },
     storageQuote: {
       enabled: (isBatteryQuoteDocument || includeStorageQuoteAfterSolar) && storageQuoteLines.length > 0,
-      number: sanitizeNullableText(quoteSet.batteryQuote?.reference, `${quote.reference || "SCTD"}-BAT`),
+      number: sanitizeNullableText(quoteSet.batteryQuote?.reference, getBatteryQuoteNumber(quote.reference || quote.quoteNumber || "SCTD")),
       title: sanitizeNullableText(quoteSet.batteryQuote?.title, "DEVIS N°2 — OPTION INDÉPENDANTE DE STOCKAGE D'ÉNERGIE"),
       subtitle: "Batterie + protections + installation + mise en service",
       date: formatDateFr(coherent.documentDate?.value || quote.date),

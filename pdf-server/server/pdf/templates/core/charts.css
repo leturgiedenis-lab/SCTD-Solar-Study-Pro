@@ -10,3 +10,10 @@
   height: auto;
   display: block;
 }
+
+.production-chart__caption {
+  margin: 1.5mm 0 0;
+  font-size: 8.6pt;
+  font-style: italic;
+  color: var(--color-muted, #556a70);
+}

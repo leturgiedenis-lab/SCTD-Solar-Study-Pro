@@ -69,7 +69,7 @@ import {
 import { createSingleLineTwinViewerV1 } from "./diagrams/single-line-v2/index.js";
 import { fetchDigitalTwinDeliverablesIntegrationV1 } from "./diagrams/single-line-v2/SingleLineTwinApiV1.js";
 import { createElectricalSchemaWorkspaceV1 } from "./diagrams/unifilar-v1/ElectricalSchemaWorkspaceV1.js?v=20260817-phase-fix";
-import { buildSctdPdfViewModel, resolveQuotePanelMetricsV1, validateElectricalPhaseCompatibility } from "./pdf-html/SctdPdfViewModel.js?cb=20260820-material-battery-v1";
+import { buildSctdPdfViewModel, resolveQuotePanelMetricsV1, validateElectricalPhaseCompatibility } from "./pdf-html/SctdPdfViewModel.js?cb=20260823-commercial-charts-v1";
 import { buildIndependentQuoteSetV1, isBatteryQuoteLineV1, normalizeBatteryQuoteLineV1 } from "./study-quote/QuoteSectionRoutingV1.js";
 import { getSctdPdfModuleRegistry, normalizeSctdPdfModuleRegistry } from "./pdf-html/SctdPdfModuleRegistry.js?cb=20260820-storage-quote-v1";
 import { buildSctdPdfManifestFromRegistry } from "./pdf-html/SctdPdfManifest.js?cb=20260820-storage-quote-v1";
@@ -94,8 +94,9 @@ import { createPdfEngineV2 } from "./pdf-v2/PdfEngine.js?cb=20260820-storage-quo
 import { createPdfRenderer } from "./pdf-v2/PdfRenderer.js?cb=20260820-storage-quote-v1";
 import { createStudyQuoteWorkspace } from "./study-quote/StudyQuoteWorkspace.js?cb=20260729-study-quote-v1";
 import { createSavedQuotesWorkspace } from "./study-quote/SavedQuotesWorkspace.js?cb=20260822-saved-quotes-archive-final-v1";
-import { createCrmWorkspace } from "./crm/CrmWorkspace.js?cb=20260821-convertie-archive-v1";
+import { createCrmWorkspace } from "./crm/CrmWorkspace.js?cb=20260823-pdl-enedis-v1";
 import { createDpMairieWorkspace } from "./dp-mairie/DpMairieWorkspace.js?cb=20260811-photomontage-reset-btn-visible-v28";
+import { createClientProfilePageV1 } from "./client-profile/ClientProfilePageV1.js?cb=20260823-client-profile-v1";
 import {
   parseQuickProjectDescription as parseQuickProjectDescriptionCoreV1,
   QUICK_PROJECT_PARSER_CONFIG_V1
@@ -2025,6 +2026,7 @@ const modulePlaceholder = document.querySelector(".module-placeholder");
 const cartographyModule = document.querySelector("#cartography-module");
 const clientStepButton = document.querySelector("#client-step-button");
 const layoutStepButton = document.querySelector("#layout-step-button");
+const clientProfileStepButton = document.querySelector("#client-profile-step-button");
 const productionStepButton = document.querySelector("#production-step-button");
 const financialStepButton = document.querySelector("#financial-step-button");
 let singleLineSchemaStepButton = document.querySelector("#single-line-schema-step-button");
@@ -2046,6 +2048,7 @@ const GEOCODING_ENDPOINT = window.__APP_CONFIG__?.geocodingEndpoint || "https://
 const APPLICATION_PAGE_IDS = [
   "client-page",
   "layout-page-v11",
+  "client-profile-page",
   "production-study-page",
   "financial-data-page",
   "quote-page",
@@ -2236,6 +2239,7 @@ let studyQuoteWorkspace = null;
 let savedQuotesWorkspace = null;
 let singleLineSchemaWorkspace = null;
 let crmWorkspace = null;
+let clientProfileWorkspace = null;
 let pdfPreviewStateV1 = {
   url: "",
   pageCount: 0,
@@ -9581,6 +9585,9 @@ function getStepFromPageId(pageId) {
   if (pageId === "layout-page-v11") {
     return "layout";
   }
+  if (pageId === "client-profile-page") {
+    return "client-profile";
+  }
   if (pageId === "production-study-page") {
     return "production";
   }
@@ -9702,7 +9709,7 @@ function showApplicationPage(pageId) {
   if (window.location.hash !== expectedHash && typeof window.history?.replaceState === "function") {
     window.history.replaceState(null, "", expectedHash);
   }
-  if (["client-page", "layout-page-v11", "production-study-page", "financial-data-page", "quote-page", "saved-quotes-page", "single-line-schema-page", "report-page"].includes(normalizedPageId)) {
+  if (["client-page", "layout-page-v11", "client-profile-page", "production-study-page", "financial-data-page", "quote-page", "saved-quotes-page", "single-line-schema-page", "report-page"].includes(normalizedPageId)) {
     applicationState.studyQuoteLastPageId = normalizedPageId;
   }
   persistProjectState?.();
@@ -9736,6 +9743,10 @@ function showApplicationPage(pageId) {
     title.textContent = "CRM SCTD INDUSTRIES";
     breadcrumb.textContent = "CRM";
     description.textContent = "Centre de gestion clients, facturation, fournisseurs, poseurs, banque et assistant IA.";
+  }
+
+  if (normalizedPageId === "client-profile-page") {
+    mountClientProfileWorkspaceV1();
   }
 
   if (normalizedPageId === "layout-page-v11") {
@@ -24727,13 +24738,14 @@ function updateLocationAndLayoutActionsState() {
 function setApplicationStep(step, pageIdOverride = null) {
   const clientStepButtonEl = document.querySelector("#client-step-button");
   const layoutStepButtonEl = document.querySelector("#layout-step-button");
+  const clientProfileStepButtonEl = document.querySelector("#client-profile-step-button");
   const productionStepButtonEl = document.querySelector("#production-step-button");
   const financialStepButtonEl = document.querySelector("#financial-step-button");
 
-  const normalizedStep = step === "layout" || step === "production" || step === "financial" || step === "dp-mairie" || step === "products"
+  const normalizedStep = step === "layout" || step === "client-profile" || step === "production" || step === "financial" || step === "dp-mairie" || step === "products"
     ? step
     : "client";
-  if ((normalizedStep === "layout" || normalizedStep === "production" || normalizedStep === "financial") && !canOpenLocationAndLayoutStep()) {
+  if ((normalizedStep === "layout" || normalizedStep === "client-profile" || normalizedStep === "production" || normalizedStep === "financial") && !canOpenLocationAndLayoutStep()) {
     const validation = validateClientContactData();
     setClientFormStatus(validation.message || "Complétez les coordonnées client.", "error");
     console.warn("[NAVIGATION] Validation incomplète, navigation maintenue en mode maintenance.", {
@@ -24746,16 +24758,19 @@ function setApplicationStep(step, pageIdOverride = null) {
   workspaceMode = normalizedStep;
   document.body.classList.toggle("workspace-mode-cartography", workspaceMode === "client");
   document.body.classList.toggle("workspace-mode-layout", workspaceMode === "layout");
+  document.body.classList.toggle("workspace-mode-client-profile", workspaceMode === "client-profile");
   document.body.classList.toggle("workspace-mode-production", workspaceMode === "production");
   document.body.classList.toggle("workspace-mode-financial", workspaceMode === "financial");
   document.body.classList.toggle("workspace-mode-dp-mairie", workspaceMode === "dp-mairie");
   document.body.classList.toggle("workspace-mode-products", workspaceMode === "products");
   clientStepButtonEl?.classList.toggle("is-active", workspaceMode === "client");
   layoutStepButtonEl?.classList.toggle("is-active", workspaceMode === "layout");
+  clientProfileStepButtonEl?.classList.toggle("is-active", workspaceMode === "client-profile");
   productionStepButtonEl?.classList.toggle("is-active", workspaceMode === "production");
   financialStepButtonEl?.classList.toggle("is-active", workspaceMode === "financial");
   clientStepButtonEl?.setAttribute("aria-selected", workspaceMode === "client" ? "true" : "false");
   layoutStepButtonEl?.setAttribute("aria-selected", workspaceMode === "layout" ? "true" : "false");
+  clientProfileStepButtonEl?.setAttribute("aria-selected", workspaceMode === "client-profile" ? "true" : "false");
   productionStepButtonEl?.setAttribute("aria-selected", workspaceMode === "production" ? "true" : "false");
   financialStepButtonEl?.setAttribute("aria-selected", workspaceMode === "financial" ? "true" : "false");
   clientStepView?.classList.toggle("is-hidden", workspaceMode !== "client");
@@ -24781,6 +24796,10 @@ function setApplicationStep(step, pageIdOverride = null) {
     title.textContent = "Localisation & calepinage";
     breadcrumb.textContent = "Localisation & calepinage";
     description.textContent = "L’adresse est localisée automatiquement, puis dessinez la toiture et générez le calepinage.";
+  } else if (normalizedStep === "client-profile") {
+    title.textContent = "Profil client";
+    breadcrumb.textContent = "Profil client";
+    description.textContent = "Choisissez la source de consommation (Enedis ou profil standard) et la configuration batterie.";
   } else if (normalizedStep === "production") {
     title.textContent = "Étude de production";
     breadcrumb.textContent = "Étude de production";
@@ -25046,6 +25065,10 @@ async function handleApplicationStepButtonClick(event) {
     ensureProductionLayoutCapture(false).then(() => renderStudyReportPage?.()).catch(() => renderStudyReportPage?.());
   }
 
+  if (targetPageId === "client-profile-page") {
+    mountClientProfileWorkspaceV1();
+  }
+
   if (normalizeSavedPageId(pageId) === "layout-page-v11") {
     try {
       await openLayoutPageV11();
@@ -25071,6 +25094,12 @@ function installApplicationStepNavigation() {
 
   layoutStepButton?.addEventListener("click", () => {
     showApplicationPage("layout-page-v11");
+  });
+
+  clientProfileStepButton?.addEventListener("click", () => {
+    setApplicationStep("client-profile");
+    showApplicationPage("client-profile-page");
+    mountClientProfileWorkspaceV1();
   });
 
   productionStepButton?.addEventListener("click", () => {
@@ -26655,7 +26684,7 @@ function renderQuotePage() {
         <table class="quote-table quote-official-table"><thead><tr><th>⋮⋮</th><th>DÉSIGNATION</th><th>Description</th><th>QTÉ</th><th>U.</th><th>PU HT</th><th>TVA</th><th>Remise</th><th>Total HT</th><th>Total TTC</th><th>Actions</th></tr></thead>
         <tbody id="quote-items-body">${solarDisplayLines.map((item, i) => renderQuoteItemRowHtmlV1(item, i, solarDisplayLines.length)).join('')}</tbody></table>
       </section>
-      ${batteryDisplayLines.length ? `<section class="quote-card quote-lines-card quote-storage-lines-card" aria-label="DEVIS N°2 — OPTION STOCKAGE"><h3>DEVIS N°2 — OPTION INDÉPENDANTE DE STOCKAGE D'ÉNERGIE</h3><div class="quote-line-inline-actions"><button type="button" class="secondary-action" id="quote-add-battery-product">+ Ajouter un produit / une prestation</button><button type="button" class="secondary-action" id="quote-add-battery-free-line">+ Ajouter une ligne libre</button></div><table class="quote-table quote-official-table"><thead><tr><th>⋮⋮</th><th>DÉSIGNATION</th><th>Description</th><th>QTÉ</th><th>U.</th><th>PU HT</th><th>TVA</th><th>Remise</th><th>Total HT</th><th>Total TTC</th><th>Actions</th></tr></thead><tbody id="quote-battery-items-body">${batteryDisplayLines.map((item, i) => renderQuoteItemRowHtmlV1(item, i, batteryDisplayLines.length)).join('')}</tbody></table></section>` : ""}
+      ${batteryDisplayLines.length ? `<section class="quote-card quote-lines-card quote-storage-lines-card" aria-label="DEVIS N°2 — OPTION STOCKAGE"><h3>DEVIS N° ${escapeHtml(quoteSplitForRender.batteryQuote?.reference || "")} — OPTION INDÉPENDANTE DE STOCKAGE D'ÉNERGIE</h3><div class="quote-line-inline-actions"><button type="button" class="secondary-action" id="quote-add-battery-product">+ Ajouter un produit / une prestation</button><button type="button" class="secondary-action" id="quote-add-battery-free-line">+ Ajouter une ligne libre</button></div><table class="quote-table quote-official-table"><thead><tr><th>⋮⋮</th><th>DÉSIGNATION</th><th>Description</th><th>QTÉ</th><th>U.</th><th>PU HT</th><th>TVA</th><th>Remise</th><th>Total HT</th><th>Total TTC</th><th>Actions</th></tr></thead><tbody id="quote-battery-items-body">${batteryDisplayLines.map((item, i) => renderQuoteItemRowHtmlV1(item, i, batteryDisplayLines.length)).join('')}</tbody></table></section>` : ""}
       <section class="quote-delete-undo ${quote._lastDeletedLine ? '' : 'is-hidden'}" id="quote-delete-undo-banner">
         <strong>Ligne supprimée.</strong>
         <button type="button" class="secondary-action" id="quote-undo-delete">Annuler</button>
@@ -28040,6 +28069,8 @@ function normalizeProspectPrefillPayloadV1(raw) {
   const roofType = asText(raw.roofType || raw.roof_type || raw.toiture);
   const electricalPhaseRaw = asText(raw.electricalPhase || raw.electrical_phase || raw.phase || raw.phases);
   const comment = asText(raw.comment || raw.comments || raw.note || raw.notes || raw.commentaire);
+  const pdlPrm = asText(raw.pdlPrm || raw.pdl_prm);
+  const enedisConsent = raw.enedisConsent === true || raw.enedis_consent === true;
   const annualRaw = Number(raw.annualConsumptionKwh ?? raw.annual_consumption_kwh ?? raw.consommation);
   const annualConsumptionKwh = Number.isFinite(annualRaw) && annualRaw > 0 ? Math.round(annualRaw) : null;
   const roofLatitudeRaw = Number(raw.roofLatitude ?? raw.roof_latitude);
@@ -28088,6 +28119,8 @@ function normalizeProspectPrefillPayloadV1(raw) {
     electricalPhaseRaw,
     electricalPhaseNormalized: normalizedPhase,
     comment,
+    pdlPrm,
+    enedisConsent,
     roofLatitude,
     roofLongitude,
     addressLatitude,
@@ -28156,6 +28189,8 @@ async function applyProspectPrefillToClientPageV1(raw) {
   client.postcode = prefill.postcode || "";
   client.postalCode = prefill.postcode || "";
   client.city = prefill.city || "";
+  client.pdlPrm = prefill.pdlPrm || "";
+  client.enedisConsent = prefill.enedisConsent === true;
 
   if (Number.isFinite(prefill.annualConsumptionKwh) && prefill.annualConsumptionKwh > 0) {
     client.annualConsumptionKwh = prefill.annualConsumptionKwh;
@@ -28629,6 +28664,70 @@ function mountCrmWorkspaceV1() {
   }
 
   crmWorkspace.mount();
+}
+
+function ensureClientProfileState() {
+  if (!applicationState.clientProfile || typeof applicationState.clientProfile !== "object") {
+    applicationState.clientProfile = {};
+  }
+  return applicationState.clientProfile;
+}
+
+function resolveSelectedBatteryProductForClientProfileV1() {
+  const quote = applicationState?.quote;
+  const items = Array.isArray(quote?.items) ? quote.items : [];
+  const batteryLine = items.find((item) => {
+    const family = String(item?.productFamily || item?.catalogProductMeta?.family || "").toLowerCase();
+    return family === "battery" || family === "batterie";
+  });
+  return {
+    productId: batteryLine?.selectedProductId || null,
+    model: batteryLine?.designation || null
+  };
+}
+
+function buildClientProfileProjectContextV1() {
+  const client = ensureClientState();
+  const battery = applicationState?.financialData?.battery || {};
+  const selectedBattery = resolveSelectedBatteryProductForClientProfileV1();
+  return {
+    annualProductionKwh: Number(applicationState?.production?.totals?.annualProductionKwh) || 0,
+    client: {
+      pdlPrm: client.pdlPrm || "",
+      annualConsumptionKwh: Number(client.annualConsumptionKwh) || 0
+    },
+    battery: {
+      enabled: battery.enabled === true,
+      capacityKwh: Number(battery.capacityKwh) || 0,
+      capacityUsableKwh: Number.isFinite(Number(battery.capacityUsableKwh)) ? Number(battery.capacityUsableKwh) : null,
+      chargePowerKw: Number.isFinite(Number(battery.maximumChargePowerKw)) ? Number(battery.maximumChargePowerKw) : null,
+      dischargePowerKw: Number.isFinite(Number(battery.maximumDischargePowerKw)) ? Number(battery.maximumDischargePowerKw) : null,
+      productId: selectedBattery.productId,
+      model: selectedBattery.model
+    },
+    clientProfile: ensureClientProfileState()
+  };
+}
+
+function mountClientProfileWorkspaceV1() {
+  const root = document.getElementById("client-profile-page");
+  if (!root) {
+    return;
+  }
+
+  if (!clientProfileWorkspace) {
+    clientProfileWorkspace = createClientProfilePageV1({
+      pageRoot: root,
+      getProjectContext: buildClientProfileProjectContextV1,
+      onProfileChange: (nextState) => {
+        const bucket = ensureClientProfileState();
+        Object.assign(bucket, nextState);
+        persistProjectState();
+      }
+    });
+  }
+
+  clientProfileWorkspace.mount();
 }
 
 function mountDpMairieWorkspaceV1() {

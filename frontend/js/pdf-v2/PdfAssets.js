@@ -35,13 +35,14 @@ export function buildPdfFileName(viewModel = {}) {
   const lastName = sanitizeFilePart(viewModel?.client?.lastName || "NOM");
   const firstName = sanitizeFilePart(viewModel?.client?.firstName || "PRENOM");
   const reference = sanitizeFilePart(viewModel?.document?.reference || viewModel?.project?.reference || "SCTD");
+  const batteryReference = sanitizeFilePart(viewModel?.storageQuote?.number || `${reference}-B`);
   const dateToken = formatFileDateToken(viewModel?.quote?.date || viewModel?.document?.generatedAt || "");
   const documentType = String(viewModel?.document?.type || "").trim().toLowerCase();
   if (documentType === "quote-solar") {
     return `DEVIS-PV-${reference}-${dateToken}.pdf`;
   }
   if (documentType === "quote-battery") {
-    return `DEVIS-BATTERIE-${reference}-${dateToken}.pdf`;
+    return `DEVIS-BATTERIE-${batteryReference}-${dateToken}.pdf`;
   }
   return `SCTD_RAPPORT_${lastName}_${firstName}_${reference}_${dateToken}.pdf`;
 }

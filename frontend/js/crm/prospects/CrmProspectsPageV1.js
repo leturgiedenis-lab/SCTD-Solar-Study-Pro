@@ -480,6 +480,8 @@ export function createCrmProspectsPageV1(options = {}) {
       annualProductionKwh: sim?.annualProductionKwh,
       potentialAnnualSavingEur: sim?.saving,
       priceTtc: sim?.priceTtc,
+      pdlPrm: row?.pdl_prm || sim?.pdlPrm || "",
+      enedisConsent: Boolean(row?.enedis_consent || sim?.enedisConsent),
     };
   }
 
@@ -1122,6 +1124,8 @@ export function createCrmProspectsPageV1(options = {}) {
           <div>Batterie</div><div><strong>${sim.batteryEnabled ? "Oui — 15,36 kWh" : "Non"}</strong></div>
           <div>Toiture</div><div><strong>${sim.roofType || "—"}</strong></div>
           <div>Consommation</div><div><strong>${sim.annualConsumptionKwh ? Number(sim.annualConsumptionKwh).toLocaleString("fr-FR") + " kWh/an" : "—"}</strong></div>
+          <div>PDL / PRM</div><div><strong>${safeText(selected?.pdl_prm || sim.pdlPrm, "—")}</strong></div>
+          <div>Autorisation Enedis</div><div><strong>${(selected?.enedis_consent || sim.enedisConsent) ? "OUI" : "NON"}</strong></div>
           <div>GPS adresse</div><div><strong>${sim.latitude ? `${Number(sim.latitude).toFixed(5)}, ${Number(sim.longitude).toFixed(5)}` : "—"}</strong></div>
           <div>Point toiture</div><div><strong>${sim.roofLatitude ? `Latitude : ${Number(sim.roofLatitude).toFixed(5)} | Longitude : ${Number(sim.roofLongitude).toFixed(5)}` : "—"}</strong></div>
           <div>Source calcul</div><div><strong>${sim.productionSource || "PVGIS"}</strong></div>
