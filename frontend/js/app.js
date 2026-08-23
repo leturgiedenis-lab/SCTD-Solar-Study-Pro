@@ -2211,8 +2211,6 @@ function ensureSingleLineSchemaNavStepExistsV1() {
     return;
   }
 
-  const quoteButton = document.getElementById("quote-step-button");
-  const financialButton = document.getElementById("financial-step-button");
   let stepButton = document.getElementById("single-line-schema-step-button");
   if (!stepButton) {
     stepButton = document.createElement("button");
@@ -2221,36 +2219,31 @@ function ensureSingleLineSchemaNavStepExistsV1() {
     stepButton.type = "button";
     stepButton.setAttribute("data-step", "single-line-schema");
     stepButton.setAttribute("data-page-target", "schema-page");
-  }
-
-  // L'etape schema suit obligatoirement le devis: les produits viennent du devis courant.
-  if (quoteButton && quoteButton.nextElementSibling !== stepButton) {
-    proxy.insertBefore(stepButton, quoteButton.nextSibling);
-  } else if (!quoteButton && financialButton) {
-    proxy.insertBefore(stepButton, financialButton);
-  } else if (!quoteButton && !stepButton.parentElement) {
     proxy.appendChild(stepButton);
   }
 
-  stepButton.innerHTML = '<span class="nav-icon">08</span>8. Schéma unifilaire';
-
-  if (quoteButton) {
-    quoteButton.innerHTML = '<span class="nav-icon">07</span>7. Devis';
-  }
+  // Badges, libelles et ordre du menu: pilotes uniquement par STUDY_FLOW_V1.
+  let previousNode = null;
+  STUDY_FLOW_V1.forEach((entry) => {
+    const button = proxy.querySelector(`.nav-item[data-page-target="${entry.pageId}"]`);
+    if (!button) {
+      return;
+    }
+    const badge = String(entry.step).padStart(2, "0");
+    const markup = `<span class="nav-icon">${badge}</span>${entry.step}. ${entry.label}`;
+    if (button.innerHTML !== markup) {
+      button.innerHTML = markup;
+    }
+    const expectedNext = previousNode ? previousNode.nextElementSibling : proxy.firstElementChild;
+    if (expectedNext !== button) {
+      proxy.insertBefore(button, expectedNext);
+    }
+    previousNode = button;
+  });
 
   const savedQuotesButtonNode = document.getElementById("saved-quotes-step-button");
   if (savedQuotesButtonNode) {
     savedQuotesButtonNode.innerHTML = '<span class="nav-icon">05B</span>DEVIS ENREGISTRES';
-  }
-
-  const financialStepButtonNode = document.getElementById("financial-step-button");
-  if (financialStepButtonNode) {
-    financialStepButtonNode.innerHTML = '<span class="nav-icon">06</span>6. Rentabilité financière';
-  }
-
-  const reportStepButtonNode = document.getElementById("report-step-button");
-  if (reportStepButtonNode) {
-    reportStepButtonNode.innerHTML = '<span class="nav-icon">09</span>9. Données financières / génération PDF';
   }
 
   const moduleRoot = document.getElementById("cartography-module");
@@ -9744,8 +9737,9 @@ const STUDY_FLOW_V1 = Object.freeze([
   { step: 3, pageId: "client-profile-page", route: "#/client-profile-page", label: "Profil client" },
   { step: 4, pageId: "production-study-page", route: "#/production-study-page", label: "Production solaire" },
   { step: 5, pageId: "consumption-analysis-page", route: "#/consumption-analysis-page", label: "Consommation & autoconsommation" },
-  { step: 6, pageId: "financial-analysis-page", route: "#/financial-analysis-page", label: "Rentabilité financière" },
-  { step: 7, pageId: "quote-page", route: "#/quote-page", label: "Devis" },
+  // Le devis precede la rentabilite: il fixe les investissements reels utilises en etape 7.
+  { step: 6, pageId: "quote-page", route: "#/quote-page", label: "Devis" },
+  { step: 7, pageId: "financial-analysis-page", route: "#/financial-analysis-page", label: "Rentabilité financière" },
   { step: 8, pageId: "schema-page", route: "#/schema-page", label: "Schéma unifilaire" },
   { step: 9, pageId: "financial-data-page", route: "#/financial-data-page", label: "Données financières / génération PDF" }
 ]);
@@ -9955,6 +9949,12 @@ function showApplicationPage(pageId) {
 
   if (normalizedPageId === "production-study-page") {
     renderStudyReportPage?.();
+  }
+
+  // Etape 07: les montants viennent toujours du devis courant (etape 06),
+  // jamais d'un investissement memorise.
+  if (normalizedPageId === "financial-analysis-page") {
+    syncInstallationCostFromQuote?.();
   }
 
   if (normalizedPageId === "crm-page") {
@@ -17636,7 +17636,12 @@ async function calculateProjectProduction(options = {}) {
   renderStudyReportPage?.();
   renderQuotePage?.();
   if (!suppressNavigation) {
-    showApplicationPage("production-study-page");
+    // Sortie du calepinage: on suit l'ordre central (etape suivante), jamais
+    // une destination production codee en dur.
+    const currentEntry = getStudyFlowEntryByPageIdV1(applicationState.currentPage);
+    if (currentEntry?.pageId === "layout-page-v11") {
+      await navigateToStudyStep(currentEntry.step + 1);
+    }
   }
 }
 
@@ -17813,45 +17818,26 @@ function getCurrentValidatedQuote() {
   return null;
 }
 
-function resolveInstallationCostFromQuote() {
-  const quote = getCurrentValidatedQuote() ?? getCurrentQuote();
-
-  if (!quote) {
-    return {
-      value: null,
-      source: "missing-quote"
-    };
-  }
-
-  const netPayableTtc = Number(
-    quote.totals?.netPayableTtc
-    ?? quote.netPayableTtc
-    ?? quote.netToPay
+// Investissement du projet lu en direct sur le devis courant (etape 06):
+// solaire seul, ou solaire + batterie quand le scenario batterie est retenu.
+function resolveProjectInvestmentFromQuoteV1() {
+  const quote = ensureQuoteState();
+  calculateQuoteTotals(quote);
+  const quoteSet = buildIndependentQuoteSetV1(quote);
+  const solarTtc = Math.max(0, Number(quoteSet?.totals?.solarTotalTTC) || 0);
+  const batteryTtc = Math.max(0, Number(quoteSet?.totals?.batteryTotalTTC) || 0);
+  const batteryIncluded = batteryTtc > 0 && (
+    ensureClientProfileState()?.batterySimulationEnabled === true
+    || applicationState?.financialData?.battery?.enabled === true
   );
-
-  if (Number.isFinite(netPayableTtc) && netPayableTtc > 0) {
-    return {
-      value: netPayableTtc,
-      source: "quote-net-payable"
-    };
-  }
-
-  const totalTtc = Number(
-    quote.totals?.totalTtc
-    ?? quote.totalTtc
-    ?? quote.ttc
-  );
-
-  if (Number.isFinite(totalTtc) && totalTtc > 0) {
-    return {
-      value: totalTtc,
-      source: "quote-total-ttc"
-    };
-  }
 
   return {
-    value: null,
-    source: "invalid-quote"
+    solarTtc,
+    batteryTtc,
+    batteryIncluded,
+    totalTtc: solarTtc + (batteryIncluded ? batteryTtc : 0),
+    quoteId: quote?.id ?? null,
+    quoteReference: quote?.reference ?? null
   };
 }
 
@@ -17863,6 +17849,8 @@ function renderQuoteCostInFinancialPage() {
   const batteryInvestmentInput = document.getElementById("financial-battery-investment-ttc");
   const investment = getFinancialData().investment;
   const value = Number(investment.installationCostTtc);
+  const solarTtc = Number(investment.solarCostTtc);
+  const batteryTtc = Number(investment.batteryCostTtc);
 
   if (reference) {
     reference.textContent = investment.quoteReference || "Aucun devis";
@@ -17873,13 +17861,16 @@ function renderQuoteCostInFinancialPage() {
       : "Indisponible";
   }
   if (source) {
-    source.textContent = Number.isFinite(value) && value > 0
-      ? `Montant issu du devis ${investment.quoteReference || investment.quoteId || "SCTD"}`
-      : "Créez ou validez le devis afin d’intégrer le coût réel de l’installation dans le calcul de rentabilité.";
+    if (!(Number.isFinite(value) && value > 0)) {
+      source.textContent = "Créez ou validez le devis afin d’intégrer le coût réel de l’installation dans le calcul de rentabilité.";
+    } else if (investment.batteryIncluded === true) {
+      source.textContent = `Solaire ${formatEuro(solarTtc)} + batterie ${formatEuro(batteryTtc)} — devis ${investment.quoteReference || investment.quoteId || "SCTD"}`;
+    } else {
+      source.textContent = `Solaire seul ${formatEuro(solarTtc)} — devis ${investment.quoteReference || investment.quoteId || "SCTD"}`;
+    }
   }
   if (batteryInvestmentInput) {
-    const batteryQuote = buildIndependentQuoteSetV1(ensureQuoteState()).batteryQuote;
-    batteryInvestmentInput.value = (Number(batteryQuote?.totals?.totalTtc) || 0).toFixed(2);
+    batteryInvestmentInput.value = (Number.isFinite(batteryTtc) ? batteryTtc : 0).toFixed(2);
   }
   if (calculateButton) {
     calculateButton.disabled = !(Number.isFinite(value) && value > 0);
@@ -17887,20 +17878,22 @@ function renderQuoteCostInFinancialPage() {
 }
 
 function syncInstallationCostFromQuote() {
-  const resolved = resolveInstallationCostFromQuote();
+  const resolved = resolveProjectInvestmentFromQuoteV1();
   const investment = getFinancialData().investment;
-  const quote = getCurrentValidatedQuote() ?? getCurrentQuote();
 
-  investment.installationCostTtc = resolved.value;
-  investment.source = resolved.source;
-  investment.quoteId = quote?.id ?? null;
-  investment.quoteReference = quote?.reference ?? null;
+  investment.solarCostTtc = resolved.solarTtc;
+  investment.batteryCostTtc = resolved.batteryTtc;
+  investment.batteryIncluded = resolved.batteryIncluded;
+  investment.installationCostTtc = resolved.totalTtc > 0 ? resolved.totalTtc : null;
+  investment.source = resolved.batteryIncluded ? "quote-solar-and-battery" : "quote-solar";
+  investment.quoteId = resolved.quoteId;
+  investment.quoteReference = resolved.quoteReference;
 
   renderQuoteCostInFinancialPage();
   markProfitabilityAsStale();
   persistProjectState();
 
-  return resolved.value;
+  return investment.installationCostTtc;
 }
 
 function showFinancialWarning(message) {
