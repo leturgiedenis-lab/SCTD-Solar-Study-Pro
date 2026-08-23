@@ -483,6 +483,12 @@ export function createDpPhotoMontage(container, baseImageDataUrl, panelLayout = 
     view.tx = (displayCanvas.width - offBg.width * s) / 2;
     view.ty = (displayCanvas.height - offBg.height * s) / 2;
   }
+  function applyZoomAtPhysicalPoint(physX, physY, factor) {
+    const nextScale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, view.scale * factor));
+    view.tx = physX - (physX - view.tx) * nextScale / view.scale;
+    view.ty = physY - (physY - view.ty) * nextScale / view.scale;
+    view.scale = nextScale;
+  }
   function distPhy(ax, ay, bx, by) { return Math.sqrt((ax-bx)**2 + (ay-by)**2); }
 
   // =========================================================================
@@ -546,10 +552,10 @@ export function createDpPhotoMontage(container, baseImageDataUrl, panelLayout = 
       console.log("[DP6 TRACE] background-drawn");
     }
 
-    // 3. Toutes les zones fermées (panneaux + éléments d'édition en mode non-validé)
+    // 3. Toutes les zones fermées
     roofZones.forEach(zone => {
       if (zone.closed && zone.polygonPoints.length >= 3) {
-        drawZonePanels(dCtx, zone, !globalValidated, false);
+        drawZonePanels(dCtx, zone, !globalValidated, globalValidated);
       }
     });
 
@@ -577,12 +583,32 @@ export function createDpPhotoMontage(container, baseImageDataUrl, panelLayout = 
     const quad = polygonToQuad(pts);
     if (!quad) return;
 
-    const count = safeNum(zone.panelCount, totalPanelCount);
-    const zCols = Math.ceil(Math.sqrt(count));
-    const zRows = Math.ceil(count / zCols);
     const lo = zone.panelLayoutOverride || {};
-    const pW = safeNum(lo.panelWidthPx || panelW, 40);
-    const pH = safeNum(lo.panelHeightPx || panelH, 24);
+    const count = safeNum(zone.panelCount, totalPanelCount);
+    const fallbackCols = Math.max(1, Math.ceil(Math.sqrt(count)));
+    const baseCols = Math.max(1, safeNum(panelLayout?.cols, fallbackCols));
+    const zCols = Math.max(1, safeNum(lo.cols, baseCols));
+    const baseRows = Math.max(1, safeNum(panelLayout?.rows, Math.ceil(count / zCols)));
+    const requestedRows = Math.max(1, safeNum(lo.rows, baseRows));
+    const zRows = Math.max(requestedRows, Math.ceil(count / zCols));
+    const baseMask = Array.isArray(panelLayout?.panelMask) ? panelLayout.panelMask.map(Boolean) : null;
+    const panelMask = Array.isArray(lo.panelMask) ? lo.panelMask.map(Boolean) : baseMask;
+    const fillX = Math.max(0.5, Math.min(1.4, safeNum(lo.fillX ?? panelLayout?.fillX, 1)));
+    const fillY = Math.max(0.5, Math.min(1.4, safeNum(lo.fillY ?? panelLayout?.fillY, 1)));
+    let pW = safeNum(lo.panelWidthPx || panelW, 40);
+    let pH = safeNum(lo.panelHeightPx || panelH, 24);
+    const orient = String(lo.orientation || panelLayout?.orientation || "landscape").toLowerCase();
+    // Verrouille l'orientation visuelle : portrait = vertical, paysage = horizontal.
+    if (orient === "portrait" && pW > pH) {
+      const tmp = pW;
+      pW = pH;
+      pH = tmp;
+    }
+    if (orient === "landscape" && pH > pW) {
+      const tmp = pW;
+      pW = pH;
+      pH = tmp;
+    }
     const pg = safeNum(lo.gapPx || gap, 3);
     const totalW = zCols * pW + (zCols - 1) * pg;
     const totalH = zRows * pH + (zRows - 1) * pg;
@@ -600,13 +626,27 @@ export function createDpPhotoMontage(container, baseImageDataUrl, panelLayout = 
 
     ctx.globalAlpha = globalOpacity;
     let idx = 0;
+    const logicalCells = zRows * zCols;
     for (let r = 0; r < zRows && idx < count; r++) {
       for (let c = 0; c < zCols && idx < count; c++) {
-        const px = c * (pW + pg), py = r * (pH + pg);
-        const tl = applyHomography(H, px, py);
-        const tr = applyHomography(H, px + pW, py);
-        const br = applyHomography(H, px + pW, py + pH);
-        const bl = applyHomography(H, px, py + pH);
+        const cellIndex = r * zCols + c;
+        if (panelMask && cellIndex < logicalCells && panelMask[cellIndex] === false) {
+          continue;
+        }
+        const cellX = c * (pW + pg);
+        const cellY = r * (pH + pg);
+
+        // Dessin plein cellule: pas d'ecartement artificiel entre panneaux.
+        const innerW = pW * fillX;
+        const innerH = pH * fillY;
+        const ox = (pW - innerW) / 2;
+        const oy = (pH - innerH) / 2;
+
+        const tl = applyHomography(H, cellX + ox, cellY + oy);
+        const tr = applyHomography(H, cellX + ox + innerW, cellY + oy);
+        const br = applyHomography(H, cellX + ox + innerW, cellY + oy + innerH);
+        const bl = applyHomography(H, cellX + ox, cellY + oy + innerH);
+
         ctx.beginPath();
         ctx.moveTo(tl.x, tl.y); ctx.lineTo(tr.x, tr.y); ctx.lineTo(br.x, br.y); ctx.lineTo(bl.x, bl.y);
         ctx.closePath();
@@ -690,10 +730,7 @@ export function createDpPhotoMontage(container, baseImageDataUrl, panelLayout = 
     e.preventDefault();
     const phys = physFromEvent(e);
     const factor = e.deltaY < 0 ? 1.12 : 0.89;
-    const ns = Math.max(MIN_SCALE, Math.min(MAX_SCALE, view.scale * factor));
-    view.tx = phys.x - (phys.x - view.tx) * ns / view.scale;
-    view.ty = phys.y - (phys.y - view.ty) * ns / view.scale;
-    view.scale = ns;
+    applyZoomAtPhysicalPoint(phys.x, phys.y, factor);
     renderDisplay();
   }, { passive: false });
 
@@ -956,20 +993,9 @@ export function createDpPhotoMontage(container, baseImageDataUrl, panelLayout = 
         globalValidated = true; renderDisplay(); saveResult(false); renderUI();
       }));
 
-    } else {
-      // Phase validée
-      const header = document.createElement("div");
-      header.style.cssText = "font-size:12px;font-weight:bold;color:#2e7d32;padding:8px 10px;background:#e8f5e9;border-radius:5px;margin-bottom:8px;";
-      header.textContent = "✅ PHOTOMONTAGE TERMINÉ";
-      phaseZone.appendChild(header);
-      const row = document.createElement("div"); row.style.cssText = "display:flex;gap:6px;";
-      const editBtn = document.createElement("button"); editBtn.type = "button"; editBtn.className = "secondary-action";
-      editBtn.textContent = "✏ Modifier";
-      editBtn.addEventListener("click", () => { globalValidated = false; renderDisplay(); renderUI(); });
-      const saveBtn2 = document.createElement("button"); saveBtn2.type = "button"; saveBtn2.className = "secondary-action";
-      saveBtn2.textContent = "💾 Enregistrer";
-      saveBtn2.addEventListener("click", () => saveResult(true));
-      row.appendChild(editBtn); row.appendChild(saveBtn2); phaseZone.appendChild(row);
+    } else if (phase === "validated") {
+      phaseZone.innerHTML = "";
+
     }
 
     renderSummary();
@@ -977,6 +1003,7 @@ export function createDpPhotoMontage(container, baseImageDataUrl, panelLayout = 
 
   function renderSummary() {
     summaryZone.innerHTML = "";
+    if (globalValidated) return;
     if (roofZones.length === 0) return;
     const roofIds = [...new Set(roofZones.map(z => z.roofId))];
     roofIds.forEach(roofId => {
@@ -1043,109 +1070,9 @@ export function createDpPhotoMontage(container, baseImageDataUrl, panelLayout = 
   // EXPORT PROPRE (sans numéros de sommets)
   // =========================================================================
   function saveResult(showFeedback) {
-    // Déléguer à la vraie implémentation ci-dessous (double déclaration héritée)
     return _saveResult(showFeedback);
   }
-  function _saveResult(showFeedback) {
-    const w = offBg.width || 800, h = offBg.height || 500;
-    return; // Corps orphelin neutralisé — la vraie saveResult est déclarée ci-dessous
-    if (roofZones.every(z => !z.closed) || roofZones.length === 0) {
-      infoLabel.textContent = "⚠ Dessinez et fermez au moins une zone."; infoLabel.style.color = "#c62828"; return;
-    }
-    globalValidated = true;
-    renderDisplay(); saveResult(false);
-    infoLabel.textContent = "✅ Photomontage validé."; infoLabel.style.color = "#2e7d32";
-  });
-  const reopenBtn = document.createElement("button");
-  reopenBtn.type = "button"; reopenBtn.className = "secondary-action"; reopenBtn.style.fontSize = "12px";
-  reopenBtn.textContent = "✏ Modifier";
-  reopenBtn.addEventListener("click", () => { globalValidated = false; renderDisplay(); infoLabel.style.color = "#1e3f34"; });
-  const saveBtn = document.createElement("button");
-  saveBtn.type = "button"; saveBtn.className = "secondary-action"; saveBtn.style.fontSize = "12px";
-  saveBtn.textContent = "💾 Enregistrer";
-  saveBtn.addEventListener("click", () => saveResult(true));
-  actionRow.appendChild(validateBtn); actionRow.appendChild(reopenBtn); actionRow.appendChild(saveBtn);
-  controls.appendChild(actionRow);
 
-  // =========================================================================
-  // MISE À JOUR DE LA LISTE DES ZONES
-  // =========================================================================
-  function refreshZoneList() {
-    zoneListEl.innerHTML = "";
-    roofZones.forEach(zone => {
-      const row = document.createElement("div");
-      row.style.cssText = `display:flex;align-items:center;gap:6px;padding:4px 6px;border-radius:4px;margin-bottom:3px;background:${zone.id===activeZoneId?"#e8f5e9":"#f5f5f5"};font-size:12px;`;
-      const status = zone.closed ? "✓" : "●";
-      const label = document.createElement("span");
-      label.style.cssText = "flex:1;color:#1e3f34;";
-      label.textContent = `${status} ${zone.name} — ${zone.panelCount} panneaux`;
-      const editZBtn = document.createElement("button");
-      editZBtn.type = "button"; editZBtn.style.cssText = "font-size:10px;padding:2px 5px;background:#e3f2fd;border:1px solid #90caf9;border-radius:3px;cursor:pointer;";
-      editZBtn.textContent = "Modifier";
-      editZBtn.addEventListener("click", () => { activeZoneId = zone.id; refreshZoneList(); refreshAddZoneBtn(); renderDisplay(); updateInfoLabel(); });
-      const delZBtn = document.createElement("button");
-      delZBtn.type = "button"; delZBtn.style.cssText = "font-size:10px;padding:2px 5px;background:#fce4ec;border:1px solid #f48fb1;border-radius:3px;cursor:pointer;";
-      delZBtn.textContent = "✕";
-      delZBtn.addEventListener("click", () => {
-        const idx = roofZones.findIndex(z => z.id === zone.id);
-        if (idx >= 0) roofZones.splice(idx, 1);
-        if (activeZoneId === zone.id) activeZoneId = roofZones[roofZones.length - 1]?.id || null;
-        if (roofZones.length === 0) addZone("Toiture 1", totalPanelCount, null);
-        refreshZoneList(); refreshAddZoneBtn(); renderDisplay(); updateInfoLabel();
-      });
-      row.appendChild(label); row.appendChild(editZBtn); row.appendChild(delZBtn);
-      zoneListEl.appendChild(row);
-    });
-  }
-
-  function refreshAddZoneBtn() {
-    const az = getActiveZone();
-    const show = az && az.closed;
-    addZoneBtn.style.display = show ? "" : "none";
-    addZoneOnRoofBtn.style.display = show ? "" : "none";
-  }
-
-  function updateInfoLabel() {
-    if (globalValidated) { infoLabel.textContent = "✅ Photomontage validé."; infoLabel.style.color = "#2e7d32"; return; }
-    const az = getActiveZone();
-    if (!az) { infoLabel.textContent = "Cliquez sur + Autre toiture pour ajouter une zone."; return; }
-    if (az.closed) {
-      infoLabel.textContent = `Zone "${az.name}" fermée (${az.polygonPoints.length} sommets). Ajustez ou validez.`;
-      infoLabel.style.color = "#1e3f34";
-    } else {
-      const n = az.polygonPoints.length;
-      infoLabel.textContent = n === 0 ? `Cliquez pour ajouter le 1er point de ${az.name}.` :
-        n < 3 ? `${n} point(s) — continuez (min 3).` : `${n} points — clic sur ① pour fermer.`;
-      infoLabel.style.color = "#1e3f34";
-    }
-  }
-
-  // =========================================================================
-  // CHARGEMENT IMAGE
-  // =========================================================================
-  const img = new Image();
-  img.crossOrigin = "anonymous";
-  img.onload = () => {
-    const iw = img.width || 800, ih = img.height || 500;
-    offBg.width = iw; offBg.height = ih;
-    displayCanvas.width = Math.min(iw, 900);
-    displayCanvas.height = Math.round(displayCanvas.width * ih / iw);
-    offBgCtx.drawImage(img, 0, 0);
-    wrapperOuter.style.width = `${displayCanvas.width}px`;
-    wrapperOuter.style.height = `${displayCanvas.height}px`;
-    fitView(); renderDisplay(); refreshZoneList(); refreshAddZoneBtn();
-  };
-  img.onerror = () => {
-    offBg.width = 800; offBg.height = 500;
-    offBgCtx.fillStyle = "#888"; offBgCtx.fillRect(0, 0, 800, 500);
-    displayCanvas.width = 800; displayCanvas.height = 500;
-    fitView(); renderDisplay(); refreshZoneList(); refreshAddZoneBtn();
-  };
-  if (baseImageDataUrl) img.src = baseImageDataUrl;
-
-  // =========================================================================
-  // EXPORT PROPRE (sans numéros de sommets) — implémentation réelle
-  // =========================================================================
   function _saveResult(showFeedback) {
     const w = offBg.width || 800, h = offBg.height || 500;
     const exp = document.createElement("canvas"); exp.width = w; exp.height = h;
@@ -1172,8 +1099,6 @@ export function createDpPhotoMontage(container, baseImageDataUrl, panelLayout = 
     if (showFeedback) { infoLabel.textContent = `✅ Enregistré — ${totalPanelCount} panneaux`; infoLabel.style.color = "#2e7d32"; }
   }
 
-  } // fin de la section fausse imbriquée — retour dans createDpPhotoMontage
-
   // Nettoyage
   const obs = new MutationObserver(() => { if (!container.isConnected) { document.removeEventListener("keydown", handleKeyDown); obs.disconnect(); } });
   obs.observe(document.body, { childList: true, subtree: true });
@@ -1185,9 +1110,28 @@ export function createDpPhotoMontage(container, baseImageDataUrl, panelLayout = 
   return {
     getRoofZones: () => JSON.parse(JSON.stringify(roofZones)),
     getPanelCount: () => totalPanelCount,
-    validate: () => { globalValidated = true; renderDisplay(); saveResult(false); },
+    getState: () => ({
+      roofZones: JSON.parse(JSON.stringify(roofZones)),
+      activeZoneId,
+      validated: globalValidated,
+      opacity: Math.round(globalOpacity * 100),
+      view: { scale: view.scale, tx: view.tx, ty: view.ty }
+    }),
+    validate: () => { globalValidated = true; renderDisplay(); saveResult(false); renderUI(); },
     reopen: () => { globalValidated = false; renderDisplay(); },
     isValidated: () => globalValidated,
+    zoomIn: () => {
+      applyZoomAtPhysicalPoint(displayCanvas.width / 2, displayCanvas.height / 2, 1.12);
+      renderDisplay();
+    },
+    zoomOut: () => {
+      applyZoomAtPhysicalPoint(displayCanvas.width / 2, displayCanvas.height / 2, 0.89);
+      renderDisplay();
+    },
+    fitToScreen: () => {
+      fitView();
+      renderDisplay();
+    },
     exportClean: () => {
       const w = offBg.width || 800, h = offBg.height || 500;
       const exp = document.createElement("canvas"); exp.width = w; exp.height = h;
@@ -2081,7 +2025,7 @@ async function loadGoogleMapsForDp() {
     const script = document.createElement("script");
     script.id = "google-maps-dp-script";
     script.async = true;
-    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&v=weekly`;
+    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&v=weekly&loading=async`;
     script.addEventListener("load", () => resolve(window.google.maps));
     script.addEventListener("error", () => reject(new Error("Chargement Google Maps échoué")));
     document.head.appendChild(script);

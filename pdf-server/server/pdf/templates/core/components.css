@@ -302,6 +302,82 @@ body {
   margin-bottom: 2.2mm;
 }
 
+.pdf-page--production .pdf-page__header {
+  margin-bottom: 2.4mm;
+  padding-bottom: 2.2mm;
+}
+
+.pdf-page--production .pdf-section-title {
+  margin-bottom: 2.5mm;
+}
+
+.pdf-page--production .pdf-grid-4 {
+  gap: calc(2.4mm * var(--pdf-block-spacing-scale));
+}
+
+.pdf-page--production .pdf-kpi {
+  padding: calc(2.2mm * var(--pdf-block-spacing-scale)) calc(2.5mm * var(--pdf-block-spacing-scale));
+}
+
+.pdf-page--production .pdf-kpi__label {
+  font-size: calc(8.1pt * var(--pdf-body-scale));
+  margin-bottom: 0.5mm;
+}
+
+.pdf-page--production .pdf-kpi__value {
+  font-size: calc(10.2pt * var(--pdf-body-scale));
+  line-height: 1.14;
+}
+
+.pdf-page--production .pdf-table--production-roofs th,
+.pdf-page--production .pdf-table--production-roofs td,
+.pdf-page--production .pdf-table--production-monthly th,
+.pdf-page--production .pdf-table--production-monthly td {
+  padding: .45mm .7mm;
+  line-height: 1.08;
+}
+
+.pdf-page--production .pdf-table--production-roofs th,
+.pdf-page--production .pdf-table--production-roofs td {
+  font-size: calc(6.45pt * var(--pdf-body-scale));
+}
+
+.pdf-page--production .pdf-table--production-monthly th,
+.pdf-page--production .pdf-table--production-monthly td {
+  font-size: calc(6.7pt * var(--pdf-body-scale));
+}
+
+.pdf-page--production .production-chart--pdf-production {
+  padding: calc(1.6mm * var(--pdf-block-spacing-scale));
+  border-radius: 2.2mm;
+}
+
+.pdf-page--production .production-chart--pdf-production h3 {
+  margin: 0 0 1.4mm;
+  font-size: calc(9.2pt * var(--pdf-body-scale));
+  line-height: 1.12;
+}
+
+.pdf-page--production .production-chart--pdf-production svg {
+  max-height: 44mm;
+}
+
+.pdf-page--production[data-compact="4"] .production-chart--pdf-production svg,
+.pdf-page--production[data-compact="5"] .production-chart--pdf-production svg,
+.pdf-page--production[data-compact="6"] .production-chart--pdf-production svg {
+  max-height: 38mm;
+}
+
+.pdf-page--production[data-compact="4"] .pdf-table--production-roofs th,
+.pdf-page--production[data-compact="4"] .pdf-table--production-roofs td,
+.pdf-page--production[data-compact="5"] .pdf-table--production-roofs th,
+.pdf-page--production[data-compact="5"] .pdf-table--production-roofs td,
+.pdf-page--production[data-compact="6"] .pdf-table--production-roofs th,
+.pdf-page--production[data-compact="6"] .pdf-table--production-roofs td {
+  font-size: calc(6pt * var(--pdf-body-scale));
+  padding: .35mm .55mm;
+}
+
 .equipment-card__visual {
   width: 12mm;
   height: 12mm;

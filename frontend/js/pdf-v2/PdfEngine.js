@@ -2,7 +2,7 @@ import { createProjectContext } from "./PdfContext.js";
 import { createPdfRenderer } from "./PdfRenderer.js";
 import { createPdfPreviewManager } from "./PdfPreview.js";
 import { finalizePdfDownload } from "./PdfDownload.js";
-import { buildPdfFileName } from "./PdfAssets.js";
+import { buildPdfFileName } from "./PdfAssets.js?cb=20260820-storage-quote-v1";
 
 function normalizeMode(mode) {
   if (mode === "html" || mode === "preview") {

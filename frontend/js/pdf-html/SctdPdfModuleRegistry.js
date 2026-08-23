@@ -4,9 +4,11 @@ export const SCTD_PDF_MODULE_REGISTRY = Object.freeze([
   { id: "summary", label: "Synthèse projet", enabled: true, order: 20 },
   { id: "layout", label: "Calepinage", enabled: true, order: 30 },
   { id: "production", label: "Production", enabled: true, order: 40 },
+  { id: "electricalDiagram", label: "Schéma unifilaire", enabled: true, order: 45 },
   { id: "equipment", label: "Matériels", enabled: true, order: 50 },
   { id: "finance", label: "Analyse financière", enabled: true, order: 60 },
   { id: "quote", label: "Devis complet", enabled: true, order: 70 },
+  { id: "storageQuote", label: "Devis batterie", enabled: true, order: 72 },
   { id: "annexes", label: "Annexes", enabled: true, order: 80 }
 ]);
 

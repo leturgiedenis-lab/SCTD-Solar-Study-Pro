@@ -17,3 +17,96 @@
   font-size: var(--font-size-subtitle);
   color: var(--color-primary);
 }
+
+.electrical-diagram-page {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.electrical-diagram-page .pdf-page__header {
+  margin-bottom: 2.2mm;
+  padding-bottom: 2.2mm;
+}
+
+.electrical-diagram-page .pdf-page__content {
+  min-height: auto;
+  padding-bottom: 0;
+}
+
+.electrical-diagram-page .pdf-section-title {
+  margin-bottom: 2.4mm;
+}
+
+.electrical-diagram-client-card {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3mm;
+  border: 1px solid var(--color-border);
+  border-radius: 3mm;
+  background: #f8fcfd;
+  padding: 2.6mm 3mm;
+  margin-bottom: 3.2mm;
+}
+
+.electrical-diagram-client-card span {
+  display: block;
+  font-size: 8.2pt;
+  color: var(--color-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 0.6mm;
+}
+
+.electrical-diagram-client-card strong {
+  display: block;
+  font-size: 10.4pt;
+  color: #0f3f4c;
+  line-height: 1.22;
+}
+
+.electrical-diagram-figure {
+  margin: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 3mm;
+  padding: 1mm;
+  background: #ffffff;
+}
+
+.electrical-diagram-figure .diagram-image {
+  max-height: 182mm;
+  width: 100%;
+  object-fit: contain;
+  border: 0;
+}
+
+.electrical-diagram-page .pdf-page__footer {
+  position: static;
+  margin-top: 3mm;
+}
+
+/* Le schema doit occuper le maximum de la page: le reste du bloc est compacte. */
+.electrical-diagram-page .pdf-section-title {
+  margin: 1.5mm 0 1.5mm;
+  font-size: 12pt;
+}
+
+.electrical-diagram-page .electrical-diagram-client-card {
+  padding: 1.4mm 2mm;
+  margin-bottom: 1.5mm;
+  font-size: 8pt;
+}
+
+.electrical-diagram-figure figcaption {
+  margin-top: 1.6mm;
+  color: var(--color-muted);
+  font-size: 8.6pt;
+  line-height: 1.2;
+}
+
+@media print {
+  .electrical-diagram-client-card,
+  .electrical-diagram-figure {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}

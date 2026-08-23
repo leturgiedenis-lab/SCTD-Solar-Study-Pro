@@ -1,9 +1,13 @@
 import { renderWattuneedIntegrationV1 } from "./integrations/WattuneedIntegrationV1.js";
 import { createCrmClientsPageV1 } from "./clients/CrmClientsPageV1.js?cb=20260731-crm-pipeline-v3";
-import { createCrmProspectsPageV1 } from "./prospects/CrmProspectsPageV1.js?cb=20260810-sim-prospects-v2";
+import { createCrmProspectsPageV1 } from "./prospects/CrmProspectsPageV1.js?cb=20260822-simulator-timeout-v2";
+import { createCrmEditionPageV1 } from "./edition/CrmEditionPageV1.js?cb=20260811-crm-edition-v1";
+import { createCrmDirectSendPageV1 } from "./direct/CrmDirectSendPageV1.js?cb=20260813-direct-send-v2";
 
 const CRM_MODULES = [
   { id: "clients", title: "Clients", subtitle: "Suivi des dossiers clients", icon: "👥" },
+  { id: "direct-send", title: "Envoi direct", subtitle: "Envoyer le lien simulateur par e-mail / SMS", icon: "📨" },
+  { id: "edition", title: "Édition", subtitle: "Clients à traiter avant création de l'étude", icon: "📝" },
   { id: "prospects", title: "Prospects", subtitle: "Réponses Google Forms / Google Sheets", icon: "🎯" },
   { id: "reconciliation", title: "Centre de rapprochement", subtitle: "Validation des commandes Wattuneed", icon: "🧭" },
   { id: "billing", title: "Facturation", subtitle: "Factures, paiements et verification", icon: "🧾" },
@@ -200,6 +204,10 @@ function appendEmptyState(container, label) {
 
 async function crmApi(path, options = {}) {
   const timeoutMs = Number(options.timeoutMs || 45000);
+  const timeoutMessage = safeText(
+    options.timeoutMessage,
+    "La requete a expire (timeout). Verifiez la connexion reseau/API puis recommencez."
+  );
   const controller = new AbortController();
   const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
 
@@ -227,7 +235,7 @@ async function crmApi(path, options = {}) {
     });
   } catch (error) {
     if (error && error.name === "AbortError") {
-      throw new Error("La requete a expire (timeout). Verifiez la connexion Gmail/API puis recommencez.");
+      throw new Error(timeoutMessage);
     }
     throw error;
   } finally {
@@ -242,7 +250,7 @@ async function crmApi(path, options = {}) {
   }
 
   if (!response.ok) {
-    const detail = safeText(payload?.detail, "Erreur CRM email.");
+    const detail = safeText(payload?.detail, "Erreur CRM.");
     throw new Error(detail);
   }
 
@@ -1514,7 +1522,7 @@ export function createCrmWorkspace(options = {}) {
   const openProjectByStorageKey = typeof options.openProjectByStorageKey === "function" ? options.openProjectByStorageKey : (() => {});
   const openProjectById = typeof options.openProjectById === "function" ? options.openProjectById : (() => false);
 
-  let activeModule = "clients";
+  let activeModule = "dashboard";
   let emailStatus = { ...DEFAULT_EMAIL_STATUS };
   let excelStatus = { ...DEFAULT_EXCEL_STATUS };
   let gmailInsights = {
@@ -1596,6 +1604,15 @@ export function createCrmWorkspace(options = {}) {
     },
     syncedAt: null
   };
+
+  function scrollToActiveModuleContent() {
+    window.requestAnimationFrame(() => {
+      const panel = pageRoot.querySelector(".crm-module-content");
+      if (panel) {
+        panel.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    });
+  }
 
   function setEmailFeedback(message, isError = false) {
     emailFeedback = safeText(message, "");
@@ -2239,6 +2256,8 @@ export function createCrmWorkspace(options = {}) {
       let badge = null;
       if (moduleItem.id === "clients") {
         counter = `${Number(dashboardState.stats.clientsTotal || 0)} client(s)`;
+      } else if (moduleItem.id === "edition") {
+        counter = "File de qualification avant étude";
       } else if (moduleItem.id === "prospects") {
         counter = `Nouveaux: ${Number(prospectsSnapshot?.counts?.new || 0)} | Total: ${Number(prospectsSnapshot?.counts?.total || 0)}`;
       } else if (moduleItem.id === "reconciliation") {
@@ -2289,6 +2308,7 @@ export function createCrmWorkspace(options = {}) {
       const card = createModuleCard(moduleItem, counter, (moduleId) => {
         activeModule = moduleId;
         render();
+        scrollToActiveModuleContent();
       }, badge);
       grid.appendChild(card);
     });
@@ -2306,6 +2326,19 @@ export function createCrmWorkspace(options = {}) {
         readLocalDataset: () => dataset
       });
       clientsPageV1.mount();
+    } else if (activeModule === "direct-send") {
+      const directSendPageV1 = createCrmDirectSendPageV1({
+        container: content,
+        crmApi,
+      });
+      void directSendPageV1.mount();
+    } else if (activeModule === "edition") {
+      const editionPageV1 = createCrmEditionPageV1({
+        container: content,
+        crmApi,
+        openProjectById
+      });
+      editionPageV1.mount();
     } else if (activeModule === "prospects") {
       const prospectsPageV1 = createCrmProspectsPageV1({
         container: content,
@@ -2768,6 +2801,7 @@ export function createCrmWorkspace(options = {}) {
         activeModule = moduleId;
       }
       render();
+      scrollToActiveModuleContent();
     }
   };
 }

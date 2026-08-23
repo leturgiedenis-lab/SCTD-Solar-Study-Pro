@@ -86,6 +86,19 @@ function wrapText(doc, value, width) {
   return doc.splitTextToSize(sanitizePdfTextValueV1(value), width);
 }
 
+function compactUrlForPdfV1(rawValue, maxLength = 88) {
+  const value = sanitizePdfTextValueV1(rawValue, "");
+  if (!value) {
+    return "non renseigne";
+  }
+
+  if (value.length <= maxLength) {
+    return value;
+  }
+
+  return `${value.slice(0, Math.max(16, maxLength - 3))}...`;
+}
+
 async function getImageDimensions(imageData) {
   if (!imageData) {
     return null;
@@ -470,6 +483,7 @@ export function addTableV1(doc, layout, tableConfig = {}) {
   const rows = tableConfig.rows || [];
   const rowMinHeight = tableConfig.rowHeight || 7;
   const title = tableConfig.title || "";
+  const topOffsetAfterPageBreak = Number(tableConfig.topOffsetAfterPageBreak || 0);
 
   if (title) {
     addSectionTitleV1(doc, layout, title);
@@ -508,6 +522,9 @@ export function addTableV1(doc, layout, tableConfig = {}) {
     if (willBreak) {
       drawTableHeaderV1(doc, layout.x, layout.y, tableWidth, normalizedColumns);
       layout.y += 8.8;
+      if (topOffsetAfterPageBreak > 0) {
+        layout.y += topOffsetAfterPageBreak;
+      }
     }
 
     if (index % 2 === 0) {
@@ -858,6 +875,7 @@ export async function renderPdfQuotationSectionV1(pdfContext, reportData) {
   addTableV1(doc, layout, {
     title: "Lignes de devis",
     rowHeight: 6.2,
+    topOffsetAfterPageBreak: 3.2,
     columns: [
       { key: "line", label: "Ligne", width: 7, align: "center" },
       { key: "designation", label: "Designation", width: 41, align: "left", noWrap: true, maxChars: 56 },
@@ -1002,10 +1020,24 @@ export async function renderPdfElectricalDiagramSectionV1(pdfContext, reportData
   const { doc, layout } = pdfContext;
   addSectionTitleV1(doc, layout, "Schema unifilaire photovoltaique");
 
-  const targetHeight = layout.pageHeight - layout.marginTop - layout.marginBottom - layout.headerHeight - layout.footerHeight - 20;
+  ensurePdfSpaceV1(doc, layout, 28, {
+    sectionTitle: "Schema unifilaire photovoltaique",
+    orientation: "portrait"
+  });
+  const clientIdentityHeight = addInfoCardV1(doc, layout.x, layout.y, layout.contentWidth, {
+    title: "Identification client",
+    lines: [
+      `Client: ${reportData.client.fullName}`,
+      `Adresse postale: ${reportData.client.fullAddress}`,
+      `Reference dossier: ${reportData.project.reference}`
+    ]
+  });
+  layout.y += clientIdentityHeight + PdfReportThemeV1.spacing.sm;
+
+  const targetHeight = layout.pageHeight - layout.marginTop - layout.marginBottom - layout.headerHeight - layout.footerHeight - 34;
   ensurePdfSpaceV1(doc, layout, targetHeight, {
     sectionTitle: "Schema unifilaire photovoltaique",
-    orientation: "landscape"
+    orientation: "portrait"
   });
 
   if (reportData.electricalDiagram.pngDataUrl) {
@@ -1126,9 +1158,9 @@ export async function renderPdfResourcesSectionV1(pdfContext, reportData) {
     "Les liens publics et les PDF internes du catalogue sont repertories ci-dessous."
   ];
   intro.forEach((line) => {
-    ensurePdfSpaceV1(doc, layout, 8, { sectionTitle: "Ressources et documents utiles" });
+    ensurePdfSpaceV1(doc, layout, 7, { sectionTitle: "Ressources et documents utiles" });
     text(doc, line, layout.x, layout.y + 4);
-    layout.y += 6;
+    layout.y += 5.2;
   });
 
   const resources = Array.isArray(reportData?.terms?.resourceDocuments)
@@ -1143,23 +1175,23 @@ export async function renderPdfResourcesSectionV1(pdfContext, reportData) {
   }
 
   resources.forEach((resource, index) => {
-    ensurePdfSpaceV1(doc, layout, 22, { sectionTitle: "Ressources et documents utiles" });
+    ensurePdfSpaceV1(doc, layout, 17, { sectionTitle: "Ressources et documents utiles" });
     doc.setFont("helvetica", "bold");
     text(doc, `${index + 1}. ${String(resource?.title || "Document utile")}`, layout.x, layout.y + 4);
     doc.setFont("helvetica", "normal");
     const details = [
       `Type: ${String(resource?.resourceType || "document")}`,
       String(resource?.description || ""),
-      resource?.publicUrl ? `Lien public: ${resource.publicUrl}` : "Lien public: non renseigne",
-      resource?.fileUrl ? `PDF interne: ${resource.fileUrl}` : "PDF interne: non importe"
+      resource?.publicUrl ? `Lien public: ${compactUrlForPdfV1(resource.publicUrl)}` : "Lien public: non renseigne",
+      resource?.fileUrl ? `PDF interne: ${compactUrlForPdfV1(resource.fileUrl)}` : "PDF interne: non importe"
     ].filter(Boolean);
     details.forEach((line) => {
       const wrapped = wrapText(doc, line, layout.contentWidth - 4);
-      ensurePdfSpaceV1(doc, layout, wrapped.length * 4 + 2, { sectionTitle: "Ressources et documents utiles" });
+      ensurePdfSpaceV1(doc, layout, wrapped.length * 3.5 + 2, { sectionTitle: "Ressources et documents utiles" });
       doc.text(wrapped, layout.x + 2, layout.y + 4);
-      layout.y += wrapped.length * 4 + 1;
+      layout.y += wrapped.length * 3.5 + 0.8;
     });
-    layout.y += 3;
+    layout.y += 1.6;
   });
 }
 

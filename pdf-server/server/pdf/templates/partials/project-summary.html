@@ -17,7 +17,7 @@
       <div class="pdf-kpi pdf-kpi--green"><span class="pdf-kpi__label">Puissance</span><span class="pdf-kpi__value">{{ project.powerKwc if project.powerKwc else "À renseigner" }}</span></div>
       <div class="pdf-kpi pdf-kpi--orange"><span class="pdf-kpi__label">Panneaux</span><span class="pdf-kpi__value">{{ project.panelCount if project.panelCount else "-" }}</span></div>
       <div class="pdf-kpi pdf-kpi--blue"><span class="pdf-kpi__label">Production annuelle</span><span class="pdf-kpi__value">{{ production.annualKwh if production.annualKwh else "-" }}</span></div>
-      <div class="pdf-kpi pdf-kpi--gold"><span class="pdf-kpi__label">Économies annuelles possibles</span><span class="pdf-kpi__value">{{ finance.annualSavings if finance.annualSavings else "-" }}</span></div>
+      <div class="pdf-kpi pdf-kpi--gold"><span class="pdf-kpi__label">Économies annuelles possibles</span><span class="pdf-kpi__value">{{ production.summaryEstimatedAnnualSavings if production.summaryEstimatedAnnualSavings else (production.annualSavings if production.annualSavings else "-") }}</span></div>
     </div>
     <div class="pdf-grid-2" style="margin-top:6mm;">
       <article class="pdf-card">

@@ -218,3 +218,77 @@ def test_idempotency_blocks_duplicate_send(comm_client_and_factory, monkeypatch)
     second_payload = second.json()
     assert second_payload["ok"] is False
     assert second_payload["alreadySent"] is True
+
+
+def test_brevo_service_adds_contact_bcc_for_all_crm_emails(monkeypatch):
+    from backend.config import settings
+    from backend.integrations.brevo_transactional_service import BrevoTransactionalService
+
+    monkeypatch.setattr(settings, "brevo_api_key", "test-key")
+    monkeypatch.setattr(settings, "brevo_email_enabled", True)
+    monkeypatch.setattr(settings, "brevo_sender_email", "contact@sctd.fr")
+    monkeypatch.setattr(settings, "brevo_study_copy_email_enabled", False)
+    monkeypatch.setattr(settings, "brevo_study_copy_email", "")
+
+    service = BrevoTransactionalService()
+    captured = {}
+
+    def fake_request(method, endpoint, payload=None, timeout=20.0):
+        captured["payload"] = payload
+        return {"messageId": "bcc-mail-123"}
+
+    monkeypatch.setattr(service, "_brevo_request", fake_request)
+    monkeypatch.setattr(service, "verify_sender", lambda: {"senderVerified": True})
+
+    result = service.send_transactional_email(
+        to_email="client@example.com",
+        subject="Votre étude",
+        html_content="<p>Bonjour</p>",
+        text_content="Bonjour",
+        pdf_bytes=b"%PDF-1.4",
+        pdf_filename="etude.pdf",
+        bcc_email="copie@sctd.test",
+    )
+
+    assert result["status"] == "sent"
+    assert captured["payload"]["bcc"] == [
+        {"email": "contact@sctd.fr"},
+        {"email": "copie@sctd.test"},
+    ]
+
+
+def test_brevo_service_adds_study_bcc_when_configured(monkeypatch):
+    from backend.config import settings
+    from backend.integrations.brevo_transactional_service import BrevoTransactionalService
+
+    monkeypatch.setattr(settings, "brevo_api_key", "test-key")
+    monkeypatch.setattr(settings, "brevo_email_enabled", True)
+    monkeypatch.setattr(settings, "brevo_sender_email", "contact@sctd.fr")
+    monkeypatch.setattr(settings, "brevo_study_copy_email_enabled", True)
+    monkeypatch.setattr(settings, "brevo_study_copy_email", "copie@sctd.test")
+
+    service = BrevoTransactionalService()
+    captured = {}
+
+    def fake_request(method, endpoint, payload=None, timeout=20.0):
+        captured["payload"] = payload
+        return {"messageId": "bcc-mail-123"}
+
+    monkeypatch.setattr(service, "_brevo_request", fake_request)
+    monkeypatch.setattr(service, "verify_sender", lambda: {"senderVerified": True})
+
+    result = service.send_transactional_email(
+        to_email="client@example.com",
+        subject="Votre étude",
+        html_content="<p>Bonjour</p>",
+        text_content="Bonjour",
+        pdf_bytes=b"%PDF-1.4",
+        pdf_filename="etude.pdf",
+        bcc_email="copie@sctd.test",
+    )
+
+    assert result["status"] == "sent"
+    assert captured["payload"]["bcc"] == [
+        {"email": "contact@sctd.fr"},
+        {"email": "copie@sctd.test"},
+    ]

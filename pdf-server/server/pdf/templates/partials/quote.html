@@ -1,4 +1,4 @@
-<section class="pdf-page">
+<section class="pdf-page quote-page">
   <div class="pdf-page__content">
     {% set moduleTitle = "Devis complet" %}
     {% include "partials/header.html" %}
@@ -57,15 +57,19 @@
       </tbody>
     </table>
 
-    <h2 class="pdf-section-title">Totaux et conditions de paiement</h2>
+    <h2 class="pdf-section-title">Totaux et conditions de règlement</h2>
     <div class="quote-summary-grid">
       <section class="quote-payment">
-        <h3>Conditions de paiement</h3>
+        <h3>CONDITIONS DE RÈGLEMENT</h3>
         {% for item in quote.paymentSchedule %}
           {% if item.amount %}
           <p>{{ item.label }} : <strong>{{ item.amount }}</strong></p>
           {% endif %}
         {% endfor %}
+        <p><strong>BPA des Alpes Banque</strong></p>
+        <p>BIC : <strong>CCBPFRPPGRE</strong></p>
+        <p>IBAN : <strong>FR7616807000413816542321882</strong></p>
+        <p>Bénéficiaire : <strong>SARL SCTD</strong></p>
       </section>
       <section class="quote-totals">
         <h3>Totaux</h3>

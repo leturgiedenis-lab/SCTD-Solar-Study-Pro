@@ -1,4 +1,4 @@
-import { buildSctdPdfViewModel } from "../pdf-html/SctdPdfViewModel.js";
+import { buildSctdPdfViewModel } from "../pdf-html/SctdPdfViewModel.js?cb=20260820-material-battery-v1";
 
 function cloneJson(value, fallback) {
   if (value == null) {
@@ -70,13 +70,6 @@ export function createProjectContext(sourceContext = {}, options = {}) {
   const materials = buildEquipmentFromQuote(quote);
   const annexes = [];
 
-  pushUniqueImage(
-    annexes,
-    "schema",
-    "Schéma unifilaire électrique professionnel",
-    svgMarkupToDataUrl(layoutState?.singleLineDiagramV1?.svgMarkup || "") || layoutState?.singleLineDiagramV1?.pngDataUrl
-  );
-
   return {
     allowIncoherentPdf: sourceContext?.allowIncoherentPdf === true,
     traceId: String(sourceContext?.traceId || sourceContext?.pdfTrace?.traceId || "").trim(),
@@ -144,28 +137,18 @@ export function buildProjectViewModel(projectContext = {}, options = {}) {
     ...(viewModel.modules || {}),
     ...requestedModules
   };
-  const electricalDiagramRequested = (
-    requestedModules?.electricalDiagram === true
-    || requestedModules?.singleLineDiagram === true
-    || requestedModules?.single_line_diagram === true
-    || requestedModules?.schemaUnifilaire === true
-    || requestedModules?.schema_unifilaire === true
-  );
-
-  const hasRealSchemaAnnex = Array.isArray(viewModel?.annexes)
-    && viewModel.annexes.some((item) => {
-      const title = String(item?.title || "").toLowerCase();
-      const imageUrl = String(item?.imageUrl || "").trim();
-      return Boolean(imageUrl) && (title.includes("schéma unifilaire") || title.includes("schema unifilaire"));
-    });
-
-  if (!hasRealSchemaAnnex && !electricalDiagramRequested) {
-    mergedModules.electricalDiagram = false;
-    mergedModules.singleLineDiagram = false;
-    mergedModules.single_line_diagram = false;
-    mergedModules.schemaUnifilaire = false;
-    mergedModules.schema_unifilaire = false;
-  }
+  const electricalDiagramImageUrl = String(
+    viewModel?.electricalDiagram?.imageUrl
+    || svgMarkupToDataUrl(projectContext?.layoutState?.singleLineDiagramV1?.svgMarkup || "")
+    || projectContext?.layoutState?.singleLineDiagramV1?.pngDataUrl
+    || ""
+  ).trim();
+  const electricalDiagramEnabled = Boolean(electricalDiagramImageUrl);
+  mergedModules.electricalDiagram = electricalDiagramEnabled;
+  mergedModules.singleLineDiagram = electricalDiagramEnabled;
+  mergedModules.single_line_diagram = electricalDiagramEnabled;
+  mergedModules.schemaUnifilaire = electricalDiagramEnabled;
+  mergedModules.schema_unifilaire = electricalDiagramEnabled;
 
   if (!financeAllowedByConsumption) {
     mergedModules.finance = false;
@@ -178,6 +161,11 @@ export function buildProjectViewModel(projectContext = {}, options = {}) {
 
   return {
     ...viewModel,
+    electricalDiagram: {
+      ...(viewModel.electricalDiagram || {}),
+      enabled: electricalDiagramEnabled,
+      imageUrl: electricalDiagramImageUrl
+    },
     traceId: String(projectContext?.traceId || "").trim(),
     pdfTrace: cloneJson(projectContext?.pdfTrace, null),
     projectContext: cloneJson(projectContext?.projectContext, {}),

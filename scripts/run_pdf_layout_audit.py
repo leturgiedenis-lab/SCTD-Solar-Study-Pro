@@ -56,6 +56,7 @@ BASE_DATA = {
     "production": {
         "available": True,
         "annualKwh": "11200 kWh/an",
+        "summaryEstimatedAnnualSavings": "2 688 EUR",
         "specificYield": "1245 kWh/kWc",
         "selfConsumptionRate": "58 %",
         "autonomyRate": "47 %",

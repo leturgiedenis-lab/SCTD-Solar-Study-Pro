@@ -74,6 +74,36 @@
   gap: 10px;
 }
 
+.dp-quick-photomontage-card {
+  background: linear-gradient(135deg, #f6fbf7 0%, #eef8ff 100%);
+  border: 1px solid #cfe8da;
+  border-radius: 16px;
+  padding: 16px;
+  box-shadow: 0 8px 20px rgba(15, 118, 110, 0.08);
+}
+
+.dp-quick-photomontage-card h3 {
+  margin: 0 0 6px;
+  font-size: 22px;
+  color: #0f3f39;
+}
+
+.dp-quick-photomontage-card p {
+  margin: 0 0 12px;
+  color: #2f4f4f;
+}
+
+.dp-quick-montage-editor {
+  margin-top: 12px;
+  border-top: 1px solid #cfe8da;
+  padding-top: 12px;
+}
+
+.dp-quick-montage-canvas {
+  margin: 8px 0 10px;
+  overflow: auto;
+}
+
 .dp-action-row--top {
   padding: 2px 0 4px;
 }

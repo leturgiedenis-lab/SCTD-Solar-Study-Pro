@@ -1,6 +1,6 @@
 import { createSctdPdfApiClient } from "../pdf-html/SctdPdfApiClient.js?cb=20260805-pdf-root-fix-v1";
-import { getSctdPdfModuleRegistry } from "../pdf-html/SctdPdfModuleRegistry.js";
-import { buildSctdPdfManifestFromRegistry } from "../pdf-html/SctdPdfManifest.js";
+import { getSctdPdfModuleRegistry } from "../pdf-html/SctdPdfModuleRegistry.js?cb=20260820-storage-quote-v1";
+import { buildSctdPdfManifestFromRegistry } from "../pdf-html/SctdPdfManifest.js?cb=20260820-storage-quote-v1";
 import {
   reportOptionsToExportSelection,
   buildFinalExportPages,
@@ -8,8 +8,8 @@ import {
   moduleIdToCanonicalPage,
   getPanelLayoutAvailability,
   isFinancialAnalysisAvailable
-} from "../pdf/ExportSelectionV1.js";
-import { buildProjectViewModel } from "./PdfContext.js?cb=20260805-resources-fix-v3";
+} from "../pdf/ExportSelectionV1.js?cb=20260820-storage-quote-v1";
+import { buildProjectViewModel } from "./PdfContext.js?cb=20260820-storage-quote-v1";
 import { runPdfDiagnostics } from "./PdfDiagnostics.js";
 
 function normalizeOutput(output) {
@@ -43,8 +43,10 @@ const SECTION_TITLES = Object.freeze({
   summary: "Synthese du projet",
   panel_layout: "Calepinage",
   production: "Etude de production",
+  electricalDiagram: "Schema unifilaire",
   financial_analysis: "Analyse financiere",
   quote: "Devis",
+  storage_quote: "Devis batterie",
   terms: "Conditions generales",
   withdrawal: "Bordereau de retractation"
 });
@@ -76,8 +78,10 @@ function buildStrictSelectionDiagnostics(exportResolution = {}) {
     "summary",
     "panel_layout",
     "production",
+    "electricalDiagram",
     "financial_analysis",
     "quote",
+    "storage_quote",
     "terms",
     "withdrawal"
   ];
@@ -267,7 +271,8 @@ export function createPdfRenderer(options = {}) {
         manifest,
         traceId: String(projectContext?.pdfTrace?.traceId || projectContext?.traceId || "").trim(),
         trace: projectContext?.pdfTrace || null,
-        debug
+        debug,
+        documentType
       }
     };
   }

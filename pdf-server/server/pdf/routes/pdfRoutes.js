@@ -29,11 +29,17 @@ function formatFileDateToken(value) {
   return sanitizeFilePart(raw) || new Date().toISOString().slice(0, 10).replace(/-/g, "");
 }
 
-function buildDownloadName(documentType = "full-report", data = {}) {
+export function buildDownloadName(documentType = "full-report", data = {}) {
   const lastName = sanitizeFilePart(data?.client?.lastName || "NOM");
   const firstName = sanitizeFilePart(data?.client?.firstName || "PRENOM");
   const reference = sanitizeFilePart(data?.document?.reference || data?.project?.reference || "SCTD");
   const dateToken = formatFileDateToken(data?.quote?.date || data?.document?.generatedAt || "");
+  if (documentType === "quote-solar") {
+    return `DEVIS-PV-${reference}-${dateToken}.pdf`;
+  }
+  if (documentType === "quote-battery") {
+    return `DEVIS-BATTERIE-${reference}-${dateToken}.pdf`;
+  }
   if (documentType === "quote") {
     return `SCTD_DEVIS_${lastName}_${firstName}_${reference}_${dateToken}.pdf`;
   }

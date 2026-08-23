@@ -26,6 +26,7 @@ from backend.models import (
     CrmSavStatus,
     Etude,
     GmailImportedDocument,
+    ProjectEventV1,
     ProjectStateV1,
     Projet,
     SupplierOrder,
@@ -716,6 +717,7 @@ def get_crm_clients_table_v1(
     installer: str | None = None,
     payment_state: str | None = None,
     supplier_state: str | None = None,
+    include_archived: bool = False,
     installation_date_from: str | None = None,
     installation_date_to: str | None = None,
     quick_filter: str | None = None,
@@ -920,6 +922,11 @@ def get_crm_clients_table_v1(
                 sav_summary=sav_payload,
             )
         )
+
+    # Les prospects convertis restent masques dans CRM > Clients, mais sont
+    # explicitement accessibles a la page Devis enregistres > Archives.
+    if not include_archived:
+        rows = [row for row in rows if _normalize_search_text(row.get("status")) != "convertie"]
 
     search_token = _normalize_search_text(search)
     if search_token:
@@ -1253,12 +1260,23 @@ def get_crm_client_folder_v1(db: Session, client_id: str) -> dict[str, Any]:
     project_notifications_payload: dict[str, Any] = {"rows": []}
     erp_sheet_v2: dict[str, Any] = {}
     material_flow: dict[str, Any] = {"planned": {}, "ordered": {}, "delivered": {}, "installed": {}, "differences": []}
+    last_pdf_generated_at: str | None = None
     if project_id:
         project_state_payload = get_project_state_v1(db, project_id)
         project_timeline_payload = get_project_timeline_v1(db, project_id, limit=200)
         project_tasks_payload = get_project_tasks_v1(db, project_id=project_id)
         project_notifications_payload = get_project_notifications_v1(db, project_id=project_id)
         erp_sheet_v2 = get_client_sheet_v2(db, project_id)
+
+        last_pdf_event = db.execute(
+            select(ProjectEventV1)
+            .where(ProjectEventV1.project_id == project_id)
+            .where(ProjectEventV1.event_type == "pdf.generated")
+            .order_by(ProjectEventV1.created_at.desc())
+            .limit(1)
+        ).scalar_one_or_none()
+        if last_pdf_event:
+            last_pdf_generated_at = _iso(last_pdf_event.created_at)
 
         snapshot = _active_twin_snapshot_v1(project_state_payload)
         equipment_rows = _graph_equipment_rows_from_snapshot_v1(snapshot, equipment_rows)
@@ -1276,6 +1294,7 @@ def get_crm_client_folder_v1(db: Session, client_id: str) -> dict[str, Any]:
         "projectId": project_id,
         "projectReference": project_reference,
         "clientReference": target.get("clientReference"),
+        "lastPdfGeneratedAt": last_pdf_generated_at,
         "availableStatuses": CRM_CLIENT_STATUSES_V1,
         "header": {
             "fullName": target.get("fullName"),

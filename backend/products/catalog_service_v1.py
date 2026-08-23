@@ -30,6 +30,17 @@ CATALOG_PATH = PRODUCTS_ROOT / "catalog.json"
 IMAGES_ROOT = PRODUCTS_ROOT / "images"
 RESOURCES_ROOT = PRODUCTS_ROOT / "resources"
 PROPOSALS_PATH = PRODUCTS_ROOT / "wattuneed_proposals.json"
+BATTERY_FAMILY = "BATTERIE"
+BATTERY_QUOTE_SECTION = "BATTERY"
+BATTERY_SUBCATEGORIES = {
+    "BATTERIES": "Batteries",
+    "COFFRETS_BATTERIE": "Coffrets batterie",
+    "PROTECTIONS_BATTERIE": "Protections batterie",
+    "CABLAGE_BATTERIE": "Câblage batterie",
+    "COMMUNICATION_BMS": "Communication / BMS",
+    "ACCESSOIRES_BATTERIE": "Accessoires batterie",
+    "POSE_MISE_EN_SERVICE_BATTERIE": "Pose / mise en service batterie",
+}
 
 _GENERIC_TOKENS = {
     "photo", "image", "produit", "produits", "materiel", "materiels", "equipement", "equipements",
@@ -77,6 +88,48 @@ def _dedupe(values: list[str]) -> list[str]:
         seen.add(value)
         ordered.append(value)
     return ordered
+
+
+def _normalize_family_token(value: Any) -> str:
+    return _normalize_text(value).replace(" ", "_").upper()
+
+
+def is_battery_product_v1(product: dict[str, Any]) -> bool:
+    family_token = _normalize_family_token(product.get("family") or product.get("productFamily"))
+    quote_section = _normalize_family_token(product.get("quoteSection"))
+    subcategory_token = _normalize_family_token(product.get("subcategory") or product.get("subCategory"))
+    category_token = _normalize_family_token(product.get("category"))
+    return (
+        family_token in {BATTERY_FAMILY, "BATTERY"}
+        or quote_section == BATTERY_QUOTE_SECTION
+        or subcategory_token in BATTERY_SUBCATEGORIES
+        or category_token == BATTERY_FAMILY
+    )
+
+
+def normalize_battery_product_v1(product: dict[str, Any]) -> dict[str, Any]:
+    normalized = dict(product)
+    if not is_battery_product_v1(normalized):
+        return normalized
+
+    subcategory_token = _normalize_family_token(normalized.get("subcategory") or normalized.get("subCategory"))
+    subcategory = subcategory_token if subcategory_token in BATTERY_SUBCATEGORIES else "BATTERIES"
+    normalized["family"] = BATTERY_FAMILY
+    normalized["productFamily"] = "battery"
+    normalized["category"] = BATTERY_FAMILY
+    normalized["subcategory"] = subcategory
+    normalized["subCategory"] = BATTERY_SUBCATEGORIES[subcategory]
+    normalized["quoteSection"] = BATTERY_QUOTE_SECTION
+    normalized["vatRate"] = 20
+    normalized["independentOption"] = True
+    return normalized
+
+
+def normalize_catalog_product_v1(product: dict[str, Any]) -> dict[str, Any]:
+    normalized = dict(product)
+    if "subcategory" in normalized and "subCategory" not in normalized:
+        normalized["subCategory"] = normalized.get("subcategory")
+    return normalize_battery_product_v1(normalized)
 
 
 def _product_dir(product_id: str) -> Path:
@@ -349,13 +402,16 @@ def load_catalog_v1() -> dict[str, Any]:
     payload = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
     if not isinstance(payload, dict):
         raise HTTPException(status_code=500, detail="Format catalogue produit invalide")
-    payload.setdefault("products", [])
+    payload["products"] = [normalize_catalog_product_v1(product) for product in list(payload.get("products") or []) if isinstance(product, dict)]
     payload.setdefault("updatedAt", _now_iso())
     return payload
 
 
 def save_catalog_v1(payload: dict[str, Any]) -> dict[str, Any]:
-    normalized = {"updatedAt": _now_iso(), "products": list(payload.get("products") or [])}
+    normalized = {
+        "updatedAt": _now_iso(),
+        "products": [normalize_catalog_product_v1(product) for product in list(payload.get("products") or []) if isinstance(product, dict)],
+    }
     CATALOG_PATH.write_text(json.dumps(normalized, ensure_ascii=False, indent=2), encoding="utf-8")
     return normalized
 
@@ -461,9 +517,13 @@ def create_product_v1(payload: dict[str, Any], *, actor: str = "system") -> dict
         "supplierReference": str(payload.get("supplierReference") or "").strip(),
         "sku": str(payload.get("sku") or "").strip(),
         "productFamily": str(payload.get("productFamily") or "").strip(),
+        "family": str(payload.get("family") or "").strip(),
+        "quoteSection": str(payload.get("quoteSection") or "").strip(),
+        "independentOption": bool(payload.get("independentOption")),
         "brand": str(payload.get("brand") or "").strip(),
         "model": str(payload.get("model") or "").strip(),
         "category": str(payload.get("category") or "").strip(),
+        "subcategory": str(payload.get("subcategory") or payload.get("subCategory") or "").strip(),
         "subCategory": str(payload.get("subCategory") or "").strip(),
         "designation": str(payload.get("designation") or payload.get("productName") or payload.get("model") or product_id).strip(),
         "description": str(payload.get("description") or "").strip(),
@@ -477,7 +537,23 @@ def create_product_v1(payload: dict[str, Any], *, actor: str = "system") -> dict
         "displayOrder": int(payload.get("displayOrder") or 0),
         "power": str(payload.get("power") or "").strip(),
         "capacity": str(payload.get("capacity") or "").strip(),
+        "capacityKwh": str(payload.get("capacityKwh") or "").strip(),
+        "capacityAh": str(payload.get("capacityAh") or "").strip(),
+        "nominalVoltage": str(payload.get("nominalVoltage") or "").strip(),
+        "maxChargeCurrent": str(payload.get("maxChargeCurrent") or "").strip(),
+        "maxDischargeCurrent": str(payload.get("maxDischargeCurrent") or "").strip(),
+        "technology": str(payload.get("technology") or "").strip(),
+        "communication": str(payload.get("communication") or "").strip(),
+        "bms": str(payload.get("bms") or "").strip(),
+        "depthOfDischarge": str(payload.get("depthOfDischarge") or "").strip(),
+        "cycles": str(payload.get("cycles") or "").strip(),
+        "warranty": str(payload.get("warranty") or "").strip(),
         "dimensions": str(payload.get("dimensions") or "").strip(),
+        "weight": str(payload.get("weight") or "").strip(),
+        "purchasePriceHt": float(payload.get("purchasePriceHt") or 0),
+        "salePriceHt": float(payload.get("salePriceHt") or payload.get("priceHt") or 0),
+        "compatibleInverters": list(payload.get("compatibleInverters") or []),
+        "productDocuments": dict(payload.get("productDocuments") or {}),
         "priceHt": float(payload.get("priceHt") or 0),
         "vatRate": float(payload.get("vatRate") or 0),
         "availability": str(payload.get("availability") or "Disponible").strip(),
@@ -545,9 +621,13 @@ def update_product_v1(product_id: str, patch: dict[str, Any], *, actor: str = "s
             "supplierReference",
             "sku",
             "productFamily",
+            "family",
+            "quoteSection",
+            "independentOption",
             "brand",
             "model",
             "category",
+            "subcategory",
             "subCategory",
             "designation",
             "description",
@@ -575,7 +655,23 @@ def update_product_v1(product_id: str, patch: dict[str, Any], *, actor: str = "s
             "displayOrder",
             "power",
             "capacity",
+            "capacityKwh",
+            "capacityAh",
+            "nominalVoltage",
+            "maxChargeCurrent",
+            "maxDischargeCurrent",
+            "technology",
+            "communication",
+            "bms",
+            "depthOfDischarge",
+            "cycles",
+            "warranty",
             "dimensions",
+            "weight",
+            "purchasePriceHt",
+            "salePriceHt",
+            "compatibleInverters",
+            "productDocuments",
             "priceHt",
             "vatRate",
             "availability",

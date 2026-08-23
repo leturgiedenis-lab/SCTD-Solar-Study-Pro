@@ -123,7 +123,7 @@
 }
 
 .resources-catalog-title {
-  margin: 0 0 1.8mm;
+  margin: 0 0 0.9mm;
   font-family: var(--font-heading);
   font-size: calc(16.5pt * var(--pdf-body-scale));
   line-height: 1.1;
@@ -131,50 +131,59 @@
   letter-spacing: -0.01em;
 }
 
+.resources-catalog-page .pdf-page__header {
+  margin-bottom: 1.3mm;
+  padding-bottom: 1.3mm;
+}
+
+.resources-catalog-page .cgv-lead {
+  margin: 0 0 1mm;
+}
+
 .resources-catalog-list {
-  margin-top: 1.8mm;
+  margin-top: 0.6mm;
 }
 
 .resources-doc-grid {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 2.2mm;
+  display: block;
 }
 
 .resources-doc-card {
   border: 1px solid var(--color-border);
   border-radius: 2.8mm;
   background: linear-gradient(180deg, #ffffff 0%, #f8fbfc 100%);
-  padding: 2.6mm;
+  padding: 1.7mm 2.4mm;
+  margin-bottom: 1.2mm;
   break-inside: avoid;
   page-break-inside: avoid;
 }
 
 .resources-doc-card h3 {
-  margin: 0 0 1.2mm;
+  margin: 0 0 0.7mm;
   color: var(--color-primary);
-  font-size: calc(10.6pt * var(--pdf-body-scale));
-  line-height: 1.2;
+  font-size: calc(10pt * var(--pdf-body-scale));
+  line-height: 1.15;
 }
 
 .resources-doc-meta {
   margin: 0;
   color: var(--color-muted);
-  font-size: calc(8.6pt * var(--pdf-body-scale));
+  font-size: calc(8.4pt * var(--pdf-body-scale));
+  line-height: 1.15;
 }
 
 .resources-doc-description {
-  margin: 1.2mm 0 0;
+  margin: 0.7mm 0 0;
   color: var(--color-text);
-  font-size: calc(8.6pt * var(--pdf-body-scale));
-  line-height: 1.25;
+  font-size: calc(8.3pt * var(--pdf-body-scale));
+  line-height: 1.18;
 }
 
 .resources-doc-actions {
-  margin-top: 1.8mm;
+  margin-top: 0.9mm;
   display: flex;
   flex-wrap: wrap;
-  gap: 1.5mm;
+  gap: 1mm;
 }
 
 .resources-doc-link {
@@ -182,7 +191,7 @@
   text-decoration: underline;
   color: #0b63ce;
   font-weight: 700;
-  font-size: calc(8.7pt * var(--pdf-body-scale));
+  font-size: calc(8.8pt * var(--pdf-body-scale));
 }
 
 .resources-doc-link--download {

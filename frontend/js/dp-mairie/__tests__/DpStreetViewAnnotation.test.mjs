@@ -53,6 +53,7 @@ import {
   buildAllDpDocumentsClientSide,
   createSimpleAnnotationOverlay
 } from "../DpStreetViewAnnotation.js";
+import { parseDownloadDataUrl } from "../DpMairieWorkspace.js";
 
 function almostEqual(a, b, eps = 1e-6) {
   return Math.abs(a - b) < eps;
@@ -135,6 +136,13 @@ test("GPS §21 : source doit être roof-v41-centroid pour une toiture valide", (
   }];
   const r = computeRoofV41CentroidForTest(roofs);
   assert.equal(r.source, "roof-v41-centroid");
+});
+
+test("Téléchargement photomontage : supporte data URL avec charset avant base64", () => {
+  const parsed = parseDownloadDataUrl("data:image/jpeg;charset=utf-8;base64,SGVsbG8=");
+  assert.equal(parsed.mimeType, "image/jpeg");
+  assert.equal(parsed.base64, "SGVsbG8=");
+  assert.equal(parsed.hasPayload, true);
 });
 
 // ---------------------------------------------------------------------------

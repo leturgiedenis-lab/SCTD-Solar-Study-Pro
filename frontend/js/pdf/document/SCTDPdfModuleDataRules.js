@@ -45,6 +45,7 @@ function getModuleState(moduleId, reportData = {}) {
     "project-summary": hasNonEmptyText(client.fullName) || hasPositiveNumber(production.annualProductionKwh) || hasPositiveNumber(quotation.totals?.totalTtc) ? "partial" : "absent",
     "layout-presentation": hasNonEmptyText(layout.studyImage) || hasPositiveNumber(layout.roofCount) || hasPositiveNumber(layout.panelCount) ? "partial" : "absent",
     production: hasPositiveNumber(production.annualProductionKwh) || hasUsefulMonthlySeries(production.monthlyProductionKwh) ? "partial" : "absent",
+    "electrical-diagram": hasNonEmptyText(reportData.electricalDiagram?.pngDataUrl) || hasNonEmptyText(reportData.electricalDiagram?.svgMarkup) ? "partial" : "absent",
     equipment: hasEquipmentItems(reportData) ? "partial" : "absent",
     finance: hasPositiveNumber(finance.installationCostTtc) || hasPositiveNumber(finance.annualSavingEuro) || hasAnyRows(finance.yearly) ? "partial" : "absent",
     quote: hasAnyRows(quotation.items) ? "partial" : "absent",

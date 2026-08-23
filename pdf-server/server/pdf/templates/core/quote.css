@@ -108,3 +108,64 @@
   font-size: calc(7.6pt * var(--pdf-body-scale));
   line-height: 1.2;
 }
+
+/* Compaction renforcee specifique au devis batterie: doit toujours tenir sur une seule page. */
+.quote-page--storage .pdf-section-title {
+  margin: 0 0 1.8mm;
+}
+
+.quote-page--storage .pdf-subtitle {
+  margin: 0 0 2mm;
+}
+
+.quote-page--storage .quote-header-grid,
+.quote-page--storage .quote-summary-grid {
+  gap: 1.8mm;
+}
+
+.quote-page--storage .quote-meta-box p {
+  margin: 0 0 .25mm;
+}
+
+.quote-page--storage .signature-box {
+  min-height: 9mm;
+  padding: 1.2mm;
+}
+
+.quote-page--storage[data-compact="3"] .pdf-section-title,
+.quote-page--storage[data-compact="4"] .pdf-section-title,
+.quote-page--storage[data-compact="5"] .pdf-section-title,
+.quote-page--storage[data-compact="6"] .pdf-section-title {
+  margin: 1.2mm 0 1mm;
+}
+
+.quote-page--storage[data-compact="3"] .quote-header-grid,
+.quote-page--storage[data-compact="4"] .quote-header-grid,
+.quote-page--storage[data-compact="5"] .quote-header-grid,
+.quote-page--storage[data-compact="6"] .quote-header-grid,
+.quote-page--storage[data-compact="3"] .quote-summary-grid,
+.quote-page--storage[data-compact="4"] .quote-summary-grid,
+.quote-page--storage[data-compact="5"] .quote-summary-grid,
+.quote-page--storage[data-compact="6"] .quote-summary-grid {
+  gap: 1.2mm;
+}
+
+.quote-page--storage[data-compact="4"] .quote-meta-box p,
+.quote-page--storage[data-compact="5"] .quote-meta-box p,
+.quote-page--storage[data-compact="6"] .quote-meta-box p {
+  margin: 0;
+}
+
+.quote-page--storage[data-compact="4"] .signature-box,
+.quote-page--storage[data-compact="5"] .signature-box,
+.quote-page--storage[data-compact="6"] .signature-box {
+  min-height: 7mm;
+  padding: .8mm;
+}
+
+.quote-page--storage[data-compact="5"] .quote-payment,
+.quote-page--storage[data-compact="6"] .quote-payment,
+.quote-page--storage[data-compact="5"] .quote-totals,
+.quote-page--storage[data-compact="6"] .quote-totals {
+  padding: calc(1.6mm * var(--pdf-block-spacing-scale));
+}

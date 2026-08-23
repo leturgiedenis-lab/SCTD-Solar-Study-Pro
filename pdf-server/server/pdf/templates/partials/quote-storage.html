@@ -1,0 +1,112 @@
+{% set storageQuoteLineCount = storageQuote.lines.length if storageQuote.lines and storageQuote.lines.length else 0 %}
+{% set storageQuoteCompactLevel = 0 %}
+{% if storageQuoteLineCount >= 4 %}
+  {% set storageQuoteCompactLevel = 6 %}
+{% elif storageQuoteLineCount == 3 %}
+  {% set storageQuoteCompactLevel = 5 %}
+{% elif storageQuoteLineCount == 2 %}
+  {% set storageQuoteCompactLevel = 3 %}
+{% elif storageQuoteLineCount == 1 %}
+  {% set storageQuoteCompactLevel = 1 %}
+{% endif %}
+<section class="pdf-page quote-page quote-page--storage" data-force-single-page="true"{% if storageQuoteCompactLevel > 0 %} data-compact="{{ storageQuoteCompactLevel }}"{% endif %}>
+  <div class="pdf-page__content">
+    {% set moduleTitle = "Option stockage" %}
+    {% include "partials/header.html" %}
+    <h2 class="pdf-section-title">{{ storageQuote.title }}</h2>
+    {% if storageQuote.subtitle %}<p class="quote-line-description">{{ storageQuote.subtitle }}</p>{% endif %}
+    <div class="quote-header-grid">
+      <div class="quote-company-box">
+        <strong>{{ company.name }}</strong><br>
+        {{ company.address }}<br>
+        {{ company.phone }}<br>
+        {{ company.email }}<br>
+        TVA : {{ company.vatNumber }}<br>
+        SIREN : {{ company.siren }}
+      </div>
+      <div class="quote-client-box">
+        <strong>{{ client.fullName }}</strong><br>
+        {{ client.address }} {{ client.postalCode }} {{ client.city }}<br>
+        {% if client.phone %}{{ client.phone }}<br>{% endif %}
+        {% if client.email %}{{ client.email }}{% endif %}
+      </div>
+    </div>
+    <div class="quote-meta-box">
+      <p><strong>Référence :</strong> {{ storageQuote.number }}</p>
+      <p><strong>Date :</strong> {{ storageQuote.date }}</p>
+      {% if storageQuote.validUntil %}<p><strong>Validité :</strong> {{ storageQuote.validUntil }}</p>{% endif %}
+      <p><strong>Adresse chantier :</strong> {{ client.address }} {{ client.postalCode }} {{ client.city }}</p>
+      <p><strong>Option indépendante :</strong> stockage d'énergie - TVA 20 %</p>
+    </div>
+    <table class="quote-table">
+      <thead>
+        <tr>
+          <th class="table-col-number">N°</th>
+          <th class="table-col-description">Désignation</th>
+          <th class="table-col-qty">Qté</th>
+          <th class="table-col-unit">U.</th>
+          <th class="table-col-unit-price">Prix unitaire</th>
+          <th class="table-col-vat">TVA</th>
+          <th class="table-col-total">Total HT</th>
+          <th class="table-col-total-ttc">Total TTC</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for line in storageQuote.lines %}
+        <tr>
+          <td class="quote-table__cell--number">{{ line.lineNumber }}</td>
+          <td class="quote-table__description">
+            <div class="quote-line-title">{{ line.title }}</div>
+            {% if line.reference %}<div class="quote-line-reference">Référence : {{ line.reference }}</div>{% endif %}
+            {% if line.description %}<div class="quote-line-description">{{ line.description }}</div>{% endif %}
+          </td>
+          <td class="quote-table__cell--qty">{{ line.quantityLabel or line.quantity }}</td>
+          <td class="quote-table__cell--unit">{{ line.unit }}</td>
+          <td class="quote-table__cell--money">{{ line.unitPrice }}</td>
+          <td class="quote-table__cell--vat">{{ line.vatRateLabel or (line.vatRate ~ " %") }}</td>
+          <td class="quote-table__cell--money">{{ line.totalExcludingTax }}</td>
+          <td class="quote-table__cell--money">{{ line.totalIncludingTax }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <h2 class="pdf-section-title">Totaux et conditions de règlement</h2>
+    <div class="quote-summary-grid">
+      <section class="quote-payment">
+        <h3>CONDITIONS DE RÈGLEMENT</h3>
+        {% for item in storageQuote.paymentSchedule %}
+          {% if item.amount %}
+          <p>{{ item.label }} : <strong>{{ item.amount }}</strong></p>
+          {% endif %}
+        {% endfor %}
+        <p><strong>BPA des Alpes Banque</strong></p>
+        <p>BIC : <strong>CCBPFRPPGRE</strong></p>
+        <p>IBAN : <strong>FR7616807000413816542321882</strong></p>
+        <p>Bénéficiaire : <strong>SARL SCTD</strong></p>
+      </section>
+      <section class="quote-totals">
+        <h3>Totaux stockage</h3>
+        <p>Total HT : <strong>{{ storageQuote.subtotalExcludingTax or "Non renseigne" }}</strong></p>
+        <p>TVA 20 % : <strong>{{ storageQuote.taxAmount or "Non renseigne" }}</strong></p>
+        <p>Total TTC : <strong>{{ storageQuote.totalIncludingTax or "Non renseigne" }}</strong></p>
+        {% if storageQuote.totalIncludingTax %}
+        <div class="quote-totals__net">NET À PAYER : {{ storageQuote.totalIncludingTax }}</div>
+        {% endif %}
+      </section>
+    </div>
+
+    <h2 class="pdf-section-title">Validation et signature indépendante</h2>
+    <div class="signature-grid signature-group">
+      <div>
+        <h3>Signature client - option stockage</h3>
+        <div class="signature-box">
+          Acceptation du devis stockage sans reserve, bon pour accord<br><br>
+          Lieu de signature : ____________________<br>
+          Date : ____ / ____ / ________
+        </div>
+      </div>
+    </div>
+  </div>
+  {% include "partials/footer.html" %}
+</section>

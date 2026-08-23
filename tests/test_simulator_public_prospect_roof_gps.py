@@ -33,6 +33,8 @@ def test_public_simulator_prospect_persists_roof_coordinates() -> None:
         "phone": _phone(),
         "email": email,
         "address": "12 rue des Lilas 69003 Lyon",
+        "postalCode": "69100",
+        "city": "Villeurbanne",
         "latitude": 45.761,
         "longitude": 4.835,
         "roofLatitude": 45.76123,
@@ -61,6 +63,8 @@ def test_public_simulator_prospect_persists_roof_coordinates() -> None:
     data = _read_profile_by_client_id(body["clientId"])
     assert data["latitude"] == 45.761
     assert data["longitude"] == 4.835
+    assert data["postalCode"] == "69100"
+    assert data["city"] == "Villeurbanne"
     assert data["roofLatitude"] == 45.76123
     assert data["roofLongitude"] == 4.83545
     assert data["roofAzimuth"] == 215

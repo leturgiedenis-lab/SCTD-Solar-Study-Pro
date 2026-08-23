@@ -68,15 +68,29 @@ export function hasPointerCrossedThresholdV41(startClientPoint, currentClientPoi
 
 export function buildTranslatedGeometryV41({ geometry, deltaX, deltaY, map }) {
   const normalized = normalizePanelGeometryV41(geometry);
-  if (!normalized.length || !map?.latLngToContainerPoint || !map?.containerPointToLatLng || !window?.L?.point) {
+  if (!normalized.length || !map?.latLngToLayerPoint || !map?.layerPointToLatLng || !window?.L?.point) {
     return [];
   }
 
+  const center = getGeometryCenterV41(normalized);
+  if (!center) {
+    return [];
+  }
+
+  const sourceCenter = map.latLngToLayerPoint(center);
+  const translatedCenterPoint = window.L.point(
+    Number(sourceCenter.x) + Number(deltaX),
+    Number(sourceCenter.y) + Number(deltaY)
+  );
+  const translatedCenter = map.layerPointToLatLng(translatedCenterPoint);
+  const deltaLat = Number(translatedCenter.lat) - Number(center.lat);
+  const deltaLng = Number(translatedCenter.lng) - Number(center.lng);
+
   return normalized.map((point) => {
-    const source = map.latLngToContainerPoint(point);
-    const translated = window.L.point(Number(source.x) + Number(deltaX), Number(source.y) + Number(deltaY));
-    const latLng = map.containerPointToLatLng(translated);
-    return { lat: Number(latLng.lat), lng: Number(latLng.lng) };
+    return {
+      lat: Number(point.lat) + deltaLat,
+      lng: Number(point.lng) + deltaLng
+    };
   });
 }
 

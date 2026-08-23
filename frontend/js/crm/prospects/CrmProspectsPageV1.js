@@ -13,6 +13,60 @@ function normalizeText(value) {
   return String(value || "").toLowerCase().trim();
 }
 
+const SIMULATOR_STUDY_SENT_STORAGE_KEY_V1 = "sctd.crm.simulator.studySent.v1";
+
+function readSimulatorStudySentMapV1() {
+  try {
+    const raw = window.localStorage.getItem(SIMULATOR_STUDY_SENT_STORAGE_KEY_V1);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeSimulatorStudySentMapV1(map = {}) {
+  try {
+    window.localStorage.setItem(SIMULATOR_STUDY_SENT_STORAGE_KEY_V1, JSON.stringify(map || {}));
+  } catch {
+    // stockage local non bloquant
+  }
+}
+
+function getSimulatorStudySentKeyV1(row = {}) {
+  return String(row?.sctd_client_id || row?.clientId || row?.id || "").trim();
+}
+
+function rememberSimulatorStudySentV1(row = {}) {
+  const key = getSimulatorStudySentKeyV1(row);
+  if (!key) {
+    return;
+  }
+  const map = readSimulatorStudySentMapV1();
+  map[key] = true;
+  writeSimulatorStudySentMapV1(map);
+}
+
+function applySimulatorStudySentMemoryV1(rows = []) {
+  const memory = readSimulatorStudySentMapV1();
+  return (Array.isArray(rows) ? rows : []).map((row) => {
+    const key = getSimulatorStudySentKeyV1(row);
+    const remembered = key ? memory[key] === true : false;
+    const persisted = row?.study_sent_to_client === true || row?.simulation_snapshot?.studySentToClient === true;
+    if (!remembered && !persisted) {
+      return row;
+    }
+    return {
+      ...row,
+      study_sent_to_client: true,
+      simulation_snapshot: {
+        ...(row?.simulation_snapshot || {}),
+        studySentToClient: true
+      }
+    };
+  });
+}
+
 function formatDateFr(value) {
   const text = safeText(value);
   if (!text) {
@@ -40,7 +94,7 @@ function buildDisplayAddress(row) {
 
 function statusTone(status) {
   const key = normalizeText(status).replaceAll("_", " ");
-  if (["converti", "etude creee", "converted"].includes(key)) return "ok";
+  if (["converti", "etude creee", "converted", "convertie"].includes(key)) return "ok";
   if (["a rappeler", "a rappelee", "etude a creer", "new", "nouveau"].includes(key)) return "warn";
   if (["sans suite", "archive", "archived"].includes(key)) return "error";
   return "neutral";
@@ -56,6 +110,7 @@ function statusLabel(status) {
     "in_progress": "Contacté",
     "converted": "Converti",
     "converti": "Converti",
+    "convertie": "Convertie",
     "a rappeler": "À rappeler",
     "a rappelee": "À rappeler",
     "contacte": "Contacté",
@@ -75,6 +130,35 @@ function formatConsumption(value) {
   return `${Math.round(num)} kWh`;
 }
 
+function formatRoofType(value) {
+  const key = normalizeText(value).replaceAll("_", " ").replaceAll("-", " ");
+  if (!key || key === "unknown") return "-";
+  if (key.includes("tuile") || key === "tile") return "Tuile";
+  if (key.includes("ardoise") || key === "slate") return "Ardoise";
+  if (key.includes("bac acier") || key.includes("acier") || key.includes("metal")) return "Bac acier";
+  if (key.includes("fibro")) return "Fibrociment";
+  if (key.includes("toit plat") || key.includes("terrasse") || key.includes("flat")) return "Toit plat";
+  if (key.includes("sol") || key.includes("ground")) return "Pose au sol";
+  return safeText(value, "-");
+}
+
+function formatElectricalPhase(value) {
+  const key = normalizeText(value).replaceAll("_", " ");
+  if (!key || key === "unknown") return "-";
+  if (key.includes("mono") || key.includes("single") || key === "1") return "Monophasé";
+  if (key.includes("tri") || key.includes("three") || key === "3") return "Triphasé";
+  return safeText(value, "-");
+}
+
+function buildRoofMapUrl(row = {}, sim = {}) {
+  const roofLat = toFiniteNumber(sim?.roofLatitude ?? sim?.latitude ?? row?.roof_latitude ?? row?.latitude);
+  const roofLng = toFiniteNumber(sim?.roofLongitude ?? sim?.longitude ?? row?.roof_longitude ?? row?.longitude);
+  if (!Number.isFinite(roofLat) || !Number.isFinite(roofLng)) {
+    return "";
+  }
+  return `https://www.google.com/maps?q=${roofLat},${roofLng}`;
+}
+
 function normalizeProspectsApiError(error, fallbackMessage) {
   const raw = String(error?.message || fallbackMessage || "").trim();
   if (!raw) {
@@ -85,6 +169,184 @@ function normalizeProspectsApiError(error, fallbackMessage) {
     return "Google Sheets est temporairement limite. Nouvelle tentative dans quelques instants.";
   }
   return raw;
+}
+
+function toFiniteNumber(value) {
+  const numeric = Number(value);
+  return Number.isFinite(numeric) ? numeric : null;
+}
+
+function formatCoord(value) {
+  const numeric = toFiniteNumber(value);
+  if (!Number.isFinite(numeric)) {
+    return "-";
+  }
+  return numeric.toFixed(6);
+}
+
+function extractLegacySimulatorComment(notesText) {
+  const text = safeText(notesText);
+  if (!text) {
+    return "";
+  }
+  const match = text.match(/(?:^|\n)Projet:\s*(.+?)(?:\n|$)/i);
+  if (!match) {
+    return "";
+  }
+  const extracted = String(match[1] || "").trim();
+  if (!extracted || /^non communiqu[eé]$/i.test(extracted)) {
+    return "";
+  }
+  return extracted;
+}
+
+function resolveSimulatorClientComment(selected, sim) {
+  const direct = safeText(
+    sim?.clientComment
+      || sim?.comment
+      || selected?.client_comment
+      || selected?.clientComment
+      || ""
+  );
+  if (direct) {
+    return direct;
+  }
+  return extractLegacySimulatorComment(selected?.comment || selected?.notes || "");
+}
+
+function mapTileLayerCandidates() {
+  return [
+    {
+      url: "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+      options: {
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+        maxZoom: 19,
+      },
+    },
+    {
+      url: "https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png",
+      options: {
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+        maxZoom: 19,
+      },
+    },
+    {
+      url: "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png",
+      options: {
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
+        subdomains: "abcd",
+        maxZoom: 20,
+      },
+    },
+  ];
+}
+
+function mapTileLayerFromLeaflet(leaflet, candidateIndex = 0) {
+  const candidates = mapTileLayerCandidates();
+  const safeIndex = Math.max(0, Math.min(candidates.length - 1, Number(candidateIndex) || 0));
+  const candidate = candidates[safeIndex];
+  return leaflet.tileLayer(candidate.url, candidate.options);
+}
+function enforceMiniMapTileStyles(map) {
+  const tilePane = map?.getPane?.("tilePane");
+  if (!tilePane) {
+    return;
+  }
+
+  const tiles = tilePane.querySelectorAll("img.leaflet-tile");
+  tiles.forEach((tile) => {
+    tile.style.maxWidth = "none";
+    tile.style.maxHeight = "none";
+    tile.style.width = "256px";
+    tile.style.height = "256px";
+    tile.style.opacity = "1";
+    tile.style.visibility = "visible";
+    tile.style.display = "block";
+  });
+}
+
+function mountRoofMiniMap(container, options = {}) {
+  const leaflet = window?.L;
+  if (!leaflet || !container) {
+    return null;
+  }
+
+  const lat = toFiniteNumber(options.lat);
+  const lng = toFiniteNumber(options.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+    return null;
+  }
+
+  const zoom = Number.isFinite(Number(options.zoom)) && Number(options.zoom) > 0 ? Number(options.zoom) : 19;
+  // Utiliser options.centerLat seulement s'il n'est pas null/undefined (toFiniteNumber(null) retourne 0, qui est falsy-safe avec != null).
+  const centerLat = options.centerLat != null && Number.isFinite(Number(options.centerLat)) ? Number(options.centerLat) : lat;
+  const centerLng = options.centerLng != null && Number.isFinite(Number(options.centerLng)) ? Number(options.centerLng) : lng;
+  const mapZoom = Math.max(16, Math.min(19, Math.round(zoom)));
+
+  const previousMap = container.__crmRoofMiniMapInstance;
+  if (previousMap && typeof previousMap.remove === "function") {
+    previousMap.remove();
+  }
+  container.__crmRoofMiniMapInstance = null;
+
+  container.innerHTML = "";
+  const map = leaflet.map(container, {
+    zoomControl: true,
+    attributionControl: true,
+    scrollWheelZoom: false,
+  });
+  container.__crmRoofMiniMapInstance = map;
+
+  const tileCandidates = mapTileLayerCandidates();
+  let tileLayer = null;
+  let tileCandidateIndex = 0;
+  let tileErrorCount = 0;
+  let tileLoaded = false;
+
+  const attachTileLayer = () => {
+    if (tileLayer) {
+      map.removeLayer(tileLayer);
+    }
+    tileLayer = mapTileLayerFromLeaflet(leaflet, tileCandidateIndex);
+    tileErrorCount = 0;
+    tileLoaded = false;
+
+    tileLayer.on("tileload", () => {
+      tileLoaded = true;
+      enforceMiniMapTileStyles(map);
+    });
+
+    tileLayer.on("tileerror", () => {
+      tileErrorCount += 1;
+      if (!tileLoaded && tileErrorCount >= 3 && tileCandidateIndex < tileCandidates.length - 1) {
+        tileCandidateIndex += 1;
+        attachTileLayer();
+      }
+    });
+
+    tileLayer.addTo(map);
+  };
+
+  attachTileLayer();
+  leaflet.circleMarker([lat, lng], {
+    color: "#1565c0",
+    fillColor: "#42a5f5",
+    fillOpacity: 0.95,
+    radius: 8,
+    weight: 2,
+  }).addTo(map);
+
+  map.setView([centerLat, centerLng], mapZoom);
+  map.panTo([centerLat, centerLng], { animate: false });
+
+  // Plusieurs invalidations pour les conteneurs réinjectés dynamiquement.
+  window.setTimeout(() => map.invalidateSize({ animate: false, pan: false }), 0);
+  window.setTimeout(() => map.invalidateSize({ animate: false, pan: false }), 120);
+  window.setTimeout(() => map.invalidateSize({ animate: false, pan: false }), 350);
+  window.setTimeout(() => enforceMiniMapTileStyles(map), 200);
+  window.setTimeout(() => enforceMiniMapTileStyles(map), 500);
+
+  return map;
 }
 
 function computeCountsFromRows(rows) {
@@ -106,10 +368,10 @@ function computeCountsFromRows(rows) {
     if (row?.imported_into_sctd) counts.imported += 1;
     if (["nouveau", "new", ""].includes(statusKey)) counts.new += 1;
     if (["a rappeler", "a rappelee", "en cours", "in progress", "inprogress"].includes(statusKey)) counts.in_progress += 1;
-    if (["converti", "converted", "etude creee"].includes(statusKey)) counts.converted += 1;
+    if (["converti", "converted", "etude creee", "convertie"].includes(statusKey)) counts.converted += 1;
     if (["a rappeler", "a rappelee"].includes(statusKey)) counts.to_call += 1;
     if (["contacte", "contacted"].includes(statusKey)) counts.contacted += 1;
-    if (["converti", "etude creee", "study created"].includes(statusKey)) counts.study_created += 1;
+    if (["converti", "etude creee", "study created", "convertie"].includes(statusKey)) counts.study_created += 1;
     if (["sans suite", "archive", "archived"].includes(statusKey)) counts.without_follow_up += 1;
   });
 
@@ -221,12 +483,54 @@ export function createCrmProspectsPageV1(options = {}) {
     };
   }
 
+  function buildEditionPayload(row) {
+    const prefill = buildProspectPrefillPayload(row) || {};
+    const isSimulator = row?.source === "simulateur-solaire";
+    return {
+      sourceType: isSimulator ? "simulateur" : "formulaire",
+      sourceProspectId: String(row?.sctd_client_id || row?.clientId || row?.id || ""),
+      firstName: prefill.firstName || "",
+      lastName: prefill.lastName || "",
+      phone: prefill.phone || "",
+      email: prefill.email || "",
+      address: prefill.address || "",
+      postalCode: prefill.postalCode || "",
+      city: prefill.city || "",
+      annualConsumptionKwh: prefill.annualConsumptionKwh || null,
+      electricalPhase: prefill.electricalPhase || "",
+      batteryRequired: prefill.batteryEnabled === true ? "Avec batterie" : prefill.batteryEnabled === false ? "Sans batterie" : "",
+      desiredPowerKwc: prefill.powerKwc || null,
+      roofType: prefill.roofType || "",
+      roofOrientation: prefill.azimuthLabel || row?.roof_orientation || "",
+      roofSlope: prefill.tiltDeg ? `${prefill.tiltDeg}°` : "",
+      notes: prefill.comment || "",
+      status: row?.callback_requested ? "À rappeler" : "Nouveau"
+    };
+  }
+
+  async function addSelectedToEdition() {
+    const selected = resolveSelected();
+    if (!selected) return;
+    try {
+      const created = await crmApi("/api/crm/edition/from-prospect", {
+        method: "POST",
+        body: buildEditionPayload(selected)
+      });
+      setMessage(`Ajouté à Édition: ${buildDisplayName(created)}`);
+      render();
+    } catch (error) {
+      setMessage(normalizeProspectsApiError(error, "Ajout à Édition impossible."), true);
+      render();
+    }
+  }
+
   async function loadSimulatorProspects() {
     try {
       const data = await crmApi("/api/simulator/prospects");
-      state.simRows = Array.isArray(data?.rows) ? data.rows : [];
+      state.simRows = applySimulatorStudySentMemoryV1(Array.isArray(data?.rows) ? data.rows : []);
+      state.lastSimulatorSyncAt = safeText(data?.lastSimulatorSyncAt || data?.syncedAt || state.lastSimulatorSyncAt);
     } catch {
-      state.simRows = [];
+      // Preserve previous rows if local reload fails temporarily.
     }
   }
 
@@ -243,9 +547,13 @@ export function createCrmProspectsPageV1(options = {}) {
     }
 
     try {
-      const payload = await crmApi("/api/crm/simulator/sync", { method: "POST" });
-      state.simRows = Array.isArray(payload?.rows) ? payload.rows : state.simRows;
-      state.lastSimulatorSyncAt = safeText(payload?.lastSimulatorSyncAt || payload?.syncedAt || state.lastSimulatorSyncAt);
+      const payload = await crmApi("/api/crm/simulator/sync", {
+        method: "POST",
+        timeoutMs: 120000,
+        timeoutMessage: "La synchronisation simulateur est trop lente (timeout). Verifiez la connexion API Render puis recommencez."
+      });
+      state.simRows = applySimulatorStudySentMemoryV1(Array.isArray(payload?.rows) ? payload.rows : state.simRows);
+      state.lastSimulatorSyncAt = safeText(payload?.syncedAt || payload?.lastSimulatorSyncAt || state.lastSimulatorSyncAt);
       const imported = Number(payload?.created ?? payload?.imported ?? 0);
       const updated = Number(payload?.updated || 0);
       if (imported > 0) {
@@ -294,6 +602,25 @@ export function createCrmProspectsPageV1(options = {}) {
     lockRefreshWindow();
     render();
     try {
+      // L'onglet Simulateur doit rester autonome: ne pas dépendre du flux Sheets/Email.
+      if (state.activeTab === "simulator") {
+        await loadSimulatorProspects();
+        if (!state.error) {
+          state.message = `Prospects simulateur charges: ${state.simRows.length}`;
+        }
+        state.lastLoadAtMs = Date.now();
+        void syncSimulatorProspects({ silent: false });
+
+        const activeRows = state.simRows;
+        if (!state.selectedId && activeRows[0]?.id) {
+          state.selectedId = String(activeRows[0].id);
+        }
+        if (state.selectedId && !activeRows.some((row) => String(row?.id || "") === state.selectedId)) {
+          state.selectedId = activeRows[0] ? String(activeRows[0].id) : "";
+        }
+        return;
+      }
+
       const params = new URLSearchParams();
       if (state.statusFilter) {
         params.set("status_filter", state.statusFilter);
@@ -376,6 +703,45 @@ export function createCrmProspectsPageV1(options = {}) {
     return row?.source === "simulateur-solaire";
   }
 
+  function isStudySentToClient(row) {
+    return row?.study_sent_to_client === true || row?.simulation_snapshot?.studySentToClient === true;
+  }
+
+  async function markStudySentToClient(row) {
+    const clientId = row?.sctd_client_id || row?.clientId;
+    if (!clientId || isStudySentToClient(row)) {
+      return;
+    }
+    try {
+      await crmApi("/api/simulator/prospect/status", {
+        method: "POST",
+        body: {
+          clientId,
+          status: String(row?.status || "Nouveau"),
+          studySentToClient: true
+        }
+      });
+      const index = state.simRows.findIndex((item) => String(item?.id || "") === String(row?.id || ""));
+      if (index >= 0) {
+        const current = state.simRows[index] || {};
+        state.simRows[index] = {
+          ...current,
+          study_sent_to_client: true,
+          simulation_snapshot: {
+            ...(current.simulation_snapshot || {}),
+            studySentToClient: true
+          }
+        };
+      }
+      rememberSimulatorStudySentV1(row);
+      setMessage("Étude marquée comme envoyée au client.");
+      render();
+    } catch (error) {
+      setMessage(normalizeProspectsApiError(error, "Impossible d'enregistrer l'envoi de l'étude."), true);
+      render();
+    }
+  }
+
   async function updateStatus(nextStatus) {
     const selected = resolveSelected();
     if (!selected) return;
@@ -386,15 +752,24 @@ export function createCrmProspectsPageV1(options = {}) {
           method: "POST",
           body: { clientId: selected.sctd_client_id || selected.clientId, status: nextStatus }
         });
-        const idx = state.simRows.findIndex((r) => String(r?.id || "") === String(selected.id));
-        if (idx >= 0) state.simRows[idx] = { ...state.simRows[idx], status: nextStatus };
+        if (String(nextStatus || "").toUpperCase() === "CONVERTIE") {
+          // Une fois convertie, le dossier sort de la liste active (archive disponible dans Devis enregistres).
+          state.simRows = state.simRows.filter((r) => String(r?.id || "") !== String(selected.id));
+        } else {
+          const idx = state.simRows.findIndex((r) => String(r?.id || "") === String(selected.id));
+          if (idx >= 0) state.simRows[idx] = { ...state.simRows[idx], status: nextStatus };
+        }
         setMessage(`Statut mis a jour: ${statusLabel(nextStatus)}`);
       } else {
         const updated = await crmApi(`/api/prospects/${encodeURIComponent(selected.id)}/status`, {
           method: "POST",
           body: { status: nextStatus, note: "Mise a jour manuelle depuis le CRM" }
         });
-        mergeUpdatedRow(updated);
+        if (String(nextStatus || "").toUpperCase() === "CONVERTIE") {
+          state.rows = state.rows.filter((r) => String(r?.id || "") !== String(selected.id));
+        } else {
+          mergeUpdatedRow(updated);
+        }
         setMessage(`Statut mis a jour: ${statusLabel(nextStatus)}`);
       }
       render();
@@ -481,12 +856,17 @@ export function createCrmProspectsPageV1(options = {}) {
       if (isSimulatorProspect(selected)) {
         // Suppression côté simulateur : endpoint dédié (tombstone remote + masquage local)
         const cid = selected.sctd_client_id || selected.clientId;
+        let deleteResult = null;
         if (cid) {
-          await crmApi(`/api/simulator/prospect/${encodeURIComponent(cid)}`, { method: "DELETE" });
+          deleteResult = await crmApi(`/api/simulator/prospect/${encodeURIComponent(cid)}`, { method: "DELETE" });
         }
         state.simRows = state.simRows.filter((r) => String(r?.id || "") !== String(selected.id));
         state.selectedId = state.simRows[0] ? String(state.simRows[0].id) : "";
-        setMessage("Prospect simulateur supprimé définitivement du CRM (ne sera plus réimporté).");
+        setMessage(
+          deleteResult?.scope === "local"
+            ? "Prospect supprimé du CRM."
+            : "Prospect simulateur supprimé définitivement du CRM (ne sera plus réimporté)."
+        );
       } else {
         await crmApi(`/api/prospects/${encodeURIComponent(selected.id)}`, { method: "DELETE" });
         removeRowById(selected.id);
@@ -549,7 +929,7 @@ export function createCrmProspectsPageV1(options = {}) {
     }
 
     const filterSelect = document.createElement("select");
-    ["", "Nouveau", "À rappeler", "Contacté", "Étude à créer", "Converti", "Sans suite"].forEach((value) => {
+    ["", "Nouveau", "À rappeler", "Contacté", "Étude à créer", "Converti", "Convertie", "Sans suite"].forEach((value) => {
       const option = document.createElement("option");
       option.value = value;
       option.textContent = value ? `Statut: ${value}` : "Tous les statuts";
@@ -586,11 +966,13 @@ export function createCrmProspectsPageV1(options = {}) {
 
     if (state.activeTab === "simulator") {
       const head = document.createElement("thead");
-      head.innerHTML = "<tr><th>Date</th><th>Nom</th><th>Téléphone</th><th>Adresse</th><th>Puissance</th><th>Production</th><th>Prix TTC</th><th>Rappel</th><th>Statut</th><th>Actions</th></tr>";
+      head.innerHTML = "<tr><th>Date</th><th>Nom</th><th>Téléphone</th><th>Adresse</th><th>Toiture</th><th>Compteur</th><th>Consommation</th><th>Toiture</th><th>Statut</th><th>Actions</th></tr>";
       table.appendChild(head);
       const body = document.createElement("tbody");
       activeRows.forEach((row) => {
         const sim = row?.simulation_snapshot || {};
+        const roofMapUrl = buildRoofMapUrl(row, sim);
+        const hasExistingStudy = Boolean(row?.sctd_project_id);
         const tr = document.createElement("tr");
         if (String(row?.id || "") === state.selectedId) tr.classList.add("is-selected");
         if (row?.callback_requested) tr.style.borderLeft = "4px solid #e53935";
@@ -599,15 +981,35 @@ export function createCrmProspectsPageV1(options = {}) {
           `<td><strong>${safeText(buildDisplayName(row), "-")}</strong></td>`,
           `<td>${safeText(row?.phone, "-")}</td>`,
           `<td style="max-width:160px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${safeText(sim.address || row?.address, "-")}</td>`,
-          `<td><strong>${sim.powerKwc || "?"}kWc</strong></td>`,
-          `<td>${sim.annualProductionKwh ? Number(sim.annualProductionKwh).toLocaleString("fr-FR") + " kWh" : "—"}</td>`,
-          `<td>${sim.priceTtc ? Number(sim.priceTtc).toLocaleString("fr-FR") + " €" : "—"}</td>`,
-          `<td>${row?.callback_requested ? '<span style="color:#e53935;font-weight:700;">📞 OUI</span>' : "Non"}</td>`,
+          `<td>${formatRoofType(row?.roof_type || sim?.roofType)}</td>`,
+          `<td>${formatElectricalPhase(row?.electrical_phase || sim?.phasing)}</td>`,
+          `<td>${formatConsumption(row?.annual_consumption_kwh || sim?.annualConsumptionKwh)}</td>`,
+          `<td>${roofMapUrl ? `<a href="${roofMapUrl}" target="_blank" rel="noopener" data-action="roof-link">Voir</a>` : "-"}</td>`,
           `<td><span class="crm-status-badge crm-status-${statusTone(row?.status)}">${statusLabel(row?.status)}</span></td>`,
-          `<td><button type="button" class="secondary-action" data-action="open" data-id="${safeText(row?.id)}">Ouvrir</button></td>`,
+          `<td class="crm-row-actions"><button type="button" class="secondary-action" data-action="open" data-id="${safeText(row?.id)}">${hasExistingStudy ? "\uD83D\uDCC2 Ouvrir l'\u00e9tude" : "\uD83C\uDFD7 Cr\u00e9er l'\u00e9tude"}</button><button type="button" class="secondary-action" data-action="delete" data-id="${safeText(row?.id)}">Supprimer</button><button type="button" class="primary-action" data-action="mark-converted" data-id="${safeText(row?.id)}">Convertie</button></td>`,
         ].join("");
-        tr.addEventListener("click", () => {
+        tr.addEventListener("click", (event) => {
+          const action = event.target?.getAttribute?.("data-action");
           state.selectedId = String(row?.id || "");
+          if (action === "roof-link") {
+            return;
+          }
+          if (action === "open") {
+            if (hasExistingStudy) {
+              openProjectById(row.sctd_project_id, buildProspectPrefillPayload(row));
+            } else {
+              convertSelected(false);
+            }
+            return;
+          }
+          if (action === "delete") {
+            deleteSelected();
+            return;
+          }
+          if (action === "mark-converted") {
+            updateStatus("CONVERTIE");
+            return;
+          }
           render();
         });
         body.appendChild(tr);
@@ -627,10 +1029,12 @@ export function createCrmProspectsPageV1(options = {}) {
         const status = statusLabel(row?.status);
         const actionButtons = `
           <button type="button" class="secondary-action" data-action="open" data-id="${safeText(row?.id)}">Ouvrir</button>
+          <button type="button" class="secondary-action" data-action="add-edition" data-id="${safeText(row?.id)}">Ajouter à Édition</button>
           ${normalizeText(status) === "converti" || normalizeText(status) === "étude créée"
             ? `<button type="button" class="secondary-action" data-action="open-study" data-id="${safeText(row?.id)}">Ouvrir l'étude</button>`
             : `<button type="button" class="primary-action" data-action="start-study" data-id="${safeText(row?.id)}">Démarrer l'étude</button>`}
           <button type="button" class="secondary-action" data-action="delete" data-id="${safeText(row?.id)}">Supprimer</button>
+          <button type="button" class="primary-action" data-action="mark-converted" data-id="${safeText(row?.id)}">Convertie</button>
         `;
 
         tr.innerHTML = [
@@ -657,12 +1061,14 @@ export function createCrmProspectsPageV1(options = {}) {
           }
           state.selectedId = String(row?.id || "");
           if (action === "open") { render(); return; }
+          if (action === "add-edition") { addSelectedToEdition(); return; }
           if (action === "start-study") { convertSelected(false); return; }
           if (action === "open-study") {
             if (row?.sctd_project_id) openProjectById(row.sctd_project_id, buildProspectPrefillPayload(row));
             return;
           }
           if (action === "delete") deleteSelected();
+          if (action === "mark-converted") updateStatus("CONVERTIE");
         });
         body.appendChild(tr);
       });
@@ -725,6 +1131,59 @@ export function createCrmProspectsPageV1(options = {}) {
       block.appendChild(simBlock);
     }
 
+    if (isSimulator) {
+      const roofLat = toFiniteNumber(sim.roofLatitude);
+      const roofLng = toFiniteNumber(sim.roofLongitude);
+      const fallbackLat = toFiniteNumber(sim.latitude);
+      const fallbackLng = toFiniteNumber(sim.longitude);
+      const hasRoofCoords = Number.isFinite(roofLat) && Number.isFinite(roofLng);
+      const mapLat = hasRoofCoords ? roofLat : fallbackLat;
+      const mapLng = hasRoofCoords ? roofLng : fallbackLng;
+      const mapZoom = toFiniteNumber(sim.roofMapZoom);
+      const mapCenterLat = toFiniteNumber(sim.roofMapCenterLatitude);
+      const mapCenterLng = toFiniteNumber(sim.roofMapCenterLongitude);
+
+      const roofSection = document.createElement("section");
+      roofSection.style.cssText = "background:#f4f7fb;border:1px solid #d4deea;border-radius:8px;padding:14px;margin-bottom:14px;";
+      roofSection.innerHTML = `
+        <div style="font-size:12px;font-weight:700;color:#0d47a1;text-transform:uppercase;letter-spacing:.4px;margin-bottom:10px;">📍 Toiture sélectionnée</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;font-size:13px;margin-bottom:10px;">
+          <div>Adresse</div><div><strong>${safeText(sim.address || selected.address || "-", "-")}</strong></div>
+          <div>Latitude</div><div><strong>${formatCoord(mapLat)}</strong>${hasRoofCoords ? "" : ' <small style="color:#666;">(fallback adresse)</small>'}</div>
+          <div>Longitude</div><div><strong>${formatCoord(mapLng)}</strong>${hasRoofCoords ? "" : ' <small style="color:#666;">(fallback adresse)</small>'}</div>
+          <div>Orientation</div><div><strong>${safeText(sim.roofOrientation || sim.azimuthLabel, "-")}</strong></div>
+          <div>Azimut</div><div><strong>${safeText(sim.roofAzimuth ?? sim.azimuthDeg, "-")}${sim.roofAzimuth || sim.azimuthDeg ? "°" : ""}</strong></div>
+        </div>
+        <p style="margin:8px 0 0;font-size:12px;color:#5f6e7a;">Mini-carte désactivée (instabilité d’affichage locale).</p>
+      `;
+
+      const mapOpenButton = document.createElement("button");
+      mapOpenButton.type = "button";
+      mapOpenButton.className = "secondary-action";
+      mapOpenButton.style.marginTop = "10px";
+      mapOpenButton.textContent = "VOIR LA TOITURE SUR LA CARTE";
+      mapOpenButton.addEventListener("click", () => {
+        if (!Number.isFinite(mapLat) || !Number.isFinite(mapLng)) {
+          setMessage("Coordonnées toiture indisponibles pour ce prospect.", true);
+          render();
+          return;
+        }
+        const mapsUrl = `https://www.google.com/maps?q=${mapLat},${mapLng}`;
+        window.open(mapsUrl, "_blank", "noopener");
+      });
+
+      if (!Number.isFinite(mapLat) || !Number.isFinite(mapLng)) {
+        const mapMissing = document.createElement("p");
+        mapMissing.className = "crm-empty-state";
+        mapMissing.style.marginTop = "8px";
+        mapMissing.textContent = "Coordonnées GPS indisponibles pour ce prospect.";
+        roofSection.appendChild(mapMissing);
+      }
+
+      roofSection.appendChild(mapOpenButton);
+      block.appendChild(roofSection);
+    }
+
     const info = document.createElement("div");
     info.className = "crm-billing-summary";
     info.innerHTML = [
@@ -738,6 +1197,8 @@ export function createCrmProspectsPageV1(options = {}) {
       !isSimulator ? `<p>Toiture: <strong>${safeText(selected.roof_type, "-")}</strong></p>` : "",
       !isSimulator ? `<p>Phase: <strong>${safeText(selected.electrical_phase, "-")}</strong></p>` : "",
       !isSimulator ? `<p>Commentaire: <strong>${safeText(selected.comment, "-")}</strong></p>` : "",
+      isSimulator ? `<p>Commentaire client: <strong>${safeText(resolveSimulatorClientComment(selected, sim), "-")}</strong></p>` : "",
+      isSimulator ? `<p>Étude envoyée: <strong>${isStudySentToClient(selected) ? "Oui" : "Non"}</strong></p>` : "",
       `<p>Statut: <strong>${statusLabel(selected.status)}</strong></p>`,
       `<p>Importe SCTD: <strong>${selected.imported_into_sctd ? "Oui" : "Non"}</strong></p>`,
       isSimulator && selected.callback_requested ? `<p style="color:#e53935;font-weight:700;">📞 Rappel demandé</p>` : ""
@@ -747,11 +1208,21 @@ export function createCrmProspectsPageV1(options = {}) {
     const actions = document.createElement("div");
     actions.className = "crm-bottom-actions";
 
-    // Bouton principal : Créer l'étude (prérempli avec données simulateur)
+    const addEditionButton = document.createElement("button");
+    addEditionButton.type = "button";
+    addEditionButton.className = "secondary-action";
+    addEditionButton.textContent = "AJOUTER À ÉDITION";
+    addEditionButton.addEventListener("click", () => {
+      addSelectedToEdition();
+    });
+
+    // Bouton principal : ouvre l'étude existante si connue, sinon tente de la retrouver côté client.
     const convertButton = document.createElement("button");
     convertButton.type = "button";
     convertButton.className = "primary-action";
-    convertButton.textContent = isSimulator ? "🏗 Créer l'étude (prérempli)" : "Démarrer l'étude";
+    convertButton.textContent = isSimulator
+      ? (selected?.sctd_project_id ? "📂 Ouvrir l'étude" : "🏗 Créer l'étude")
+      : "Démarrer l'étude";
     convertButton.addEventListener("click", () => {
       convertSelected(false);
     });
@@ -776,13 +1247,22 @@ export function createCrmProspectsPageV1(options = {}) {
       actions.appendChild(roofButton);
     }
 
+    actions.appendChild(addEditionButton);
+
+    if (isSimulator && !isStudySentToClient(selected)) {
+      const studySentButton = document.createElement("button");
+      studySentButton.type = "button";
+      studySentButton.className = "secondary-action";
+      studySentButton.textContent = "Marquer étude envoyée";
+      studySentButton.addEventListener("click", () => {
+        void markStudySentToClient(selected);
+      });
+      actions.appendChild(studySentButton);
+    }
+
     const statusButtons = [
-      ["Nouveau", "Nouveau"],
-      ["À rappeler", "À rappeler"],
-      ["Contacté", "Contacté"],
       ["Étude à créer", "Étude à créer"],
-      ["Converti", "Converti"],
-      ["Sans suite", "Sans suite"]
+      ["Converti", "Converti"]
     ];
     statusButtons.forEach(([statusValue, label]) => {
       const button = document.createElement("button");
@@ -803,6 +1283,16 @@ export function createCrmProspectsPageV1(options = {}) {
     });
 
     actions.appendChild(convertButton);
+
+    const markConvertedButton = document.createElement("button");
+    markConvertedButton.type = "button";
+    markConvertedButton.className = "primary-action";
+    markConvertedButton.textContent = "Convertie";
+    markConvertedButton.addEventListener("click", () => {
+      updateStatus("CONVERTIE");
+    });
+    actions.appendChild(markConvertedButton);
+
     actions.appendChild(deleteButton);
     block.appendChild(actions);
 

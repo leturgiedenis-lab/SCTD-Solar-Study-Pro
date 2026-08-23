@@ -1,0 +1,18 @@
+{
+  "sourceFilename": "batterie-lithium-delong-top-energy-lvm15-300-ah-512-v-lifepo4-1536-kwh-cellules-calb-de-categorie-a.png",
+  "category": "BATTERIE / STOCKAGE",
+  "subCategory": "BATTERIE / STOCKAGE",
+  "brand": "DeLong",
+  "model": "DL-LFP-LVM15",
+  "productName": "DeLong LVM15",
+  "sourceType": "user_upload",
+  "sha256": "7e593d34db493636428e5ef0584cc13e1e846b93dabd4f43f0f4f11f858b0499",
+  "importedAt": "2026-08-20T14:34:37.692250+00:00",
+  "originalWidth": 1200,
+  "originalHeight": 1600,
+  "mainImagePath": "main.webp",
+  "thumbnailPath": "thumbnail.webp",
+  "isProduct": true,
+  "isResource": false,
+  "validated": true
+}

@@ -12,6 +12,7 @@ import {
 import { normalizeFrenchAddress, sanitizeHtmlText, sanitizeNullableText, sanitizePdfText } from "./SctdPdfSanitizer.js";
 import { buildSctdDocumentCoverV1 } from "./SctdDocumentCoverV1.js";
 import { SCTD_CGV_2026_TEXT } from "./SctdCgvText2026.js";
+import { buildIndependentQuoteSetV1, calculateQuoteSectionTotalsV1, isBatteryQuoteLineV1 } from "../study-quote/QuoteSectionRoutingV1.js";
 
 function safeNumber(value) {
   if (value === null || value === undefined) {
@@ -21,6 +22,26 @@ function safeNumber(value) {
     return null;
   }
   const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function parseLocalizedDecimal(value) {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : null;
+  }
+  const raw = String(value).trim();
+  if (!raw) {
+    return null;
+  }
+  const normalized = raw
+    .replace(/\s+/g, "")
+    .replace(/€/g, "")
+    .replace(/kwh/gi, "")
+    .replace(/,/g, ".");
+  const parsed = Number(normalized);
   return Number.isFinite(parsed) ? parsed : null;
 }
 
@@ -35,6 +56,33 @@ function normalizeNumeric(value, digits = 3) {
 
 function normalizeTextToken(value) {
   return sanitizePdfText(value || "").toLowerCase();
+}
+
+function splitFrenchAddressParts(rawAddress = "", explicitPostalCode = "", explicitCity = "") {
+  const normalizedRaw = normalizeFrenchAddress(sanitizeNullableText(rawAddress, ""));
+  const normalizedPostal = sanitizeNullableText(explicitPostalCode, "");
+  const normalizedCity = sanitizeNullableText(explicitCity, "");
+
+  const parsed = normalizedRaw.match(/^(.*?)(?:,\s*)?(\d{5})\s+([A-Za-zÀ-ÖØ-öø-ÿ' -]+)$/);
+  const parsedStreet = parsed ? sanitizePdfText(parsed[1]).replace(/[;,]+$/g, "").trim() : normalizedRaw;
+  const parsedPostal = parsed ? sanitizePdfText(parsed[2]).trim() : "";
+  const parsedCity = parsed ? sanitizePdfText(parsed[3]).trim() : "";
+
+  const postalCode = normalizedPostal || parsedPostal;
+  const city = normalizedCity || parsedCity;
+
+  let street = parsedStreet || normalizedRaw;
+  if (street && postalCode && city) {
+    const escapedCity = city.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const trailingPostalCity = new RegExp(`(?:,\\s*)?${postalCode}\\s+${escapedCity}$`, "i");
+    street = street.replace(trailingPostalCity, "").replace(/[;,]+$/g, "").trim();
+  }
+
+  return {
+    street: sanitizePdfText(street),
+    postalCode,
+    city
+  };
 }
 
 function hasPositiveNumber(value) {
@@ -688,6 +736,11 @@ function wattsToKwcV1(value) {
   return Number((watts / 1000).toFixed(3));
 }
 
+function positiveNumberOrNullV1(value) {
+  const numeric = Number(value);
+  return Number.isFinite(numeric) && numeric > 0 ? numeric : null;
+}
+
 function buildPowerComparisonTraceV1(sourceRows = []) {
   const withPower = sourceRows
     .map((row) => ({
@@ -755,7 +808,7 @@ function buildSourceCoherence(sourceContext = {}) {
       validatedAt: studyValidatedAt,
       data: {
         panelCount: productionRoofsPanelCount > 0 ? productionRoofsPanelCount : null,
-        powerWatts: productionRoofsPowerWatts,
+        powerWatts: positiveNumberOrNullV1(productionRoofsPowerWatts),
         powerKwc: wattsToKwcV1(productionRoofsPowerWatts)
       }
     },
@@ -766,7 +819,7 @@ function buildSourceCoherence(sourceContext = {}) {
         clientFullName: appClient.fullName || [appClient.firstName, appClient.lastName].filter(Boolean).join(" "),
         siteAddress: normalizeFrenchAddress(appClient.fullAddress || [appClient.street || appClient.address, appClient.postcode || appClient.postalCode, appClient.city].filter(Boolean).join(" ")),
         panelCount: production.panelCount,
-        powerWatts: productionPowerWatts,
+        powerWatts: positiveNumberOrNullV1(productionPowerWatts),
         powerKwc: wattsToKwcV1(productionPowerWatts),
         totalHt: null,
         totalVat: null,
@@ -788,7 +841,7 @@ function buildSourceCoherence(sourceContext = {}) {
             return count > 0 ? count : null;
           })()
           : null,
-        powerWatts: layoutPowerWatts,
+        powerWatts: positiveNumberOrNullV1(layoutPowerWatts),
         powerKwc: wattsToKwcV1(layoutPowerWatts),
         annualKwh: null
       }
@@ -893,9 +946,24 @@ function ensureCoherenceOrThrow(coherence = {}) {
   throw new Error(`Incoherence bloquante avant generation PDF (${fields.join(", ")}). ${details}`);
 }
 
-function buildQuoteLines(sourceContext = {}) {
+function buildGeneratorTitleV1(item = {}, installedPowerKwc = null) {
+  const title = sanitizeNullableText(item?.designation, "Prestation");
+  const isGenerator = String(item?.lineRole || "").toLowerCase() === "panel_generator"
+    || /^g[ée]n[ée]rateur\s+photovolta[ïi]que\b/i.test(title);
+  const formattedPower = formatPowerKwc(installedPowerKwc);
+  if (!isGenerator || !formattedPower) {
+    return title;
+  }
+  return title.replace(
+    /^(g[ée]n[ée]rateur\s+photovolta[ïi]que)\s+[-\d\s,.]+\s*kWc/i,
+    `$1 ${formattedPower}`
+  );
+}
+
+function buildQuoteLines(sourceContext = {}, installedPowerKwc = null, options = {}) {
   const quote = sourceContext.quote || {};
   const items = Array.isArray(quote.items) ? quote.items : [];
+  const section = String(options.section || "main").toLowerCase();
 
   const normalizeDescription = (value) => {
     const normalized = String(value || "").replace(/\s+/g, " ").trim();
@@ -903,7 +971,8 @@ function buildQuoteLines(sourceContext = {}) {
   };
 
   return items
-    .filter((item) => item?.notice !== true && Number(item?.quantity || 0) > 0)
+    .filter((item) => section === "battery" ? isBatteryQuoteLineV1(item) : !isBatteryQuoteLineV1(item))
+    .filter((item) => item?.notice === true || Number(item?.quantity || 0) > 0)
     .map((item, index) => {
       const catalogMeta = item?.catalogProductMeta && typeof item.catalogProductMeta === "object"
         ? item.catalogProductMeta
@@ -917,27 +986,39 @@ function buildQuoteLines(sourceContext = {}) {
       const lineTotalTtc = Math.max(0, lineTotalHt) * (1 + (Math.max(0, vatRate) / 100));
       const documentDownloadUrl = normalizeDocumentDownloadUrl(
         sanitizeNullableText(
-          catalogMeta.publicUrl || item.publicUrl || catalogMeta.datasheetUrl || item.datasheetUrl,
+          catalogMeta.publicUrl
+          || item.publicUrl
+          || catalogMeta.datasheetUrl
+          || item.datasheetUrl
+          || catalogMeta.downloadUrl
+          || item.downloadUrl
+          || "",
           ""
         )
       );
       return {
-      lineNumber: index + 1,
-      title: sanitizeNullableText(item.designation, "Prestation"),
-      description: normalizeDescription(item.description),
-      reference: sanitizeNullableText(item.reference, ""),
-      quantity,
-      quantityLabel: formatNumberFr(quantity, 0),
-      unit: sanitizeNullableText(item.unit, "u"),
-      unitPrice: formatCurrencyFr(unitPriceHt),
-      vatRate,
-      vatRateLabel: formatVatRateFr(vatRate),
-      totalExcludingTax: formatCurrencyFr(lineTotalHt),
-      totalIncludingTax: formatCurrencyFr(lineTotalTtc),
-      imageUrl: normalizeAbsoluteUrl(sanitizeNullableText(catalogMeta.photoUrl || item.photoUrl, "")),
-      datasheetUrl: documentDownloadUrl,
-      guarantees: [],
-      bullets: []
+        lineNumber: index + 1,
+        title: buildGeneratorTitleV1(item, installedPowerKwc),
+        description: normalizeDescription(item.description),
+        reference: sanitizeNullableText(item.reference, ""),
+        lineType: sanitizeNullableText(item.lineType, "catalog_product"),
+        notice: item?.notice === true,
+        selectedProductId: sanitizeNullableText(item.selectedProductId, ""),
+        productFamily: sanitizeNullableText(item.productFamily || catalogMeta.family, ""),
+        catalogProductMeta: catalogMeta,
+        quantity,
+        quantityLabel: formatNumberFr(quantity, 0),
+        unit: sanitizeNullableText(item.unit, "u"),
+        unitPrice: formatCurrencyFr(unitPriceHt),
+        vatRate,
+        vatRateLabel: formatVatRateFr(vatRate),
+        totalExcludingTax: formatCurrencyFr(lineTotalHt),
+        totalIncludingTax: formatCurrencyFr(lineTotalTtc),
+        imageUrl: normalizeAbsoluteUrl(sanitizeNullableText(catalogMeta.photoUrl || item.photoUrl, "")),
+        datasheetUrl: documentDownloadUrl,
+        publicUrl: documentDownloadUrl,
+        guarantees: [],
+        bullets: []
       };
     });
 }
@@ -953,54 +1034,267 @@ function getEquipmentWarrantyLabel(title = "") {
   return "10 ans";
 }
 
-function buildEquipment(sourceContext = {}) {
-  const items = buildQuoteLines(sourceContext);
+function buildEquipment(sourceContext = {}, installedPowerKwc = null, options = {}) {
+  const includeBatteryEquipment = options.includeBatteryEquipment === true;
+  const items = includeBatteryEquipment
+    ? [
+        ...buildQuoteLines(sourceContext, installedPowerKwc, { section: "main" }),
+        ...buildQuoteLines(sourceContext, installedPowerKwc, { section: "battery" })
+      ]
+    : buildQuoteLines(sourceContext, installedPowerKwc, { section: "main" });
+  const rawQuoteItems = Array.isArray(sourceContext?.quote?.items) ? sourceContext.quote.items : [];
+  const catalogById = new Map(
+    (Array.isArray(sourceContext?.productCatalog) ? sourceContext.productCatalog : [])
+      .map((item) => [String(item?.productId || item?.id || "").trim(), item])
+      .filter(([key]) => Boolean(key))
+  );
+  const mandatoryProductIds = new Set([
+    "coffret-150a-protection-batterie-cable-de-puissance-cable-communication",
+    "smart-load-deye"
+  ]);
   const normalizeEquipmentText = (value) => String(value || "")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase();
+  const resolveCatalogMeta = (item) => {
+    const productId = String(item?.catalogProductMeta?.productId || item?.selectedProductId || item?.reference || "").trim();
+    const catalogItem = productId ? catalogById.get(productId) : null;
+    return catalogItem && typeof catalogItem === "object"
+      ? {
+          ...catalogItem,
+          ...(item?.catalogProductMeta && typeof item.catalogProductMeta === "object" ? item.catalogProductMeta : {}),
+          productId: String(catalogItem?.productId || item?.catalogProductMeta?.productId || item?.selectedProductId || "").trim()
+        }
+      : (item?.catalogProductMeta && typeof item.catalogProductMeta === "object" ? item.catalogProductMeta : {});
+  };
 
   const isAllowedMainEquipment = (item) => {
+    if (item?.notice === true || String(item?.lineType || "").toLowerCase() === "comment") {
+      return false;
+    }
+    const structuredQuoteSection = String(item?.quoteSection || item?.catalogProductMeta?.quoteSection || "").trim().toUpperCase();
+    const structuredFamily = String(item?.catalogProductMeta?.structuredFamily || item?.catalogProductMeta?.family || item?.productFamily || "").trim().toUpperCase();
+    if (structuredQuoteSection === "BATTERY" || structuredFamily === "BATTERIE" || structuredFamily === "BATTERY") {
+      return true;
+    }
     const title = normalizeEquipmentText(item?.title);
     const description = normalizeEquipmentText(item?.description);
     const reference = normalizeEquipmentText(item?.reference);
+    const family = normalizeEquipmentText(item?.group || item?.productFamily || item?.catalogProductMeta?.family || "");
     const haystack = `${title} ${description} ${reference}`;
 
-    const isService = /pose|prestation|service|consommable|administrat|livraison|mise en service/.test(haystack);
+    if (/installation\s*evolutive|evolutive\s*vers\s*le\s*stockage|ajout\s*ulterieur\s*d\s*une\s*batterie/.test(haystack)) {
+      return false;
+    }
+
+    const isStructureHardware = /structure|fixation/.test(`${haystack} ${family}`);
+    const isService = /prestation|service|consommable|administrat|livraison|mise en service/.test(haystack)
+      || (/pose/.test(haystack) && !isStructureHardware);
     const isSerenityPack = /pack\s*serenit|serenit/.test(haystack);
     if (isService || isSerenityPack) {
       return false;
     }
 
-    // Keep only requested core hardware in "ÉQUIPEMENTS PRINCIPAUX".
-    return /panneau|onduleur|coffret|structure|smart\s*load|150a/.test(haystack);
+    // Keep requested core hardware in "ÉQUIPEMENTS PRINCIPAUX".
+    return /panneau|module|onduleur|inverter|coffret|protection|parafoudre|structure|fixation|smart\s*load|150a/.test(`${haystack} ${family}`);
   };
 
-  return items
+  const resolveEquipmentImageUrl = (item) => {
+    const byLine = sanitizeNullableText(item?.imageUrl || "", "");
+    if (byLine) {
+      return normalizeAbsoluteUrl(byLine);
+    }
+    const catalogMeta = resolveCatalogMeta(item);
+    const productId = String(catalogMeta?.productId || item?.selectedProductId || item?.reference || "").trim();
+    const catalogItem = productId ? catalogById.get(productId) : null;
+    const mainPhoto = catalogItem?.mainPhoto;
+    const candidate = mainPhoto?.url
+      || mainPhoto?.sourceUrl
+      || catalogItem?.mainPhotoUrl
+      || catalogItem?.photoUrl
+      || catalogMeta?.photoUrl
+      || item?.photoUrl
+      || "";
+    const normalizedCandidate = normalizeAbsoluteUrl(sanitizeNullableText(candidate, ""));
+    if (normalizedCandidate) {
+      return normalizedCandidate;
+    }
+    // Stable fallback to existing backend image route when catalog metadata is sparse.
+    if (productId) {
+      return normalizeAbsoluteUrl(`/api/products/v1/${String(productId).trim().toLowerCase()}/images/main.webp`);
+    }
+    return "";
+  };
+
+  const existingIds = new Set(
+    items
+      .map((entry) => String(entry?.selectedProductId || "").trim().toLowerCase())
+      .filter(Boolean)
+  );
+
+  const isCatalogBatteryProduct = (line = {}) => {
+    const productId = String(line?.selectedProductId || line?.catalogProductMeta?.productId || "").trim();
+    const catalogItem = productId ? catalogById.get(productId) : null;
+    const quoteSection = String(catalogItem?.quoteSection || line?.quoteSection || line?.catalogProductMeta?.quoteSection || "").trim().toUpperCase();
+    const family = String(catalogItem?.family || catalogItem?.productFamily || line?.catalogProductMeta?.family || line?.productFamily || "").trim().toUpperCase();
+    return quoteSection === "BATTERY" || family === "BATTERIE" || family === "BATTERY";
+  };
+
+  const mapRawEquipmentLine = (line) => {
+    const catalogMeta = resolveCatalogMeta(line);
+    const quantity = Number(line?.quantity || 0);
+    return {
+      title: sanitizeNullableText(line?.designation || catalogMeta?.designation, "Prestation"),
+      description: sanitizeNullableText(line?.description || catalogMeta?.description, ""),
+      reference: sanitizeNullableText(line?.reference || catalogMeta?.internalReference || catalogMeta?.supplierReference, ""),
+      selectedProductId: sanitizeNullableText(line?.selectedProductId || catalogMeta?.productId, ""),
+      productFamily: sanitizeNullableText(line?.productFamily || catalogMeta?.productFamily || catalogMeta?.family, ""),
+      quoteSection: sanitizeNullableText(line?.quoteSection || catalogMeta?.quoteSection, ""),
+      catalogProductMeta: catalogMeta,
+      quantity,
+      imageUrl: normalizeAbsoluteUrl(sanitizeNullableText(catalogMeta?.photoUrl || catalogMeta?.mainPhotoUrl || line?.photoUrl, "")),
+      datasheetUrl: normalizeDocumentDownloadUrl(
+        sanitizeNullableText(
+          catalogMeta?.publicUrl
+          || line?.publicUrl
+          || catalogMeta?.datasheetUrl
+          || line?.datasheetUrl,
+          ""
+        )
+      ),
+      publicUrl: normalizeDocumentDownloadUrl(
+        sanitizeNullableText(
+          line?.publicUrl
+          || line?.datasheetUrl
+          || catalogMeta?.publicUrl
+          || catalogMeta?.datasheetUrl,
+          ""
+        )
+      )
+    };
+  };
+
+  const batteryCatalogFallbackItems = includeBatteryEquipment
+    ? rawQuoteItems
+        .filter((line) => line?.notice !== true)
+        .filter((line) => isCatalogBatteryProduct(line))
+        .filter((line) => {
+          const selectedProductId = String(line?.selectedProductId || line?.catalogProductMeta?.productId || "").trim().toLowerCase();
+          return selectedProductId && !existingIds.has(selectedProductId);
+        })
+        .map(mapRawEquipmentLine)
+    : [];
+
+  const mandatoryFallbackItems = rawQuoteItems
+    .filter((line) => line?.notice !== true)
+    .filter((line) => {
+      if (!includeBatteryEquipment && isBatteryQuoteLineV1(line)) {
+        return false;
+      }
+      const selectedProductId = String(line?.selectedProductId || "").trim().toLowerCase();
+      const blob = normalizeEquipmentText(`${line?.designation || ""} ${line?.description || ""} ${line?.reference || ""}`);
+      const isMandatoryById = selectedProductId && mandatoryProductIds.has(selectedProductId);
+      const isMandatoryByText = /smart\s*load|coffret\s*150\s*a|150\s*a/.test(blob);
+      if (!(isMandatoryById || isMandatoryByText)) {
+        return false;
+      }
+      if (selectedProductId && existingIds.has(selectedProductId)) {
+        return false;
+      }
+      return true;
+    })
+    .map(mapRawEquipmentLine);
+
+  const equipmentCandidates = [...items, ...batteryCatalogFallbackItems, ...mandatoryFallbackItems];
+
+  return equipmentCandidates
     .filter((item) => isAllowedMainEquipment(item))
-    .map((item) => ({
-    name: item.title,
-    reference: item.reference,
-    quantity: item.quantity,
-    warranty: getEquipmentWarrantyLabel(item.title),
-    imageUrl: normalizeAbsoluteUrl(sanitizeNullableText(item.imageUrl, "")),
-    datasheetUrl: normalizeDocumentDownloadUrl(sanitizeNullableText(item.datasheetUrl, "")),
-    characteristics: sanitizeNullableText(item.description, ""),
-    group: "equipment",
-    hasRealProductVisual: /panneau|onduleur|coffret|structure|batter/i.test(item.title)
-  }));
+    .map((item) => {
+      const catalogMeta = resolveCatalogMeta(item);
+      return {
+        name: item.title,
+        reference: item.reference,
+        quantity: item.quantity,
+        warranty: getEquipmentWarrantyLabel(item.title),
+        imageUrl: resolveEquipmentImageUrl({
+          ...item,
+          catalogProductMeta: catalogMeta
+        }),
+        datasheetUrl: normalizeDocumentDownloadUrl(sanitizeNullableText(
+          item.datasheetUrl
+          || item.publicUrl
+          || catalogMeta?.datasheetUrl
+          || catalogMeta?.publicUrl
+          || catalogMeta?.downloadUrl,
+          ""
+        )),
+        publicUrl: normalizeDocumentDownloadUrl(sanitizeNullableText(
+          item.publicUrl
+          || item.datasheetUrl
+          || catalogMeta?.publicUrl
+          || catalogMeta?.datasheetUrl
+          || catalogMeta?.downloadUrl,
+          ""
+        )),
+        characteristics: sanitizeNullableText(item.description, ""),
+        group: "equipment",
+        hasRealProductVisual: String(item?.quoteSection || catalogMeta?.quoteSection || "").trim().toUpperCase() === "BATTERY"
+          || String(catalogMeta?.family || item?.productFamily || "").trim().toUpperCase() === "BATTERIE"
+          || /panneau|module|onduleur|inverter|coffret|protection|parafoudre|structure|fixation|batter|smart\s*load/i.test(item.title)
+      };
+    })
+    .filter((item) => Boolean(String(item.datasheetUrl || item.publicUrl || "").trim()));
+}
+
+function normalizeQuoteSectionsFromCatalogV1(quote = {}, productCatalog = []) {
+  const catalogById = new Map(
+    (Array.isArray(productCatalog) ? productCatalog : [])
+      .map((product) => [String(product?.productId || product?.id || "").trim(), product])
+      .filter(([key]) => Boolean(key))
+  );
+  const items = (Array.isArray(quote?.items) ? quote.items : []).map((item) => {
+    const selectedProductId = String(item?.selectedProductId || item?.catalogProductMeta?.productId || "").trim();
+    const product = selectedProductId ? catalogById.get(selectedProductId) : null;
+    const quoteSection = String(product?.quoteSection || item?.quoteSection || item?.catalogProductMeta?.quoteSection || "").trim().toUpperCase();
+    const family = String(product?.family || product?.productFamily || item?.catalogProductMeta?.family || item?.productFamily || "").trim().toUpperCase();
+    if (quoteSection !== "BATTERY" && family !== "BATTERIE" && family !== "BATTERY") {
+      return item;
+    }
+    return {
+      ...item,
+      productFamily: "battery",
+      quoteSection: "BATTERY",
+      vatRate: 20,
+      independentOption: true,
+      catalogProductMeta: {
+        ...(product && typeof product === "object" ? product : {}),
+        ...(item?.catalogProductMeta && typeof item.catalogProductMeta === "object" ? item.catalogProductMeta : {}),
+        productId: selectedProductId,
+        quoteSection: "BATTERY",
+        family: "BATTERIE",
+        independentOption: true
+      }
+    };
+  });
+  return {
+    ...(quote && typeof quote === "object" ? quote : {}),
+    items
+  };
 }
 
 export function buildSctdPdfViewModel(sourceContext = {}, options = {}) {
+  const requestedDocumentType = String(options.documentType || "full-report").trim().toLowerCase();
+  const isBatteryQuoteDocument = requestedDocumentType === "quote-battery";
+  const isSolarQuoteDocument = requestedDocumentType === "quote-solar";
+  const includeStorageQuoteAfterSolar = !isBatteryQuoteDocument;
   const client = sourceContext.client || {};
   const branding = sourceContext.branding || {};
   const production = sourceContext.production || {};
-  const quote = sourceContext.quote || {};
+  const quote = normalizeQuoteSectionsFromCatalogV1(sourceContext.quote || {}, sourceContext.productCatalog || []);
   const profitability = sourceContext.profitability || sourceContext.finance?.summary || {};
   const layoutState = sourceContext.layoutState || {};
   const capture = sourceContext.capture || {};
   const roofs = Array.isArray(sourceContext.productionRoofs) ? sourceContext.productionRoofs : [];
-  const quoteLines = buildQuoteLines(sourceContext);
   const coherence = buildSourceCoherence(sourceContext);
   const allowIncoherentPdf = sourceContext?.allowIncoherentPdf === true;
   const phaseCompatibility = validateElectricalPhaseCompatibility(sourceContext);
@@ -1031,7 +1325,6 @@ export function buildSctdPdfViewModel(sourceContext = {}, options = {}) {
     ensureCoherenceOrThrow(coherence);
   }
   const coherent = coherence.resolved || {};
-  const equipment = buildEquipment(sourceContext);
   const financeProjection = Array.isArray(sourceContext.profitabilityYearly)
     ? sourceContext.profitabilityYearly
     : (Array.isArray(sourceContext.finance?.yearly) ? sourceContext.finance.yearly : []);
@@ -1057,9 +1350,30 @@ export function buildSctdPdfViewModel(sourceContext = {}, options = {}) {
   const roofMetaSource = sourceContext.roofMeta || sourceContext.project?.roofMeta || {};
   const coherentClientName = sanitizeNullableText(coherent.clientFullName?.value, "");
   const coherentAddress = normalizeFrenchAddress(sanitizeNullableText(coherent.siteAddress?.value, ""));
+  const resolvedClientAddress = splitFrenchAddressParts(
+    coherentAddress || client.street || client.address,
+    client.postcode || client.postalCode,
+    client.city
+  );
   const coherentPanelCount = safeNumber(coherent.panelCount?.value);
   const coherentPanelPowerW = safeNumber(coherent.panelPowerW?.value);
   const coherentPowerKwc = safeNumber(coherent.powerKwc?.value);
+  const pdfInstalledPowerKwc = coherentPowerKwc
+    ?? safeNumber(production.installedPowerKwp)
+    ?? computeInstalledPowerKwc(coherentPanelCount, coherentPanelPowerW);
+  const quoteSet = buildIndependentQuoteSetV1(quote);
+  const quoteLines = buildQuoteLines({ ...sourceContext, quote: quoteSet.mainQuote }, pdfInstalledPowerKwc, { section: "main" });
+  const storageQuoteLines = quoteSet.batteryQuote
+    ? buildQuoteLines({ ...sourceContext, quote: quoteSet.batteryQuote }, pdfInstalledPowerKwc, { section: "battery" })
+    : [];
+  const mainQuoteTotals = calculateQuoteSectionTotalsV1(quoteSet.mainQuote.items);
+  const storageQuoteTotals = quoteSet.batteryQuote ? calculateQuoteSectionTotalsV1(quoteSet.batteryQuote.items) : null;
+  const storageQuoteWillBeGenerated = storageQuoteLines.length > 0
+    && sourceContext?.requestedModules?.storageQuote !== false
+    && !isBatteryQuoteDocument;
+  const equipment = buildEquipment({ ...sourceContext, quote }, pdfInstalledPowerKwc, {
+    includeBatteryEquipment: storageQuoteWillBeGenerated
+  });
   const coherentAnnualKwh = safeNumber(coherent.annualKwh?.value);
   const coherentBattery = coherence?.resolved?.batteryIncluded?.value === true;
   const representativeRoof = roofs.find((roof) => hasText(roof?.orientationLabel) || hasText(roof?.tiltLabel)) || null;
@@ -1072,8 +1386,10 @@ export function buildSctdPdfViewModel(sourceContext = {}, options = {}) {
   const annualConsumptionForPdf = safeNumber(client.annualConsumptionKwh) ?? 0;
   const financeAllowedByConsumption = sourceContext?.financeAllowedByConsumption !== false && annualConsumptionForPdf > 0;
   const includeFinancialStudy = financeAllowedByConsumption && financeRequestedInOptions;
-  const configuredElectricityPriceForPdf = safeNumber(sourceContext?.applicationState?.financialData?.clientConsumption?.electricityPriceEuroPerKwh)
-    ?? safeNumber(profitability.electricityPriceEuroPerKwh)
+  const configuredElectricityPriceForPdf = parseLocalizedDecimal(sourceContext?.applicationState?.financialData?.clientConsumption?.electricityPriceEuroPerKwh)
+    ?? parseLocalizedDecimal(sourceContext?.production?.assumptions?.electricityPriceEuroPerKwh)
+    ?? parseLocalizedDecimal(sourceContext?.production?.assumptions?.priceEuroPerKwh)
+    ?? parseLocalizedDecimal(profitability.electricityPriceEuroPerKwh)
     ?? 0;
   const electricityPriceForPdf = configuredElectricityPriceForPdf > 0 ? configuredElectricityPriceForPdf : 0.24;
   const firstProjectionRow = Array.isArray(financeProjection) && financeProjection.length ? financeProjection[0] : null;
@@ -1094,6 +1410,7 @@ export function buildSctdPdfViewModel(sourceContext = {}, options = {}) {
   const annualSavingEuroFromProductionOnly = annualProductionForPdf > 0 && electricityPriceForPdf > 0
     ? annualProductionForPdf * electricityPriceForPdf
     : null;
+  const projectSummaryEstimatedAnnualSavingEuro = annualSavingEuroFromProductionOnly;
   const annualSavingEuro = includeFinancialStudy
     ? (annualSavingEuroFromFinancialAnalysis ?? annualSavingEuroFromProductionOnly)
     : annualSavingEuroFromProductionOnly;
@@ -1107,8 +1424,8 @@ export function buildSctdPdfViewModel(sourceContext = {}, options = {}) {
 
   const cover = buildSctdDocumentCoverV1({
     documentType: options.documentType || "full-report",
-    title: options.documentTitle || "Etude photovoltaique personnalisee",
-    documentLabel: options.documentLabel || options.documentTitle || "Etude photovoltaique",
+    title: options.documentTitle || (isBatteryQuoteDocument ? "DEVIS N°2 — OPTION INDÉPENDANTE DE STOCKAGE D'ÉNERGIE" : "Etude photovoltaique personnalisee"),
+    documentLabel: options.documentLabel || options.documentTitle || (isBatteryQuoteDocument ? "Option stockage d'energie" : "Etude photovoltaique"),
     client: coherentClientName || [client.firstName, client.lastName].filter(Boolean).join(" "),
     siteAddress: coherentAddress || [client.street || client.address, [client.postcode || client.postalCode, client.city].filter(Boolean).join(" ")]
       .filter(Boolean)
@@ -1184,7 +1501,17 @@ function resolveElectricalDiagramSelection(sourceContext = {}) {
     || isModuleEnabledByAnyKey(sourceContext?.layoutState?.reportOptions, aliases)
   );
 }
-  const annexes = [];
+  const sourceAnnexes = Array.isArray(sourceContext?.annexes) ? sourceContext.annexes : [];
+  const annexes = sourceAnnexes
+    .map((item, index) => ({
+      type: "image",
+      title: sanitizeNullableText(item?.title, `Annexe ${index + 1}`),
+      imageUrl: sanitizeNullableText(item?.imageUrl || item?.url, ""),
+      missingReason: sanitizeNullableText(item?.missingReason, "")
+    }))
+    .filter((item) => item.imageUrl)
+    .filter((item) => !/sch[eé]ma unifilaire/i.test(item.title));
+
   const includeElectricalDiagramModule = resolveElectricalDiagramSelection(sourceContext);
   const singleLineState = sourceContext?.layoutState?.singleLineDiagramV1 || {};
   const rawSvgMarkup = sanitizeNullableText(singleLineState?.svgMarkup, "");
@@ -1198,22 +1525,35 @@ function resolveElectricalDiagramSelection(sourceContext = {}) {
   const electricalDiagramImageUrl = hasForbiddenPlaceholder
     ? ""
     : sanitizeNullableText(electricalDiagramSvgUrl || singleLineState?.pngDataUrl || fallbackSchemaImageUrl, "");
-
-  if (includeElectricalDiagramModule) {
-    annexes.push({
-      type: "image",
-      title: "Schéma unifilaire électrique professionnel (PDF)",
-      imageUrl: electricalDiagramImageUrl,
-      missingReason: electricalDiagramImageUrl
-        ? ""
-        : "Schéma non disponible: la génération automatique a échoué (API Digital Twin indisponible ou données techniques incomplètes). Régénérez le schéma depuis l'étude puis relancez le PDF."
-    });
-  }
+  const electricalDiagramClientName = sanitizeNullableText(
+    coherentClientName || [client.firstName, client.lastName].filter(Boolean).join(" "),
+    "Client à renseigner"
+  );
+  const electricalDiagramAddressStreet = sanitizeNullableText(
+    resolvedClientAddress.street || normalizeFrenchAddress(sanitizeNullableText(coherentAddress || client.street || client.address, "")),
+    ""
+  );
+  const electricalDiagramAddressLine = sanitizeNullableText(
+    [electricalDiagramAddressStreet, resolvedClientAddress.postalCode, resolvedClientAddress.city]
+      .filter(Boolean)
+      .join(" "),
+    electricalDiagramAddressStreet
+  );
+  const electricalDiagram = {
+    enabled: includeElectricalDiagramModule,
+    title: "Schéma unifilaire électrique professionnel",
+    imageUrl: electricalDiagramImageUrl,
+    missingReason: electricalDiagramImageUrl
+      ? ""
+      : "Schéma non disponible: la génération automatique a échoué (API Digital Twin indisponible ou données techniques incomplètes). Régénérez le schéma depuis l'étude puis relancez le PDF.",
+    clientName: electricalDiagramClientName,
+    clientAddress: electricalDiagramAddressLine
+  };
 
   return {
     document: {
       type: options.documentType || "full-report",
-      title: options.documentTitle || "Étude photovoltaïque personnalisée",
+      title: options.documentTitle || (isBatteryQuoteDocument ? "DEVIS N°2 — OPTION INDÉPENDANTE DE STOCKAGE D'ÉNERGIE" : "Étude photovoltaïque personnalisée"),
       reference: sanitizeNullableText(quote.reference || sourceContext.applicationState?.projectReference, "SCTD"),
       generatedAt: new Date().toISOString(),
       language: "fr-FR"
@@ -1238,16 +1578,19 @@ function resolveElectricalDiagramSelection(sourceContext = {}) {
       fullName: sanitizeNullableText(coherentClientName || [client.firstName, client.lastName].filter(Boolean).join(" "), "Client à renseigner"),
       phone: sanitizeNullableText(client.phone, ""),
       email: sanitizeNullableText(client.email, ""),
-      address: normalizeFrenchAddress(sanitizeNullableText(coherentAddress || client.street || client.address, "")),
-      postalCode: sanitizeNullableText(client.postcode || client.postalCode, ""),
-      city: sanitizeNullableText(client.city, "")
+      address: sanitizeNullableText(
+        resolvedClientAddress.street || normalizeFrenchAddress(sanitizeNullableText(coherentAddress || client.street || client.address, "")),
+        ""
+      ),
+      postalCode: sanitizeNullableText(resolvedClientAddress.postalCode, ""),
+      city: sanitizeNullableText(resolvedClientAddress.city, "")
     },
     project: {
       reference: sanitizeNullableText(quote.reference || sourceContext.applicationState?.projectReference, "SCTD"),
       installationType: sanitizeNullableText(coherentBattery ? "Photovoltaïque avec stockage" : "Photovoltaïque", "Photovoltaïque"),
       batteryIncluded: coherentBattery,
       batteryCapacityKwh: safeNumber(sourceContext.applicationState?.financialData?.battery?.capacityKwh),
-      powerKwc: formatPowerKwc(coherentPowerKwc ?? computeInstalledPowerKwc(coherentPanelCount, coherentPanelPowerW) ?? production.installedPowerKwp),
+      powerKwc: formatPowerKwc(pdfInstalledPowerKwc),
       panelCount: coherentPanelCount ?? safeNumber(production.panelCount),
       roofCount: safeNumber(production.roofCount),
       orientation: sanitizeNullableText(roofMetaSource.orientationLabel || representativeRoof?.orientationLabel, ""),
@@ -1271,16 +1614,32 @@ function resolveElectricalDiagramSelection(sourceContext = {}) {
       selfConsumptionRate: formatPercentFr(selfConsumptionRatePercent, 1),
       autonomyRate: formatPercentFr(autonomyRatePercent, 1),
       annualSavings: formatCurrencyFr(annualSavingEuro),
+      summaryEstimatedAnnualSavings: formatCurrencyFr(projectSummaryEstimatedAnnualSavingEuro),
       showFinancialIndicators: includeFinancialStudy || hasPositiveNumber(selfConsumptionRatePercent) || hasPositiveNumber(autonomyRatePercent),
       monthly: monthlyRoundedForDisplay,
       charts: hasMonthlyValues(monthlyRoundedForDisplay)
         ? [{ title: "Courbe de production mensuelle", svg: makeMonthlyChartSvg(monthlyRoundedForDisplay) }]
         : [],
+      roofs: roofs.map((roof, index) => ({
+        roofLabel: sanitizeNullableText(roof.name || roof.roofId, `Toiture ${index + 1}`),
+        panelCount: Number(roof.panelCount || 0),
+        powerKwc: formatPowerKwc(roof.installedPowerKwp || 0),
+        orientation: sanitizeNullableText(roof.orientationLabel, "-"),
+        slope: sanitizeNullableText(roof.tiltLabel, "-"),
+        specificYield: Number.isFinite(Number(roof.specificYieldKwhPerKwp)) && Number(roof.specificYieldKwhPerKwp) > 0
+          ? `${formatNumberFr(Math.round(Number(roof.specificYieldKwhPerKwp)), 0)} kWh/kWc/an`
+          : "-",
+        annualKwh: Number.isFinite(Number(roof.annualProductionKwh)) && Number(roof.annualProductionKwh) > 0
+          ? `${formatNumberFr(Math.round(Number(roof.annualProductionKwh)), 0)} kWh/an`
+          : "-",
+        warning: sanitizeNullableText(roof.warning, "")
+      })),
       annualFromMonthlyRaw: Number(annualFromMonthlyRaw.toFixed(3)),
       roundingNote: "Un écart de quelques kWh peut provenir de l'arrondi mensuel.",
       assumptions: {
         lossesPercent: safeNumber(sourceContext.applicationState?.financialData?.assumptions?.annualPanelDegradationPercent),
         electricityPriceEuroPerKwh: safeNumber(sourceContext.applicationState?.financialData?.clientConsumption?.electricityPriceEuroPerKwh)
+          ?? electricityPriceForPdf
       }
     },
     equipment,
@@ -1304,10 +1663,11 @@ function resolveElectricalDiagramSelection(sourceContext = {}) {
       date: formatDateFr(coherent.documentDate?.value || quote.date),
       validUntil: sanitizeNullableText(sourceContext.quoteValidityDate, "30 jours"),
       lines: quoteLines,
-      subtotalExcludingTax: formatCurrencyFr(coherent.totalHt?.value ?? quote.totals?.totalHt),
-      taxAmount: formatCurrencyFr(coherent.totalVat?.value ?? quote.totals?.totalVat),
-      totalIncludingTax: formatCurrencyFr(coherent.totalTtc?.value ?? quote.totals?.totalTtc),
-      paymentSchedule: allocatePaymentSchedule(coherent.totalTtc?.value ?? quote.totals?.totalTtc, [30, 50, 20]),
+      subtotalExcludingTax: formatCurrencyFr(mainQuoteTotals.totalHt),
+      taxAmount: formatCurrencyFr(mainQuoteTotals.totalVat),
+      totalIncludingTax: formatCurrencyFr(mainQuoteTotals.totalTtc),
+      paymentSchedule: buildPaymentScheduleFromTermsV1(mainQuoteTotals.totalTtc, resolveSharedQuotePaymentTermsV1(quote)),
+      paymentTerms: resolveSharedQuotePaymentTermsV1(quote),
       notes: [],
       guarantees: [
         "Garantie produit : 15 ans",
@@ -1324,18 +1684,40 @@ function resolveElectricalDiagramSelection(sourceContext = {}) {
       hasTerms: termsPlain.length > 30,
       hasWithdrawalForm: withdrawalPlain.length > 30
     },
+    storageQuote: {
+      enabled: (isBatteryQuoteDocument || includeStorageQuoteAfterSolar) && storageQuoteLines.length > 0,
+      number: sanitizeNullableText(quoteSet.batteryQuote?.reference, `${quote.reference || "SCTD"}-BAT`),
+      title: sanitizeNullableText(quoteSet.batteryQuote?.title, "DEVIS N°2 — OPTION INDÉPENDANTE DE STOCKAGE D'ÉNERGIE"),
+      subtitle: "Batterie + protections + installation + mise en service",
+      date: formatDateFr(coherent.documentDate?.value || quote.date),
+      validUntil: sanitizeNullableText(sourceContext.quoteValidityDate, "30 jours"),
+      lines: storageQuoteLines,
+      subtotalExcludingTax: formatCurrencyFr(storageQuoteTotals?.totalHt || 0),
+      taxAmount: formatCurrencyFr(storageQuoteTotals?.totalVat || 0),
+      totalIncludingTax: formatCurrencyFr(storageQuoteTotals?.totalTtc || 0),
+      paymentSchedule: buildPaymentScheduleFromTermsV1(storageQuoteTotals?.totalTtc || 0, resolveSharedQuotePaymentTermsV1(quote)),
+      paymentTerms: resolveSharedQuotePaymentTermsV1(quote),
+      vatRate: 20,
+      status: sanitizeNullableText(quoteSet.batteryQuote?.status, "draft"),
+      independentOption: true
+    },
+    quoteSplitTotals: quoteSet.totals,
+    electricalDiagram,
     annexes,
     financeAllowedByConsumption: includeFinancialStudy,
     modules: {
-      cover: cover.enabled === true,
-      company: true,
-      summary: Boolean(client.firstName || client.lastName || annualKwh || quoteLines.length),
-      layout: panelLayout.enabled,
-      production: annualKwh > 0 || hasMonthlyValues(production.monthlyProductionKwh),
-      equipment: equipment.length > 0,
-      finance: includeFinancialStudy,
-      quote: quoteLines.length > 0,
-      annexes: annexes.length > 0
+      cover: !isBatteryQuoteDocument && !isSolarQuoteDocument && cover.enabled === true,
+      company: !isBatteryQuoteDocument && !isSolarQuoteDocument,
+      summary: !isBatteryQuoteDocument && !isSolarQuoteDocument && Boolean(client.firstName || client.lastName || annualKwh || quoteLines.length),
+      layout: !isBatteryQuoteDocument && !isSolarQuoteDocument && panelLayout.enabled,
+      production: !isBatteryQuoteDocument && !isSolarQuoteDocument && (annualKwh > 0 || hasMonthlyValues(production.monthlyProductionKwh)),
+      // TEMP: schéma unifilaire neutralisé dans le PDF client (rendu non validé) — cf. mission rescue 20260814. Onglet Schéma unifilaire non affecté.
+      electricalDiagram: false,
+      equipment: !isBatteryQuoteDocument && !isSolarQuoteDocument && equipment.length > 0,
+      finance: !isBatteryQuoteDocument && !isSolarQuoteDocument && includeFinancialStudy,
+      quote: !isBatteryQuoteDocument && quoteLines.length > 0,
+      storageQuote: (isBatteryQuoteDocument || includeStorageQuoteAfterSolar) && storageQuoteLines.length > 0,
+      annexes: !isBatteryQuoteDocument && !isSolarQuoteDocument && annexes.length > 0
     },
     formatted: {
       formatCurrencyFr,
@@ -1881,7 +2263,45 @@ export function validateElectricalPhaseCompatibility(sourceContext = {}) {
   };
 }
 
-function allocatePaymentSchedule(totalTtc, percentages = [30, 50, 20]) {
+function resolveSharedQuotePaymentTermsV1(quote = {}) {
+  const source = quote?.paymentTerms && typeof quote.paymentTerms === "object" ? quote.paymentTerms : {};
+  const schedule = Array.isArray(quote?.paymentSchedule) ? quote.paymentSchedule : [];
+  const explicitPercentages = Array.isArray(source.percentages)
+    ? source.percentages
+    : [source.depositPercent, source.deliveryPercent, source.balancePercent];
+  const schedulePercentages = schedule.map((item) => Number(item?.percent)).filter((value) => Number.isFinite(value) && value >= 0);
+  const percentages = explicitPercentages.filter((value) => Number.isFinite(Number(value))).length === 3
+    ? explicitPercentages.map((value) => Number(value))
+    : (schedulePercentages.length === 3 ? schedulePercentages : [30, 50, 20]);
+  const labels = Array.isArray(source.labels) && source.labels.length === 3
+    ? source.labels.map((label) => sanitizeNullableText(label, ""))
+    : (schedule.length === 3
+      ? schedule.map((item) => sanitizeNullableText(item?.label, ""))
+      : [
+          `Acompte ${percentages[0]}% à la commande`,
+          `Acompte ${percentages[1]}% à la livraison`,
+          `${percentages[2]}% résiduel en fin de pose`
+        ]);
+  return {
+    percentages,
+    labels,
+    paymentMethod: sanitizeNullableText(source.paymentMethod || quote?.paymentMethod, "chèque ou virement bancaire"),
+    balanceTerms: sanitizeNullableText(source.balanceTerms || quote?.balanceTerms, labels[2] || "Solde en fin de pose"),
+    source: "quote.shared_payment_terms"
+  };
+}
+
+function buildPaymentScheduleFromTermsV1(totalTtc, paymentTerms = {}) {
+  const percentages = Array.isArray(paymentTerms?.percentages) && paymentTerms.percentages.length === 3
+    ? paymentTerms.percentages
+    : [30, 50, 20];
+  const labels = Array.isArray(paymentTerms?.labels) && paymentTerms.labels.length === 3
+    ? paymentTerms.labels
+    : [];
+  return allocatePaymentSchedule(totalTtc, percentages, labels);
+}
+
+function allocatePaymentSchedule(totalTtc, percentages = [30, 50, 20], labels = []) {
   const total = Number(totalTtc);
   if (!Number.isFinite(total) || total <= 0) {
     return [];
@@ -1891,9 +2311,9 @@ function allocatePaymentSchedule(totalTtc, percentages = [30, 50, 20]) {
   const amount2 = Number((total * (p[1] / 100)).toFixed(2));
   const amount3 = Number((total - amount1 - amount2).toFixed(2));
   return [
-    { label: `Acompte ${p[0]}% à la commande`, amount: formatCurrencyFr(amount1) },
-    { label: `Acompte ${p[1]}% à la livraison`, amount: formatCurrencyFr(amount2) },
-    { label: `${p[2]}% résiduel en fin de pose`, amount: formatCurrencyFr(amount3) }
+    { label: labels[0] || `Acompte ${p[0]}% à la commande`, percent: p[0], amount: formatCurrencyFr(amount1) },
+    { label: labels[1] || `Acompte ${p[1]}% à la livraison`, percent: p[1], amount: formatCurrencyFr(amount2) },
+    { label: labels[2] || `${p[2]}% résiduel en fin de pose`, percent: p[2], amount: formatCurrencyFr(amount3) }
   ];
 }
 

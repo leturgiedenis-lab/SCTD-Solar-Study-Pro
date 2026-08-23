@@ -80,6 +80,9 @@ function normalizeQuoteRecord(rawQuote, context) {
   const withBattery = summary.withBattery === true
     || Array.isArray(rawQuote?.items) && rawQuote.items.some((item) => normalizeText(item?.designation).includes("batter"));
 
+  const isConvertieClient = normalizeText(context.workflowStatus) === "convertie";
+  const hasPdfGenerated = Boolean(context.lastPdfGeneratedAt);
+
   return {
     quoteId: rawQuote?.quoteId || rawQuote?.id || "",
     quoteNumber: rawQuote?.quoteNumber || rawQuote?.reference || "DEV",
@@ -101,6 +104,9 @@ function normalizeQuoteRecord(rawQuote, context) {
     layoutVersion: Number(summary.layoutVersion || rawQuote?.layoutVersion || 1),
     withBattery,
     dpLinked: context.dpLinked === true,
+    lastPdfGeneratedAt: context.lastPdfGeneratedAt || null,
+    archived: isConvertieClient || hasPdfGenerated,
+    archiveReason: isConvertieClient ? "Convertie" : (hasPdfGenerated ? "PDF genere" : ""),
     rawQuote,
     history: context.history || []
   };
@@ -125,9 +131,11 @@ export function createSavedQuotesWorkspace(options = {}) {
   const state = {
     loading: true,
     error: "",
+    info: "",
     rows: [],
     filteredRows: [],
     filters: {
+      query: "",
       client: "",
       number: "",
       address: "",
@@ -137,7 +145,8 @@ export function createSavedQuotesWorkspace(options = {}) {
       battery: "all",
       validatedOnly: false,
       dpLink: "all",
-      includeDrafts: false
+      includeDrafts: false,
+      view: "active"
     }
   };
 
@@ -154,11 +163,22 @@ export function createSavedQuotesWorkspace(options = {}) {
   }
 
   function filterRows() {
+    const globalQuery = normalizeText(state.filters.query);
     const clientQuery = normalizeText(state.filters.client);
     const numberQuery = normalizeText(state.filters.number);
     const addressQuery = normalizeText(state.filters.address);
 
     state.filteredRows = state.rows.filter((row) => {
+      // Vue Actifs = dossiers pas encore classes (ni PDF genere, ni prospect Convertie).
+      // Vue Archives = uniquement les dossiers deja traites.
+      if (state.filters.view === "archived" && !row.archived) return false;
+      if (state.filters.view !== "archived" && row.archived) return false;
+
+      if (globalQuery) {
+        const searchBlob = buildQuoteSearchBlob(row);
+        if (!searchBlob.includes(globalQuery)) return false;
+      }
+
       // Brouillons inclus si : Statut=Tous, Statut=Brouillon, ou case "Afficher aussi les brouillons" cochée.
       const effectiveIncludeDrafts =
         state.filters.status === "all" ||
@@ -193,18 +213,60 @@ export function createSavedQuotesWorkspace(options = {}) {
   async function loadRows() {
     state.loading = true;
     state.error = "";
+    state.info = "";
     render();
 
     try {
-      const clientsPayload = await apiRequestJson("/api/crm/clients/v1?page=1&page_size=200&sort_by=updatedAt&sort_dir=desc");
-      const clientRows = Array.isArray(clientsPayload?.rows) ? clientsPayload.rows : [];
+      const query = normalizeText(state.filters.query);
+
+      const loadingArchived = state.filters.view === "archived";
+      const pageSize = loadingArchived ? 200 : 30;
+      const clientRows = [];
+      let page = 1;
+      let total = null;
+      while (true) {
+        const params = new URLSearchParams();
+        params.set("page", String(page));
+        params.set("page_size", String(pageSize));
+        params.set("sort_by", "updatedAt");
+        params.set("sort_dir", "desc");
+        params.set("include_archived", loadingArchived ? "true" : "false");
+        if (loadingArchived) {
+          params.set("status_filter", "CONVERTIE");
+        }
+        if (query) {
+          params.set("search", state.filters.query);
+        }
+
+        const clientsPayload = await apiRequestJson(`/api/crm/clients/v1?${params.toString()}`);
+        const rows = Array.isArray(clientsPayload?.rows) ? clientsPayload.rows : [];
+        clientRows.push(...rows);
+        total = Number.isFinite(Number(clientsPayload?.total)) ? Number(clientsPayload.total) : total;
+        if (rows.length < pageSize || (Number.isFinite(total) && clientRows.length >= total)) {
+          break;
+        }
+        page += 1;
+      }
+      if (!clientRows.length) {
+        state.rows = [];
+        state.filteredRows = [];
+        state.loading = false;
+        state.info = "Aucun devis trouvé pour cette recherche.";
+        render();
+        return;
+      }
       const quoteRows = [];
 
-      for (const clientRow of clientRows) {
-        if (!clientRow?.clientId) {
-          continue;
-        }
-        const folder = await apiRequestJson(`/api/crm/clients/v1/${encodeURIComponent(clientRow.clientId)}`);
+      const folderPayloads = await Promise.all(
+        clientRows
+          .filter((clientRow) => Boolean(clientRow?.clientId))
+          .map(async (clientRow) => ({
+            clientRow,
+            folder: await apiRequestJson(`/api/crm/clients/v1/${encodeURIComponent(clientRow.clientId)}`)
+          }))
+      );
+
+      for (const { clientRow, folder } of folderPayloads) {
         const projectState = folder?.projectState && typeof folder.projectState === "object" ? folder.projectState : {};
         const quotation = projectState?.quotation && typeof projectState.quotation === "object" ? projectState.quotation : {};
         const savedQuotes = Array.isArray(quotation.savedQuotes) ? quotation.savedQuotes : [];
@@ -214,11 +276,14 @@ export function createSavedQuotesWorkspace(options = {}) {
 
         const normalized = uniqueQuotes(mergedQuotes).map((quote) => normalizeQuoteRecord(quote, {
           clientId: folder?.clientId || clientRow.clientId,
-          projectId: folder?.projectId || quote?.projectId || "",
+          // Prioritize quote/client row project id so we reopen the exact study bound to the quote.
+          projectId: quote?.projectId || clientRow?.projectId || folder?.projectId || "",
           clientLabel: safeText(folder?.header?.fullName || clientRow.fullName || clientRow.clientReference, "Client"),
           projectReference: safeText(folder?.projectReference || clientRow.projectReference || clientRow.clientReference, "-"),
           address: safeText(folder?.header?.address || clientRow.fullAddress || clientRow.address, "-"),
           dpLinked: Boolean(projectState?.dpMairieV1 && Object.keys(projectState.dpMairieV1).length),
+          lastPdfGeneratedAt: folder?.lastPdfGeneratedAt || null,
+          workflowStatus: folder?.profile?.workflowStatus || clientRow?.status || "",
           history: savedQuotes
         }));
 
@@ -228,6 +293,9 @@ export function createSavedQuotesWorkspace(options = {}) {
       state.rows = quoteRows.sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
       filterRows();
       state.loading = false;
+      state.info = query
+        ? `${state.filteredRows.length} devis trouvé${state.filteredRows.length > 1 ? "s" : ""} pour "${state.filters.query}".`
+        : `${state.filteredRows.length} devis chargé${state.filteredRows.length > 1 ? "s" : ""}.`;
       render();
     } catch (error) {
       state.loading = false;
@@ -284,6 +352,10 @@ export function createSavedQuotesWorkspace(options = {}) {
       `${safeText(row.layoutId, "-")} V${safeText(row.layoutVersion, 1)}`
     ];
 
+    if (state.filters.view === "archived") {
+      columns.push(safeText(row.archiveReason, "-"));
+    }
+
     columns.forEach((value) => {
       const td = document.createElement("td");
       td.textContent = value;
@@ -326,6 +398,24 @@ export function createSavedQuotesWorkspace(options = {}) {
     topActions.className = "saved-quotes-top-actions";
     topActions.appendChild(createActionButton("Actualiser", "secondary-action", loadRows));
     header.appendChild(topActions);
+
+    const archiveCount = state.rows.filter((row) => row.archived).length;
+    const activeCount = state.rows.length - archiveCount;
+    const viewTabs = document.createElement("div");
+    viewTabs.className = "saved-quotes-view-tabs";
+    viewTabs.innerHTML = `
+      <button type="button" id="saved-quotes-view-active" class="${state.filters.view !== "archived" ? "primary-action" : "secondary-action"}">Actifs (${activeCount})</button>
+      <button type="button" id="saved-quotes-view-archived" class="${state.filters.view === "archived" ? "primary-action" : "secondary-action"}">Archives (${archiveCount})</button>
+    `;
+    header.appendChild(viewTabs);
+
+    const quickSearch = document.createElement("div");
+    quickSearch.className = "saved-quotes-quick-search";
+    quickSearch.innerHTML = `
+      <input id="saved-quotes-quick-search-input" type="search" placeholder="Rechercher un devis (numéro, client, projet, adresse)" value="${state.filters.query}">
+      <button id="saved-quotes-quick-search-button" type="button" class="primary-action">Rechercher</button>
+    `;
+    header.appendChild(quickSearch);
     shell.appendChild(header);
 
     if (state.loading) {
@@ -346,6 +436,13 @@ export function createSavedQuotesWorkspace(options = {}) {
       return;
     }
 
+    if (state.info) {
+      const info = document.createElement("p");
+      info.className = "saved-quotes-info-line";
+      info.textContent = state.info;
+      shell.appendChild(info);
+    }
+
     const indicators = computeIndicators(state.rows);
     const indicatorsGrid = document.createElement("div");
     indicatorsGrid.className = "saved-quotes-kpi-grid";
@@ -364,6 +461,7 @@ export function createSavedQuotesWorkspace(options = {}) {
     const years = Array.from(new Set(state.rows.map((row) => row.date ? new Date(row.date).getFullYear() : null).filter(Boolean))).sort((a, b) => b - a);
 
     filters.innerHTML = `
+      <label class="saved-quotes-filter-search"><span>Recherche devis globale</span><input id="saved-quotes-filter-query" type="text" value="${state.filters.query}" placeholder="Numero, client, projet, adresse, statut..."></label>
       <label><span>Recherche client</span><input id="saved-quotes-filter-client" type="text" value="${state.filters.client}"></label>
       <label><span>Recherche numero de devis</span><input id="saved-quotes-filter-number" type="text" value="${state.filters.number}"></label>
       <label><span>Recherche adresse</span><input id="saved-quotes-filter-address" type="text" value="${state.filters.address}"></label>
@@ -429,6 +527,7 @@ export function createSavedQuotesWorkspace(options = {}) {
           <th>Puissance</th>
           <th>Panneaux</th>
           <th>Calepinage</th>
+          ${state.filters.view === "archived" ? "<th>Motif archivage</th>" : ""}
           <th>Actions</th>
         </tr>
       </thead>
@@ -443,9 +542,11 @@ export function createSavedQuotesWorkspace(options = {}) {
     if (!state.filteredRows.length) {
       const tr = document.createElement("tr");
       const td = document.createElement("td");
-      td.colSpan = 14;
+      td.colSpan = state.filters.view === "archived" ? 15 : 14;
       td.className = "saved-quotes-empty";
-      td.textContent = "Aucun devis ne correspond aux filtres.";
+      td.textContent = state.filters.view === "archived"
+        ? "Aucun dossier archive (PDF genere ou prospect converti) ne correspond aux filtres."
+        : "Aucun devis ne correspond aux filtres.";
       tr.appendChild(td);
       tbody.appendChild(tr);
     }
@@ -454,7 +555,27 @@ export function createSavedQuotesWorkspace(options = {}) {
     shell.appendChild(tableWrap);
     pageRoot.appendChild(shell);
 
+    const quickSearchInput = pageRoot.querySelector("#saved-quotes-quick-search-input");
+    const runSearch = () => {
+      setFilter("query", quickSearchInput?.value || "");
+      loadRows();
+    };
+    pageRoot.querySelector("#saved-quotes-quick-search-button")?.addEventListener("click", runSearch);
+    quickSearchInput?.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        runSearch();
+      }
+    });
+
     pageRoot.querySelector("#saved-quotes-filter-client")?.addEventListener("input", (event) => setFilter("client", event.target.value));
+    pageRoot.querySelector("#saved-quotes-filter-query")?.addEventListener("input", (event) => {
+      setFilter("query", event.target.value);
+      const quickInput = pageRoot.querySelector("#saved-quotes-quick-search-input");
+      if (quickInput && quickInput.value !== event.target.value) {
+        quickInput.value = event.target.value;
+      }
+    });
     pageRoot.querySelector("#saved-quotes-filter-number")?.addEventListener("input", (event) => setFilter("number", event.target.value));
     pageRoot.querySelector("#saved-quotes-filter-address")?.addEventListener("input", (event) => setFilter("address", event.target.value));
     pageRoot.querySelector("#saved-quotes-filter-status")?.addEventListener("change", (event) => setFilter("status", event.target.value));
@@ -464,6 +585,14 @@ export function createSavedQuotesWorkspace(options = {}) {
     pageRoot.querySelector("#saved-quotes-filter-dp-link")?.addEventListener("change", (event) => setFilter("dpLink", event.target.value));
     pageRoot.querySelector("#saved-quotes-filter-validated-only")?.addEventListener("change", (event) => setFilter("validatedOnly", event.target.checked));
     pageRoot.querySelector("#saved-quotes-filter-include-drafts")?.addEventListener("change", (event) => setFilter("includeDrafts", event.target.checked));
+    pageRoot.querySelector("#saved-quotes-view-active")?.addEventListener("click", () => {
+      state.filters.view = "active";
+      loadRows();
+    });
+    pageRoot.querySelector("#saved-quotes-view-archived")?.addEventListener("click", () => {
+      state.filters.view = "archived";
+      loadRows();
+    });
   }
 
   return {

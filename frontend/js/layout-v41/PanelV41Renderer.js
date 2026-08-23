@@ -41,6 +41,15 @@ const PANEL_CELL_LINE_STYLE = Object.freeze({
   className: "panel-v41-decoration"
 });
 
+const STRING_COLOR_PALETTE_V41 = Object.freeze([
+  "#0f766e",
+  "#0369a1",
+  "#7c3aed",
+  "#b45309",
+  "#be123c",
+  "#166534"
+]);
+
 function interpolateLatLng(a, b, t) {
   return {
     lat: a.lat + ((b.lat - a.lat) * t),
@@ -83,6 +92,48 @@ export class PanelV41Renderer {
     this.panelV41LayerGroup = null;
     this.panelV41LayersById = new Map();
     this.panelV41DecorationsById = new Map();
+    this.panelV41BadgesById = new Map();
+    this.panelStringVisualByPanelId = new Map();
+  }
+
+  resolveStringColorV41(index) {
+    const numeric = Number(index);
+    if (!Number.isFinite(numeric) || numeric <= 0) {
+      return STRING_COLOR_PALETTE_V41[0];
+    }
+    return STRING_COLOR_PALETTE_V41[(numeric - 1) % STRING_COLOR_PALETTE_V41.length];
+  }
+
+  setPanelStringVisualState(payload = {}) {
+    const assignmentsByPanelId = payload?.assignmentsByPanelId && typeof payload.assignmentsByPanelId === "object"
+      ? payload.assignmentsByPanelId
+      : {};
+    const stringsById = payload?.stringsById && typeof payload.stringsById === "object"
+      ? payload.stringsById
+      : {};
+
+    this.panelStringVisualByPanelId.clear();
+    Object.entries(assignmentsByPanelId).forEach(([panelId, stringId]) => {
+      const normalizedPanelId = String(panelId || "").trim();
+      const normalizedStringId = String(stringId || "").trim();
+      if (!normalizedPanelId || !normalizedStringId) {
+        return;
+      }
+
+      const meta = stringsById[normalizedStringId] || null;
+      const index = Number(meta?.index || 0);
+      const label = index > 0 ? `S${index}` : "S?";
+      this.panelStringVisualByPanelId.set(normalizedPanelId, {
+        stringId: normalizedStringId,
+        index,
+        label,
+        color: this.resolveStringColorV41(index)
+      });
+    });
+
+    this.panelManager?.getAllPanels?.().forEach((panel) => {
+      this.updatePanelLayer(panel);
+    });
   }
 
   setMap(map) {
@@ -200,6 +251,7 @@ export class PanelV41Renderer {
 
       layer.setLatLngs([corners]);
       this.updatePanelDecorations(update.panelId, corners);
+      this.updatePanelBadge(update.panelId, corners);
       updatedCount += 1;
     });
 
@@ -215,15 +267,110 @@ export class PanelV41Renderer {
   }
 
   getPanelStyle(panel) {
+    const panelId = String(panel?.id || "");
+    const stringVisual = this.panelStringVisualByPanelId.get(panelId) || null;
+
     if (panel?.locked === true) {
-      return { ...PANEL_LOCKED_STYLE };
+      return stringVisual
+        ? {
+            ...PANEL_LOCKED_STYLE,
+            color: stringVisual.color,
+            weight: 2
+          }
+        : { ...PANEL_LOCKED_STYLE };
     }
 
     if (panel?.selected === true) {
       return { ...PANEL_SELECTED_STYLE };
     }
 
+    if (stringVisual) {
+      return {
+        ...PANEL_DEFAULT_STYLE,
+        color: stringVisual.color,
+        weight: 2
+      };
+    }
+
     return { ...PANEL_DEFAULT_STYLE };
+  }
+
+  resolvePanelBadgeLatLng(corners) {
+    const ring = resolvePanelRing(corners);
+    if (ring.length < 3) {
+      return null;
+    }
+
+    const sum = ring.reduce((acc, point) => {
+      acc.lat += Number(point?.lat) || 0;
+      acc.lng += Number(point?.lng) || 0;
+      return acc;
+    }, { lat: 0, lng: 0 });
+
+    const count = ring.length;
+    if (count <= 0) {
+      return null;
+    }
+
+    return {
+      lat: sum.lat / count,
+      lng: sum.lng / count
+    };
+  }
+
+  createOrUpdatePanelBadge(panelId, corners, visual) {
+    const group = this.ensureLayerGroup();
+    if (!group || !visual) {
+      return;
+    }
+
+    const center = this.resolvePanelBadgeLatLng(corners);
+    if (!center) {
+      return;
+    }
+
+    const key = String(panelId);
+    const icon = window.L.divIcon({
+      className: "panel-v41-string-badge-host",
+      html: `<span class="panel-v41-string-badge" style="--string-accent:${visual.color}">${visual.label}</span>`,
+      iconSize: [28, 16],
+      iconAnchor: [14, 8]
+    });
+
+    const existing = this.panelV41BadgesById.get(key) || null;
+    if (existing) {
+      existing.setLatLng(center);
+      existing.setIcon(icon);
+      return;
+    }
+
+    const marker = window.L.marker(center, {
+      icon,
+      pane: "solarPanelsPane",
+      interactive: false,
+      keyboard: false,
+      bubblingMouseEvents: false
+    }).addTo(group);
+    this.panelV41BadgesById.set(key, marker);
+  }
+
+  removePanelBadge(panelId) {
+    const key = String(panelId);
+    const marker = this.panelV41BadgesById.get(key) || null;
+    if (marker && this.panelV41LayerGroup?.hasLayer(marker)) {
+      this.panelV41LayerGroup.removeLayer(marker);
+    }
+    this.panelV41BadgesById.delete(key);
+  }
+
+  updatePanelBadge(panelId, corners) {
+    const key = String(panelId);
+    const visual = this.panelStringVisualByPanelId.get(key) || null;
+    if (!visual) {
+      this.removePanelBadge(key);
+      return;
+    }
+    this.createOrUpdatePanelBadge(key, corners, visual);
   }
 
   buildDecorationLatLngs(corners) {
@@ -359,6 +506,7 @@ export class PanelV41Renderer {
     this.panelV41LayersById.set(String(panel.id), layer);
     this.bindPanelLayerEventsV41(layer, panel);
     this.createPanelDecorations(panel.id, corners);
+    this.updatePanelBadge(panel.id, corners);
 
     console.log("[PANEL_V41] layer", {
       panelId: panel.id,
@@ -432,6 +580,7 @@ export class PanelV41Renderer {
     layer.setLatLngs([corners]);
     layer.setStyle(this.getPanelStyle(panel));
     this.updatePanelDecorations(panel.id, corners);
+    this.updatePanelBadge(panel.id, corners);
     return layer;
   }
 
@@ -443,6 +592,7 @@ export class PanelV41Renderer {
     }
     this.panelV41LayersById.delete(key);
     this.removePanelDecorations(key);
+    this.removePanelBadge(key);
   }
 
   clear() {
@@ -451,6 +601,7 @@ export class PanelV41Renderer {
     }
     this.panelV41LayersById.clear();
     this.panelV41DecorationsById.clear();
+    this.panelV41BadgesById.clear();
   }
 
   applySelectedStyle(panelId) {

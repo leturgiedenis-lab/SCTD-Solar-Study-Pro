@@ -128,7 +128,7 @@ function normalizeRoofShape(roof) {
     // slopeDegrees : source de vérité V41. Migration depuis slopePercent si absent.
     slopeDegrees: Number.isFinite(Number(roof?.slopeDegrees))
       ? Math.max(0, Math.min(89.9, Number(roof.slopeDegrees)))
-      : Math.atan(Math.abs(toFiniteNumber(roof?.slopePercent, 0)) / 100) * 180 / Math.PI,
+      : 30,
     azimuthDeg: toNullableFiniteNumber(roof?.azimuthDeg),
     orientationMethod: typeof roof?.orientationMethod === "string" ? roof.orientationMethod : null,
     orientationSegmentSource: roof?.orientationSegmentSource && typeof roof.orientationSegmentSource === "object"

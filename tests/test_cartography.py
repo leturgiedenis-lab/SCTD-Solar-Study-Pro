@@ -110,6 +110,14 @@ def test_panel_mutations_persist_to_active_roof() -> None:
     assert "savePanelsToActiveRoof();" in javascript
 
 
+def test_project_save_payload_keeps_real_roof_and_panel_layout() -> None:
+    javascript = (FRONTEND / "js" / "app.js").read_text(encoding="utf-8")
+
+    assert "buildLayoutPersistenceSnapshot()" in javascript
+    assert "roofs: Array.isArray(layoutSnapshot.roofs) ? layoutSnapshot.roofs : (Array.isArray(applicationState.layoutState?.roofs) ? applicationState.layoutState.roofs : [])" in javascript
+    assert "panels: Array.isArray(layoutSnapshot.panels) ? layoutSnapshot.panels : (Array.isArray(applicationState.layoutState?.panels) ? applicationState.layoutState.panels : [])" in javascript
+
+
 def test_manual_panel_is_saved_before_render_and_uses_cloned_preview_data() -> None:
     javascript = (FRONTEND / "js" / "app.js").read_text(encoding="utf-8")
 

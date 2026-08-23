@@ -474,6 +474,8 @@ body {
 <script>
 const S = {
   address: "",
+  postalCode: "",
+  city: "",
   lat: null,
   lng: null,
   roofLat: null,
@@ -593,6 +595,17 @@ async function resolveAddressCoordinates() {
     const data = await resp.json();
     const feature = data?.features?.[0];
     if (feature && feature.geometry && feature.geometry.coordinates) {
+      const properties = feature.properties || {};
+      const geocodedLabel = String(properties.label || properties.name || "").trim();
+      const geocodedPostalCode = String(properties.postcode || properties.postalcode || "").trim();
+      const geocodedCity = String(properties.city || properties.municipality || "").trim();
+
+      if (geocodedLabel) {
+        S.address = geocodedLabel;
+      }
+      S.postalCode = geocodedPostalCode;
+      S.city = geocodedCity;
+
       const [lng, lat] = feature.geometry.coordinates;
       S.lat = lat;
       S.lng = lng;
@@ -602,6 +615,40 @@ async function resolveAddressCoordinates() {
     // silent fallback
   }
   return [S.lat ?? 48.8566, S.lng ?? 2.3522];
+}
+
+function extractPostalCityFromAddress(address = "") {
+  const raw = String(address || "").trim();
+  if (!raw) {
+    return { postalCode: "", city: "" };
+  }
+  const match = raw.match(/\b(\d{5})\b\s*([A-Za-zÀ-ÖØ-öø-ÿ'\- ]+)$/);
+  if (!match) {
+    return { postalCode: "", city: "" };
+  }
+  return {
+    postalCode: String(match[1] || "").trim(),
+    city: String(match[2] || "").trim(),
+  };
+}
+
+function composeFullAddressLine(address = "", postalCode = "", city = "") {
+  const base = String(address || "").trim();
+  const cp = String(postalCode || "").trim();
+  const locality = String(city || "").trim();
+  if (!base) {
+    return [cp, locality].filter(Boolean).join(" ").trim();
+  }
+  if (!cp && !locality) {
+    return base;
+  }
+
+  const normalizedBase = base.replace(/\s+/g, " ").trim().toLowerCase();
+  const normalizedTail = `${cp} ${locality}`.replace(/\s+/g, " ").trim().toLowerCase();
+  if (normalizedTail && normalizedBase.includes(normalizedTail)) {
+    return base;
+  }
+  return `${base}, ${cp} ${locality}`.replace(/\s+/g, " ").trim();
 }
 
 async function initializeHouseMap() {
@@ -678,7 +725,15 @@ window.submitProspect = async function() {
     return;
   }
 
-  S.address = address || S.address || "";
+  const fallbackAddress = address || S.address || "";
+  const parsedLocation = extractPostalCityFromAddress(fallbackAddress);
+  const resolvedPostalCode = String(S.postalCode || parsedLocation.postalCode || "").trim();
+  const resolvedCity = String(S.city || parsedLocation.city || "").trim();
+  const resolvedAddress = composeFullAddressLine(fallbackAddress, resolvedPostalCode, resolvedCity);
+
+  S.address = resolvedAddress;
+  S.postalCode = resolvedPostalCode;
+  S.city = resolvedCity;
   S.roofType = document.getElementById("roof-type-select")?.value || "unknown";
   S.phasing = document.getElementById("electrical-phase-select")?.value || "unknown";
   const annualInput = document.getElementById("annual-consumption-input");
@@ -695,6 +750,8 @@ window.submitProspect = async function() {
     phone,
     email,
     address: S.address,
+    postalCode: S.postalCode || null,
+    city: S.city || null,
     latitude: S.lat ?? null,
     longitude: S.lng ?? null,
     roofLatitude: S.roofLat,

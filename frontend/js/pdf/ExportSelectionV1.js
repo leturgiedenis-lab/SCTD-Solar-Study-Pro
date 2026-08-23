@@ -3,8 +3,10 @@ const CANONICAL_KEYS = Object.freeze([
   "summary",
   "panel_layout",
   "production",
+  "electricalDiagram",
   "financial_analysis",
   "quote",
+  "storage_quote",
   "terms",
   "withdrawal"
 ]);
@@ -14,8 +16,10 @@ const ALIASES = Object.freeze({
   summary: ["summary", "projectSummary", "company", "companyPresentation", "recap", "options"],
   panel_layout: ["panel_layout", "layout", "layoutPlan", "layoutImage", "panelLayout", "calepinage", "implantation", "roofLayout", "layoutCapture"],
   production: ["production"],
+  electricalDiagram: ["electricalDiagram", "singleLineDiagram", "single_line_diagram", "schemaUnifilaire", "schema_unifilaire"],
   financial_analysis: ["financial_analysis", "financialAnalysis", "finance", "profitability", "profitabilityAnalysis", "financial", "analyseFinanciere", "rentability"],
   quote: ["quote", "quotation"],
+  storage_quote: ["storage_quote", "storageQuote", "batteryQuote", "quoteBattery"],
   terms: ["terms", "cgv"],
   withdrawal: ["withdrawal"]
 });
@@ -25,8 +29,10 @@ const CANONICAL_TO_MODULE_ID = Object.freeze({
   summary: "summary",
   panel_layout: "layout",
   production: "production",
+  electricalDiagram: "electricalDiagram",
   financial_analysis: "finance",
   quote: "quote",
+  storage_quote: "storageQuote",
   terms: "quote",
   withdrawal: "quote"
 });
@@ -37,8 +43,10 @@ const MODULE_ID_TO_CANONICAL = Object.freeze({
   summary: "summary",
   layout: "panel_layout",
   production: "production",
+  electricalDiagram: "electricalDiagram",
   finance: "financial_analysis",
   quote: "quote",
+  storageQuote: "storage_quote",
   equipment: "quote",
   annexes: "quote"
 });
@@ -48,8 +56,10 @@ const DEFAULT_SELECTION = Object.freeze({
   summary: true,
   panel_layout: true,
   production: true,
+  electricalDiagram: false,
   financial_analysis: true,
   quote: true,
+  storage_quote: false,
   terms: true,
   withdrawal: true
 });
@@ -126,8 +136,14 @@ export function exportSelectionToReportOptions(selection = {}, baseOptions = {})
   next.projectSummary = normalized.summary;
   next.layout = normalized.panel_layout;
   next.production = normalized.production;
+  next.electricalDiagram = normalized.electricalDiagram;
+  next.singleLineDiagram = normalized.electricalDiagram;
+  next.single_line_diagram = normalized.electricalDiagram;
+  next.schemaUnifilaire = normalized.electricalDiagram;
+  next.schema_unifilaire = normalized.electricalDiagram;
   next.finance = normalized.financial_analysis;
   next.quotation = normalized.quote;
+  next.storageQuote = normalized.storage_quote;
   next.cgv = normalized.terms;
   next.terms = normalized.terms;
 
@@ -243,8 +259,10 @@ export function buildFinalExportPages(selection = {}, availability = {}) {
     summary: { available: true, reasonCode: null },
     panel_layout: availability?.panel_layout || { available: true, reasonCode: null },
     production: { available: true, reasonCode: null },
+    electricalDiagram: { available: true, reasonCode: null },
     financial_analysis: availability?.financial_analysis || { available: true, reasonCode: null },
     quote: { available: true, reasonCode: null },
+    storage_quote: { available: true, reasonCode: null },
     terms: { available: true, reasonCode: null },
     withdrawal: { available: true, reasonCode: null }
   };

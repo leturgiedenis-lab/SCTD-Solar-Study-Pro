@@ -1,0 +1,30 @@
+<section class="pdf-page electrical-diagram-page">
+  <div class="pdf-page__content">
+    {% set moduleTitle = "Schéma unifilaire" %}
+    {% include "partials/header.html" %}
+    <h2 class="pdf-section-title">Schéma unifilaire électrique</h2>
+
+    <div class="electrical-diagram-client-card">
+      <div>
+        <span>Client</span>
+        <strong>{{ electricalDiagram.clientName if electricalDiagram.clientName else client.fullName }}</strong>
+      </div>
+      <div>
+        <span>Adresse d'installation</span>
+        <strong>{{ electricalDiagram.clientAddress if electricalDiagram.clientAddress else ((client.address ~ " " ~ client.postalCode ~ " " ~ client.city) | trim) }}</strong>
+      </div>
+    </div>
+
+    {% if electricalDiagram.imageUrl %}
+      <figure class="electrical-diagram-figure">
+        <img class="diagram-image" src="{{ electricalDiagram.imageUrl }}" alt="Schéma unifilaire électrique">
+        <figcaption>Implantation électrique unifilaire du projet, optimisée pour impression.</figcaption>
+      </figure>
+    {% else %}
+      <div class="pdf-note">
+        {{ electricalDiagram.missingReason if electricalDiagram.missingReason else "Schéma non disponible pour ce projet." }}
+      </div>
+    {% endif %}
+  </div>
+  {% include "partials/footer.html" %}
+</section>

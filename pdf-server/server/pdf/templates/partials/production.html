@@ -1,4 +1,17 @@
-<section class="pdf-page">
+{% set productionRoofCount = production.roofs.length if production.roofs and production.roofs.length else 0 %}
+{% set productionCompactLevel = 0 %}
+{% if productionRoofCount >= 5 %}
+  {% set productionCompactLevel = 6 %}
+{% elif productionRoofCount == 4 %}
+  {% set productionCompactLevel = 5 %}
+{% elif productionRoofCount == 3 %}
+  {% set productionCompactLevel = 4 %}
+{% elif productionRoofCount == 2 %}
+  {% set productionCompactLevel = 3 %}
+{% elif production.charts.length and production.monthly.length %}
+  {% set productionCompactLevel = 2 %}
+{% endif %}
+<section class="pdf-page pdf-page--production{% if productionCompactLevel > 0 %} pdf-page--production-compact{% endif %}"{% if productionCompactLevel > 0 %} data-compact="{{ productionCompactLevel }}"{% endif %}>
   <div class="pdf-page__content">
     {% set moduleTitle = "Production photovoltaïque" %}
     {% include "partials/header.html" %}
@@ -7,16 +20,44 @@
       <div class="pdf-kpi"><span class="pdf-kpi__label">Production annuelle</span><span class="pdf-kpi__value">{{ production.annualKwh if production.annualKwh else "-" }}</span></div>
       <div class="pdf-kpi"><span class="pdf-kpi__label">Productible</span><span class="pdf-kpi__value">{{ production.specificYield if production.specificYield else "-" }}</span></div>
     </div>
+    {% if production.roofs and production.roofs.length %}
+      <table class="pdf-table pdf-table--production-roofs" style="margin-top:4mm;">
+        <thead>
+          <tr>
+            <th>Toiture</th>
+            <th>Panneaux</th>
+            <th>Puissance</th>
+            <th>Orientation</th>
+            <th>Inclinaison</th>
+            <th>Productible spécifique</th>
+            <th>Production annuelle</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for roof in production.roofs %}
+          <tr>
+            <td>{{ roof.roofLabel }}</td>
+            <td>{{ roof.panelCount }}</td>
+            <td>{{ roof.powerKwc }}</td>
+            <td>{{ roof.orientation }}</td>
+            <td>{{ roof.slope }}</td>
+            <td>{{ roof.specificYield }}</td>
+            <td>{{ roof.annualKwh }}{% if roof.warning %} ({{ roof.warning }}){% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% endif %}
     {% if production.charts.length %}
       {% for chart in production.charts %}
-        <section class="production-chart" style="margin-top:6mm;">
+        <section class="production-chart production-chart--pdf-production" style="margin-top:4mm;">
           <h3>{{ chart.title }}</h3>
           {{ chart.svg | safe }}
         </section>
       {% endfor %}
     {% endif %}
     {% if production.monthly.length %}
-      <table class="pdf-table" style="margin-top:6mm;">
+      <table class="pdf-table pdf-table--production-monthly" style="margin-top:4mm;">
         <thead><tr><th>Mois</th><th>Production</th></tr></thead>
         <tbody>
           {% set labels = ["Janvier","Février","Mars","Avril","Mai","Juin","Juillet","Août","Septembre","Octobre","Novembre","Décembre"] %}

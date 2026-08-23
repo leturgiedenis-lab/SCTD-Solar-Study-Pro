@@ -86,11 +86,14 @@ def _extract_postal_city_from_address(address: Any) -> tuple[str | None, str | N
     raw = str(address or "").strip()
     if not raw:
         return None, None
-    match = re.search(r"\b(\d{5})\b\s*([A-Za-zÀ-ÖØ-öø-ÿ'\- ]+)$", raw)
+    match = re.search(r"\b(\d{5})\b\s*(.+)$", raw)
     if not match:
         return None, None
     postal = str(match.group(1) or "").strip() or None
-    city = str(match.group(2) or "").strip() or None
+    city_raw = str(match.group(2) or "").strip()
+    # Tolere une ponctuation/guillemets parasites autour du nom de ville (ex: "76290 «Montivilliers").
+    city_cleaned = re.sub(r"^[«»\"“”'’.,;:!?()\-]+|[«»\"“”'’.,;:!?()\-]+$", "", city_raw).strip()
+    city = city_cleaned if city_cleaned and re.fullmatch(r"[A-Za-zÀ-ÖØ-öø-ÿ'\- ]+", city_cleaned) else None
     return postal, city
 
 

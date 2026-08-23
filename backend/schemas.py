@@ -406,6 +406,7 @@ class CrmClientFolderResponseV1(BaseModel):
     projectId: Optional[str] = None
     projectReference: Optional[str] = None
     clientReference: str
+    lastPdfGeneratedAt: Optional[str] = None
     availableStatuses: list[str] = Field(default_factory=list)
     header: dict
     clientInfo: dict = Field(default_factory=dict)
@@ -534,6 +535,80 @@ class CrmInstallerDossierOfflineQueueRequest(BaseModel):
     action: str = Field(default="patch", min_length=1, max_length=80)
     payload: dict = Field(default_factory=dict)
     actorUser: str = "system"
+
+
+class CrmEditionLeadBase(BaseModel):
+    firstName: Optional[str] = Field(default=None, max_length=160)
+    lastName: Optional[str] = Field(default=None, max_length=160)
+    phone: Optional[str] = Field(default=None, max_length=40)
+    email: Optional[str] = Field(default=None, max_length=320)
+    address: Optional[str] = Field(default=None, max_length=220)
+    postalCode: Optional[str] = Field(default=None, max_length=20)
+    city: Optional[str] = Field(default=None, max_length=160)
+    annualConsumptionKwh: Optional[int] = None
+    electricalPhase: Optional[str] = Field(default=None, max_length=40)
+    batteryRequired: Optional[str] = Field(default=None, max_length=40)
+    batteryCapacityKwh: Optional[float] = None
+    desiredPowerKwc: Optional[float] = None
+    roofType: Optional[str] = Field(default=None, max_length=80)
+    roofOrientation: Optional[str] = Field(default=None, max_length=80)
+    roofSlope: Optional[str] = Field(default=None, max_length=80)
+    notes: Optional[str] = None
+    callbackDate: Optional[str] = None
+    callbackTime: Optional[str] = None
+    status: Optional[str] = Field(default="Nouveau", max_length=80)
+    sourceType: Optional[str] = Field(default=None, max_length=80)
+    sourceProspectId: Optional[str] = Field(default=None, max_length=120)
+
+
+class CrmEditionLeadCreateRequest(CrmEditionLeadBase):
+    pass
+
+
+class CrmEditionLeadUpdateRequest(CrmEditionLeadBase):
+    pass
+
+
+class CrmEditionLeadCreateStudyRequest(BaseModel):
+    actorUser: str = "crm-ui"
+    forceError: bool = False
+
+
+class CrmEditionLeadRead(BaseModel):
+    id: str
+    createdAt: Optional[str] = None
+    updatedAt: Optional[str] = None
+    firstName: str = ""
+    lastName: str = ""
+    phone: str = ""
+    email: str = ""
+    address: str = ""
+    postalCode: str = ""
+    city: str = ""
+    annualConsumptionKwh: Optional[int] = None
+    electricalPhase: str = ""
+    batteryRequired: str = ""
+    batteryCapacityKwh: Optional[float] = None
+    desiredPowerKwc: Optional[float] = None
+    roofType: str = ""
+    roofOrientation: str = ""
+    roofSlope: str = ""
+    notes: str = ""
+    callbackAt: Optional[str] = None
+    callbackDate: Optional[str] = None
+    callbackTime: Optional[str] = None
+    status: str = "Nouveau"
+    sourceType: str = ""
+    sourceProspectId: str = ""
+    convertedAt: Optional[str] = None
+    studyId: Optional[str] = None
+    projectId: Optional[str] = None
+    clientId: Optional[str] = None
+
+
+class CrmEditionLeadListResponse(BaseModel):
+    rows: list[CrmEditionLeadRead] = Field(default_factory=list)
+    total: int = 0
 
 
 class ExcelConnectResponse(BaseModel):

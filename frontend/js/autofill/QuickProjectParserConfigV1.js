@@ -89,6 +89,26 @@ export const QUICK_PROJECT_PARSER_CONFIG_V1 = Object.freeze({
       coveringType: "slate",
       coveringSubtype: null,
       keywords: ["toiture ardoise", "toiture en ardoise", "ardoise", "ardoises"]
+    },
+    {
+      coveringType: "metal",
+      coveringSubtype: null,
+      keywords: ["bac acier", "toiture bac acier", "bac-acier", "acier", "zinc"]
+    },
+    {
+      coveringType: "fiber_cement",
+      coveringSubtype: null,
+      keywords: ["fibro", "fibrociment", "fibre ciment", "toiture fibro"]
+    },
+    {
+      coveringType: "flat_roof",
+      coveringSubtype: null,
+      keywords: ["toit plat", "toiture plate", "toiture terrasse", "terrasse"]
+    },
+    {
+      coveringType: "ground_mount",
+      coveringSubtype: null,
+      keywords: ["pose au sol", "au sol", "sol"]
     }
   ]),
   electricalPhase: Object.freeze([

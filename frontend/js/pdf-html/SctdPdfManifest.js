@@ -1,4 +1,4 @@
-import { getSctdPdfModuleRegistry, normalizeSctdPdfModuleRegistry } from "./SctdPdfModuleRegistry.js";
+import { getSctdPdfModuleRegistry, normalizeSctdPdfModuleRegistry } from "./SctdPdfModuleRegistry.js?cb=20260820-storage-quote-v1";
 
 const DEFAULT_TITLE = "Étude photovoltaïque personnalisée";
 

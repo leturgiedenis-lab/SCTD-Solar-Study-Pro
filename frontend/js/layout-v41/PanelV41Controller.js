@@ -230,6 +230,31 @@ function resolveRotationStepDegV41(event = null) {
   return 1;
 }
 
+function normalizeStringIdV41(value) {
+  return String(value || "").trim();
+}
+
+function normalizePanelIdV41(value) {
+  return String(value || "").trim();
+}
+
+function uniqueNormalizedPanelIdsV41(values = []) {
+  return [...new Set((Array.isArray(values) ? values : []).map((id) => normalizePanelIdV41(id)).filter(Boolean))];
+}
+
+function buildRoofIdsFromPanelsV41(panelIds = [], panelManager = null) {
+  const ids = uniqueNormalizedPanelIdsV41(panelIds);
+  const roofIds = new Set();
+  ids.forEach((panelId) => {
+    const panel = panelManager?.getPanelById?.(panelId);
+    const roofId = normalizeStringIdV41(panel?.roofId);
+    if (roofId) {
+      roofIds.add(roofId);
+    }
+  });
+  return [...roofIds];
+}
+
 export class PanelV41Controller {
   constructor({
     map,
@@ -241,7 +266,9 @@ export class PanelV41Controller {
     onUiUpdate,
     onPanelsChanged,
     onNavigateBack,
-    onDeleteActiveRoof
+    onDeleteActiveRoof,
+    getElectricalStringsState,
+    onElectricalStringsStateChanged
   } = {}) {
     this.map = map || null;
     this.roofStateStore = roofStateStore;
@@ -253,11 +280,21 @@ export class PanelV41Controller {
     this.onPanelsChanged = typeof onPanelsChanged === "function" ? onPanelsChanged : null;
     this.onNavigateBack = typeof onNavigateBack === "function" ? onNavigateBack : null;
     this.onDeleteActiveRoof = typeof onDeleteActiveRoof === "function" ? onDeleteActiveRoof : null;
+    this.getElectricalStringsState = typeof getElectricalStringsState === "function"
+      ? getElectricalStringsState
+      : () => ({ electricalStrings: [], panelStringAssignments: {} });
+    this.onElectricalStringsStateChanged = typeof onElectricalStringsStateChanged === "function"
+      ? onElectricalStringsStateChanged
+      : null;
 
     this.toolbarBound = false;
     this.mapEventsBound = false;
     this.moveModeActive = false;
     this.boundMapContainer = null;
+    this.stringAssignmentMode = false;
+    this.activeStringEditId = "";
+    this.electricalStrings = [];
+    this.panelStringAssignments = {};
 
     this.panelInteractionState = createInitialInteractionState();
 
@@ -268,6 +305,10 @@ export class PanelV41Controller {
     this.boundHandleWindowPointerCancel = this.handleWindowPointerCancel.bind(this);
     this.boundHandleDocumentKeyDown = this.handleDocumentKeyDown.bind(this);
     this.boundHandleGenerateButtonClick = this.handleGenerateButtonClick.bind(this);
+    this.boundHandleToggleStringMode = this.handleToggleStringMode.bind(this);
+    this.boundHandleResetStrings = this.handleResetStrings.bind(this);
+
+    this.syncElectricalStringsFromProvider();
   }
 
   setMap(map) {
@@ -278,7 +319,521 @@ export class PanelV41Controller {
     this.unbindMapEvents();
     this.map = map || null;
     this.panelRenderer?.setMap?.(this.map);
+    this.syncStringVisualsV41();
     this.bindMapEvents();
+  }
+
+  syncElectricalStringsFromProvider() {
+    const payload = this.getElectricalStringsState?.() || {};
+    const strings = Array.isArray(payload?.electricalStrings) ? payload.electricalStrings : [];
+    const assignments = payload?.panelStringAssignments && typeof payload.panelStringAssignments === "object"
+      ? payload.panelStringAssignments
+      : {};
+    const normalized = this.normalizeElectricalStringIndexesV41(strings);
+    this.applyElectricalStringsState(normalized.strings, assignments, { persist: false });
+    if (normalized.changed) {
+      this.onElectricalStringsStateChanged?.({
+        electricalStrings: this.electricalStrings,
+        panelStringAssignments: this.panelStringAssignments
+      });
+    }
+  }
+
+  applyElectricalStringsState(strings = [], assignments = {}, { persist = false } = {}) {
+    const normalizedStrings = [];
+    const stringIds = new Set();
+
+    strings.forEach((entry, index) => {
+      const id = normalizeStringIdV41(entry?.id || `string-${index + 1}`);
+      if (!id || stringIds.has(id)) {
+        return;
+      }
+
+      const panelIds = uniqueNormalizedPanelIdsV41(entry?.panelIds);
+      const roofIds = uniqueNormalizedPanelIdsV41(entry?.roofIds);
+      const fallbackIndex = Number(index + 1);
+      const numericIndex = Number(entry?.index);
+      const nowIso = new Date().toISOString();
+
+      normalizedStrings.push({
+        id,
+        index: Number.isFinite(numericIndex) && numericIndex > 0 ? Math.round(numericIndex) : fallbackIndex,
+        panelIds,
+        roofIds,
+        mpptIndex: entry?.mpptIndex == null ? null : Number(entry.mpptIndex),
+        createdAt: String(entry?.createdAt || nowIso),
+        updatedAt: String(entry?.updatedAt || nowIso)
+      });
+      stringIds.add(id);
+    });
+
+    const normalizedAssignments = {};
+    Object.entries(assignments || {}).forEach(([panelId, stringId]) => {
+      const pid = normalizePanelIdV41(panelId);
+      const sid = normalizeStringIdV41(stringId);
+      if (!pid || !sid || !stringIds.has(sid)) {
+        return;
+      }
+      normalizedAssignments[pid] = sid;
+    });
+
+    normalizedStrings.forEach((entry) => {
+      entry.panelIds = entry.panelIds.filter((panelId) => normalizedAssignments[panelId] === entry.id || !normalizedAssignments[panelId]);
+      entry.panelIds.forEach((panelId) => {
+        normalizedAssignments[panelId] = entry.id;
+      });
+    });
+
+    this.electricalStrings = normalizedStrings;
+    this.panelStringAssignments = normalizedAssignments;
+
+    if (persist) {
+      this.onElectricalStringsStateChanged?.({
+        electricalStrings: this.electricalStrings,
+        panelStringAssignments: this.panelStringAssignments
+      });
+    }
+
+    this.syncStringVisualsV41();
+    this.renderStringsPanelV41();
+    this.updateToolbarUiTexts();
+  }
+
+  sanitizeElectricalStringsAgainstCurrentPanels() {
+    const availablePanelIds = new Set((this.panelManager?.getAllPanels?.() || []).map((panel) => normalizePanelIdV41(panel?.id)).filter(Boolean));
+    const nextAssignments = {};
+    const nextStrings = this.electricalStrings.map((entry) => {
+      const panelIds = uniqueNormalizedPanelIdsV41(entry?.panelIds).filter((panelId) => availablePanelIds.has(panelId));
+      panelIds.forEach((panelId) => {
+        if (!nextAssignments[panelId]) {
+          nextAssignments[panelId] = entry.id;
+        }
+      });
+      const roofIds = buildRoofIdsFromPanelsV41(panelIds, this.panelManager);
+      return {
+        ...entry,
+        panelIds,
+        roofIds,
+        updatedAt: new Date().toISOString()
+      };
+    }).filter((entry) => entry.panelIds.length > 0);
+
+    this.applyElectricalStringsState(nextStrings, nextAssignments, { persist: true });
+  }
+
+  buildStringsByIdMap() {
+    return this.electricalStrings.reduce((acc, entry) => {
+      acc[entry.id] = entry;
+      return acc;
+    }, {});
+  }
+
+  syncStringVisualsV41() {
+    this.panelRenderer?.setPanelStringVisualState?.({
+      assignmentsByPanelId: this.panelStringAssignments,
+      stringsById: this.buildStringsByIdMap()
+    });
+  }
+
+  getUnassignedPanelCountV41() {
+    const allPanels = this.panelManager?.getAllPanels?.() || [];
+    return allPanels.filter((panel) => {
+      const panelId = normalizePanelIdV41(panel?.id);
+      return panelId && !this.panelStringAssignments[panelId];
+    }).length;
+  }
+
+  getTotalAssignedPanelCountV41() {
+    return Object.keys(this.panelStringAssignments || {}).length;
+  }
+
+  getNextStringIndexV41() {
+    const usedIndexes = new Set(this.electricalStrings
+      .map((entry) => Number(entry?.index || 0))
+      .filter((index) => Number.isFinite(index) && index > 0)
+      .map((index) => Math.round(index)));
+    let nextIndex = 1;
+    while (usedIndexes.has(nextIndex)) {
+      nextIndex += 1;
+    }
+    return nextIndex;
+  }
+
+  normalizeElectricalStringIndexesV41(strings = []) {
+    let changed = false;
+    const normalizedStrings = (Array.isArray(strings) ? strings : []).map((entry, index) => {
+      const nextIndex = index + 1;
+      const currentIndex = Number(entry?.index || 0);
+      const nextMpptIndex = nextIndex;
+      if (currentIndex !== nextIndex || Number(entry?.mpptIndex || 0) !== nextMpptIndex) {
+        changed = true;
+      }
+      return {
+        ...entry,
+        index: nextIndex,
+        mpptIndex: nextMpptIndex,
+        panelIds: uniqueNormalizedPanelIdsV41(entry?.panelIds),
+        roofIds: uniqueNormalizedPanelIdsV41(entry?.roofIds),
+        updatedAt: changed ? new Date().toISOString() : String(entry?.updatedAt || new Date().toISOString())
+      };
+    });
+    return { strings: normalizedStrings, changed };
+  }
+
+  handleToggleStringMode(event) {
+    event?.preventDefault?.();
+    event?.stopImmediatePropagation?.();
+    if (this.getSelectedPanelIdsV41().length === 0) {
+      return false;
+    }
+    const saved = this.handleSaveStringSelection();
+    if (saved) {
+      this.clearSelectedPanelIdsV41({ silent: false });
+    }
+    return saved;
+  }
+
+  handleCancelStringSelection(event) {
+    event?.preventDefault?.();
+    event?.stopImmediatePropagation?.();
+    this.clearSelectedPanelIdsV41({ silent: false });
+    this.activeStringEditId = "";
+    this.updateToolbarUiTexts();
+    this.setStatus("Sélection string annulée.", "info");
+  }
+
+  buildStringFromSelectionV41(targetPanelIds = []) {
+    const panelIds = uniqueNormalizedPanelIdsV41(targetPanelIds);
+    if (!panelIds.length) {
+      return null;
+    }
+
+    const index = this.getNextStringIndexV41();
+    const nowIso = new Date().toISOString();
+    return {
+      id: `string-${index}`,
+      index,
+      panelIds,
+      roofIds: buildRoofIdsFromPanelsV41(panelIds, this.panelManager),
+      mpptIndex: null,
+      createdAt: nowIso,
+      updatedAt: nowIso
+    };
+  }
+
+  collectSelectionAssignableV41({ targetStringId = "", allowPromptMove = true } = {}) {
+    const selectedPanelIds = uniqueNormalizedPanelIdsV41(this.getSelectedPanelIdsV41());
+    const alreadyAssigned = [];
+    const freePanels = [];
+
+    selectedPanelIds.forEach((panelId) => {
+      const currentStringId = normalizeStringIdV41(this.panelStringAssignments?.[panelId]);
+      if (currentStringId && currentStringId !== targetStringId) {
+        alreadyAssigned.push({ panelId, currentStringId });
+        return;
+      }
+      freePanels.push(panelId);
+    });
+
+    if (!alreadyAssigned.length || !allowPromptMove) {
+      return { selectedPanelIds, assignablePanelIds: freePanels, movedPanelIds: [] };
+    }
+
+    const first = alreadyAssigned[0];
+    const confirmed = window.confirm(
+      alreadyAssigned.length === 1
+        ? `Ce panneau appartient déjà au String ${this.resolveStringDisplayIndexV41(first.currentStringId)}. Le déplacer vers le nouveau string ?`
+        : `${alreadyAssigned.length} panneaux appartiennent déjà à un autre string. Les déplacer vers le nouveau string ?`
+    );
+
+    if (!confirmed) {
+      return { selectedPanelIds, assignablePanelIds: freePanels, movedPanelIds: [] };
+    }
+
+    return {
+      selectedPanelIds,
+      assignablePanelIds: [...freePanels, ...alreadyAssigned.map((row) => row.panelId)],
+      movedPanelIds: alreadyAssigned.map((row) => row.panelId)
+    };
+  }
+
+  resolveStringDisplayIndexV41(stringId) {
+    const row = this.electricalStrings.find((entry) => normalizeStringIdV41(entry?.id) === normalizeStringIdV41(stringId)) || null;
+    const numericIndex = Number(row?.index || 0);
+    return Number.isFinite(numericIndex) && numericIndex > 0 ? Math.round(numericIndex) : "?";
+  }
+
+  removePanelsFromExistingStrings(panelIds = []) {
+    const targetSet = new Set(uniqueNormalizedPanelIdsV41(panelIds));
+    if (!targetSet.size) {
+      return;
+    }
+
+    this.electricalStrings = this.electricalStrings.map((entry) => ({
+      ...entry,
+      panelIds: uniqueNormalizedPanelIdsV41(entry?.panelIds).filter((panelId) => !targetSet.has(panelId)),
+      roofIds: buildRoofIdsFromPanelsV41(uniqueNormalizedPanelIdsV41(entry?.panelIds).filter((panelId) => !targetSet.has(panelId)), this.panelManager),
+      updatedAt: new Date().toISOString()
+    })).filter((entry) => entry.panelIds.length > 0);
+
+    Object.keys(this.panelStringAssignments || {}).forEach((panelId) => {
+      if (targetSet.has(panelId)) {
+        delete this.panelStringAssignments[panelId];
+      }
+    });
+  }
+
+  handleSaveStringSelection(event) {
+    event?.preventDefault?.();
+    event?.stopImmediatePropagation?.();
+
+    const assignable = this.collectSelectionAssignableV41({ targetStringId: "", allowPromptMove: false });
+    if (assignable.selectedPanelIds.length !== assignable.assignablePanelIds.length) {
+      this.setStatus("Un ou plusieurs panneaux sont déjà affectés à un string.", "warning");
+      return false;
+    }
+    const panelIds = assignable.assignablePanelIds;
+    if (!panelIds.length) {
+      this.setStatus("Aucun panneau sélectionné pour créer un string.", "warning");
+      return false;
+    }
+
+    this.removePanelsFromExistingStrings(assignable.movedPanelIds);
+
+    const nextString = this.buildStringFromSelectionV41(panelIds);
+    if (!nextString) {
+      this.setStatus("Impossible de créer le string.", "warning");
+      return false;
+    }
+
+    this.electricalStrings = [...this.electricalStrings, nextString];
+    this.electricalStrings = this.normalizeElectricalStringIndexesV41(this.electricalStrings).strings;
+    panelIds.forEach((panelId) => {
+      this.panelStringAssignments[panelId] = nextString.id;
+    });
+
+    this.applyElectricalStringsState(this.electricalStrings, this.panelStringAssignments, { persist: true });
+    this.setStatus(`String ${nextString.index} enregistré (${nextString.panelIds.length} panneaux).`, "success");
+    return true;
+  }
+
+  addSelectionToExistingStringV41(stringId) {
+    const normalizedStringId = normalizeStringIdV41(stringId);
+    if (!normalizedStringId) {
+      return false;
+    }
+
+    const targetString = this.electricalStrings.find((entry) => entry.id === normalizedStringId) || null;
+    if (!targetString) {
+      this.setStatus("String introuvable.", "warning");
+      return false;
+    }
+
+    const assignable = this.collectSelectionAssignableV41({ targetStringId: normalizedStringId, allowPromptMove: false });
+    if (assignable.selectedPanelIds.length !== assignable.assignablePanelIds.length) {
+      this.setStatus("Un ou plusieurs panneaux sont déjà affectés à un string.", "warning");
+      return false;
+    }
+    const panelIds = assignable.assignablePanelIds;
+    if (!panelIds.length) {
+      this.setStatus("Aucun panneau à ajouter sur ce string.", "warning");
+      return false;
+    }
+
+    this.removePanelsFromExistingStrings(assignable.movedPanelIds);
+
+    const targetSet = new Set(uniqueNormalizedPanelIdsV41(targetString.panelIds));
+    panelIds.forEach((panelId) => {
+      targetSet.add(panelId);
+      this.panelStringAssignments[panelId] = normalizedStringId;
+    });
+
+    this.electricalStrings = this.electricalStrings.map((entry) => {
+      if (entry.id !== normalizedStringId) {
+        return entry;
+      }
+      const nextPanelIds = [...targetSet];
+      return {
+        ...entry,
+        panelIds: nextPanelIds,
+        roofIds: buildRoofIdsFromPanelsV41(nextPanelIds, this.panelManager),
+        updatedAt: new Date().toISOString()
+      };
+    });
+
+    this.applyElectricalStringsState(this.electricalStrings, this.panelStringAssignments, { persist: true });
+    this.setStatus(`String ${this.resolveStringDisplayIndexV41(normalizedStringId)} mis à jour.`, "success");
+    return true;
+  }
+
+  removeSelectionFromStringV41(stringId) {
+    const normalizedStringId = normalizeStringIdV41(stringId);
+    if (!normalizedStringId) {
+      return;
+    }
+
+    const selectedPanelIds = new Set(uniqueNormalizedPanelIdsV41(this.getSelectedPanelIdsV41()));
+    if (!selectedPanelIds.size) {
+      this.setStatus("Sélectionnez des panneaux à retirer du string.", "warning");
+      return;
+    }
+
+    this.electricalStrings = this.electricalStrings.map((entry) => {
+      if (entry.id !== normalizedStringId) {
+        return entry;
+      }
+      const nextPanelIds = uniqueNormalizedPanelIdsV41(entry.panelIds).filter((panelId) => !selectedPanelIds.has(panelId));
+      return {
+        ...entry,
+        panelIds: nextPanelIds,
+        roofIds: buildRoofIdsFromPanelsV41(nextPanelIds, this.panelManager),
+        updatedAt: new Date().toISOString()
+      };
+    }).filter((entry) => entry.panelIds.length > 0);
+
+    Object.keys(this.panelStringAssignments).forEach((panelId) => {
+      if (selectedPanelIds.has(panelId) && this.panelStringAssignments[panelId] === normalizedStringId) {
+        delete this.panelStringAssignments[panelId];
+      }
+    });
+
+    this.applyElectricalStringsState(this.electricalStrings, this.panelStringAssignments, { persist: true });
+    this.setStatus(`Panneaux retirés du String ${this.resolveStringDisplayIndexV41(normalizedStringId)}.`, "success");
+  }
+
+  handleResetStrings(event) {
+    event?.preventDefault?.();
+    event?.stopImmediatePropagation?.();
+
+    const confirmed = window.confirm("Supprimer uniquement les affectations de strings ? Les panneaux et toitures seront conservés.");
+    if (!confirmed) {
+      return;
+    }
+
+    this.activeStringEditId = "";
+    this.applyElectricalStringsState([], {}, { persist: true });
+    this.setStatus("Affectations strings réinitialisées.", "success");
+  }
+
+  startEditStringV41(stringId) {
+    const normalized = normalizeStringIdV41(stringId);
+    if (!normalized) {
+      return;
+    }
+    this.stringAssignmentMode = true;
+    this.activeStringEditId = normalized;
+    this.updateToolbarUiTexts();
+    this.renderStringsPanelV41();
+    this.setStatus(`Modification du String ${this.resolveStringDisplayIndexV41(normalized)} active.`, "info");
+  }
+
+  stopEditStringV41() {
+    this.activeStringEditId = "";
+    this.updateToolbarUiTexts();
+    this.renderStringsPanelV41();
+  }
+
+  deleteStringV41(stringId) {
+    const normalized = normalizeStringIdV41(stringId);
+    if (!normalized) {
+      return;
+    }
+
+    const target = this.electricalStrings.find((entry) => entry.id === normalized) || null;
+    if (!target) {
+      return;
+    }
+
+    this.electricalStrings = this.electricalStrings.filter((entry) => entry.id !== normalized);
+    Object.keys(this.panelStringAssignments).forEach((panelId) => {
+      if (this.panelStringAssignments[panelId] === normalized) {
+        delete this.panelStringAssignments[panelId];
+      }
+    });
+
+    if (this.activeStringEditId === normalized) {
+      this.activeStringEditId = "";
+    }
+
+    this.electricalStrings = this.normalizeElectricalStringIndexesV41(this.electricalStrings).strings;
+    this.applyElectricalStringsState(this.electricalStrings, this.panelStringAssignments, { persist: true });
+    this.setStatus(`String ${target.index} supprimé.`, "success");
+  }
+
+  focusStringSelectionV41(stringId) {
+    const normalized = normalizeStringIdV41(stringId);
+    const target = this.electricalStrings.find((entry) => entry.id === normalized) || null;
+    if (!target) {
+      return;
+    }
+    this.setSelectedPanelIdsV41(target.panelIds, { silent: false });
+    this.setStatus(`String ${target.index} sélectionné.`, "info");
+  }
+
+  renderStringsPanelV41() {
+    const panel = document.getElementById("panel-v41-strings-panel");
+    if (!panel) {
+      return;
+    }
+
+    const totalPanels = (this.panelManager?.getAllPanels?.() || []).length;
+    const assignedCount = this.getTotalAssignedPanelCountV41();
+    const unassignedCount = this.getUnassignedPanelCountV41();
+    const warning = unassignedCount > 0
+      ? `<p class="panel-v41-strings-warning">⚠ ${unassignedCount} panneaux ne sont affectés à aucun string.</p>`
+      : "";
+
+    const rows = this.electricalStrings
+      .slice()
+      .sort((a, b) => Number(a.index || 0) - Number(b.index || 0))
+      .map((entry) => {
+        const multiRoofWarning = Array.isArray(entry.roofIds) && entry.roofIds.length > 1
+          ? '<p class="panel-v41-strings-warning">⚠ String réparti sur plusieurs toitures.</p>'
+          : "";
+        return `
+          <article class="panel-v41-string-row">
+            <header>
+              <strong>S${entry.index} : ${entry.panelIds.length} panneaux</strong>
+            </header>
+            <p>Toiture: ${(entry.roofIds || []).join(", ") || "-"}</p>
+            ${multiRoofWarning}
+            <div class="panel-v41-string-actions">
+              <button type="button" data-action="view" data-string-id="${entry.id}">Voir</button>
+              <button type="button" data-action="delete" data-string-id="${entry.id}">Supprimer</button>
+            </div>
+          </article>
+        `;
+      }).join("");
+
+    panel.innerHTML = `
+      <div class="panel-v41-strings-header">
+        <h4>STRINGS</h4>
+        <span>TOTAL AFFECTÉ: ${assignedCount} / ${totalPanels}</span>
+      </div>
+      <p>PANNEAUX NON AFFECTÉS À UN STRING: ${unassignedCount}</p>
+      ${warning}
+      <div class="panel-v41-strings-list">${rows || "<p>Aucun string défini.</p>"}</div>
+    `;
+
+    panel.querySelectorAll("button[data-action]").forEach((button) => {
+      if (button.dataset.boundStringAction === "1") {
+        return;
+      }
+      button.dataset.boundStringAction = "1";
+      button.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        const action = String(button.dataset.action || "");
+        const stringId = String(button.dataset.stringId || "");
+        if (action === "view") {
+          this.focusStringSelectionV41(stringId);
+        } else if (action === "delete") {
+          this.deleteStringV41(stringId);
+        } else if (action === "reset-all") {
+          this.handleResetStrings();
+        }
+      }, true);
+    });
   }
 
   setStatus(message, type = "info") {
@@ -485,6 +1040,9 @@ export class PanelV41Controller {
       this.renderAllPanels();
       this.updateToolbarUiTexts();
       this.onUiUpdate?.();
+    } else {
+      // Silent updates keep map rendering stable but must still refresh toolbar/button states.
+      this.updateToolbarUiTexts();
     }
 
     return this.getSelectedPanelIdsV41();
@@ -747,6 +1305,10 @@ export class PanelV41Controller {
     const roof = this.getActiveRoof();
     const panel = this.panelManager.getPanelById(panelId);
     if (!roof || !panel || String(panel.roofId) !== String(roof.id) || panel.locked === true) {
+      return false;
+    }
+
+    if (this.stringAssignmentMode) {
       return false;
     }
 
@@ -1062,14 +1624,17 @@ export class PanelV41Controller {
 
   previewPanelDragV41(deltaX, deltaY) {
     const state = this.panelInteractionState;
+    const groupDelta = this.computeGroupDragDeltaLatLngV41(deltaX, deltaY);
     const updates = state.dragSnapshot
       .map((entry) => {
-        const geometry = buildTranslatedGeometryV41({
-          geometry: entry.geometry,
-          deltaX,
-          deltaY,
-          map: this.map
-        });
+        const geometry = groupDelta
+          ? this.translateGeometryWithFixedDeltaV41(entry.geometry, groupDelta)
+          : buildTranslatedGeometryV41({
+            geometry: entry.geometry,
+            deltaX,
+            deltaY,
+            map: this.map
+          });
         if (!geometry.length) {
           return null;
         }
@@ -1083,6 +1648,43 @@ export class PanelV41Controller {
     return this.panelRenderer?.setPanelGeometryPreview?.(updates) || 0;
   }
 
+  computeGroupDragDeltaLatLngV41(deltaX, deltaY) {
+    const snapshot = Array.isArray(this.panelInteractionState?.dragSnapshot)
+      ? this.panelInteractionState.dragSnapshot
+      : [];
+    const anchor = snapshot[0] || null;
+    if (!anchor?.center || !this.map?.latLngToLayerPoint || !this.map?.layerPointToLatLng || !window?.L?.point) {
+      return null;
+    }
+
+    const source = this.map.latLngToLayerPoint(anchor.center);
+    const translatedPoint = window.L.point(Number(source.x) + Number(deltaX), Number(source.y) + Number(deltaY));
+    const translatedCenter = this.map.layerPointToLatLng(translatedPoint);
+
+    return {
+      lat: Number(translatedCenter.lat) - Number(anchor.center.lat),
+      lng: Number(translatedCenter.lng) - Number(anchor.center.lng)
+    };
+  }
+
+  translateGeometryWithFixedDeltaV41(geometry = [], delta = null) {
+    const points = clonePanelGeometryV41(geometry);
+    if (!points.length || !delta) {
+      return [];
+    }
+
+    const deltaLat = Number(delta.lat);
+    const deltaLng = Number(delta.lng);
+    if (!Number.isFinite(deltaLat) || !Number.isFinite(deltaLng)) {
+      return [];
+    }
+
+    return points.map((point) => ({
+      lat: Number(point.lat) + deltaLat,
+      lng: Number(point.lng) + deltaLng
+    }));
+  }
+
   buildCommitUpdatesFromSnapshot() {
     const state = this.panelInteractionState;
     if (!state.startClientPoint || !state.currentClientPoint) {
@@ -1091,6 +1693,7 @@ export class PanelV41Controller {
 
     const deltaX = Number(state.currentClientPoint.x) - Number(state.startClientPoint.x);
     const deltaY = Number(state.currentClientPoint.y) - Number(state.startClientPoint.y);
+    const groupDelta = this.computeGroupDragDeltaLatLngV41(deltaX, deltaY);
 
     return state.dragSnapshot
       .map((entry) => {
@@ -1100,12 +1703,26 @@ export class PanelV41Controller {
           return null;
         }
 
-        const geometry = buildTranslatedGeometryV41({
-          geometry: entry.geometry,
-          deltaX,
-          deltaY,
-          map: this.map
-        });
+        const renderedLayer = this.panelRenderer?.getLayerByPanelId?.(entry.panelId) || null;
+        const renderedLatLngs = typeof renderedLayer?.getLatLngs === "function"
+          ? renderedLayer.getLatLngs()
+          : null;
+        const renderedGeometry = clonePanelGeometryV41(renderedLatLngs);
+
+        const rigidGeometry = groupDelta
+          ? this.translateGeometryWithFixedDeltaV41(entry.geometry, groupDelta)
+          : [];
+
+        const geometry = rigidGeometry.length
+          ? rigidGeometry
+          : (renderedGeometry.length
+          ? renderedGeometry
+          : buildTranslatedGeometryV41({
+            geometry: entry.geometry,
+            deltaX,
+            deltaY,
+            map: this.map
+          }));
         const center = getGeometryCenterV41(geometry);
         if (!geometry.length || !center) {
           return null;
@@ -1767,6 +2384,7 @@ export class PanelV41Controller {
     });
 
     this.renderAllPanels();
+    this.sanitizeElectricalStringsAgainstCurrentPanels();
     this.updateToolbarUiTexts();
     this.onUiUpdate?.();
     this.notifyPanelsChanged();
@@ -1834,6 +2452,7 @@ export class PanelV41Controller {
     const unlockButton = document.getElementById("unlock-roof-panels-button");
     const rotateLeftButton = document.getElementById("rotate-layout-left-button");
     const rotateRightButton = document.getElementById("rotate-layout-right-button");
+    const stringModeButton = document.getElementById("string-assignment-mode-button");
     const productionButtons = [
       document.getElementById("calculate-project-production-button"),
       document.getElementById("calculate-project-production-button-page")
@@ -1846,10 +2465,29 @@ export class PanelV41Controller {
     const counts = this.getPanelCounts();
     const roof = this.getActiveRoof();
     const globalSelectedCount = this.getSelectedPanelIdsV41().length;
-    const globalPanelCount = this.panelManager.getAllPanels().filter((panel) => panel && panel.id && panel.roofId).length;
+    const allPanelsRaw = this.panelManager.getAllPanels().filter((panel) => panel && panel.id);
+    const allPanels = allPanelsRaw.filter((panel) => panel && panel.roofId);
+    const globalPanelCount = allPanels.length;
+    const totalPanelCount = allPanelsRaw.length;
+    const unassignedCount = this.getUnassignedPanelCountV41();
 
     const canUsePanels = Boolean(roof && roof.validated === true && Array.isArray(roof.pointsLatLng) && roof.pointsLatLng.length >= 3);
+    const installedPanelCountNode = document.getElementById("installed-panel-count");
+    const installedPanelCountUi = Number.parseInt(String(installedPanelCountNode?.textContent || "0"), 10);
+    const inferredPanelAvailability = Math.max(
+      totalPanelCount,
+      Number.isFinite(installedPanelCountUi) ? installedPanelCountUi : 0,
+      globalSelectedCount
+    );
+    const canUseStringMode = inferredPanelAvailability > 0 || globalSelectedCount > 0;
     const requestedInput = document.getElementById("requested-panel-count");
+
+    if (stringModeButton && stringModeButton.dataset.panelV41Bound !== "1") {
+      stringModeButton.dataset.panelV41Bound = "1";
+      stringModeButton.addEventListener("click", (event) => {
+        this.boundHandleToggleStringMode(event);
+      }, true);
+    }
 
     if (generateButton) {
       generateButton.disabled = !canUsePanels;
@@ -1881,7 +2519,7 @@ export class PanelV41Controller {
     }
 
     if (moveButton) {
-      moveButton.disabled = !canUsePanels || counts.selected === 0;
+      moveButton.disabled = !canUsePanels || counts.selected === 0 || this.stringAssignmentMode;
       moveButton.textContent = this.moveModeActive ? "D�placement actif" : "D�placer";
     }
 
@@ -1900,13 +2538,23 @@ export class PanelV41Controller {
     const hasSelection = counts.selected > 0;
 
     if (rotateLeftButton) {
-      rotateLeftButton.disabled = !canUsePanels || !hasSelection;
+      rotateLeftButton.disabled = !canUsePanels || !hasSelection || this.stringAssignmentMode;
       rotateLeftButton.title = "Rotation gauche (1°). Shift: 5° | Ctrl: 0,5° | Alt: 0,2°";
     }
 
     if (rotateRightButton) {
-      rotateRightButton.disabled = !canUsePanels || !hasSelection;
+      rotateRightButton.disabled = !canUsePanels || !hasSelection || this.stringAssignmentMode;
       rotateRightButton.title = "Rotation droite (1°). Shift: 5° | Ctrl: 0,5° | Alt: 0,2°";
+    }
+
+    if (stringModeButton) {
+      stringModeButton.disabled = globalSelectedCount === 0;
+      stringModeButton.setAttribute("aria-disabled", String(globalSelectedCount === 0));
+      stringModeButton.classList.remove("is-active");
+      stringModeButton.textContent = "STRING";
+      stringModeButton.title = canUseStringMode
+        ? "Créer un nouveau string avec la sélection actuelle"
+        : "Sélectionnez au moins un panneau pour créer un string.";
     }
 
     if (lockButton) {
@@ -1944,6 +2592,8 @@ export class PanelV41Controller {
     if (placed) {
       placed.textContent = String(counts.total);
     }
+
+    this.renderStringsPanelV41();
   }
 
   handleGenerateButtonClick(event) {
@@ -1971,11 +2621,7 @@ export class PanelV41Controller {
   }
 
   bindToolbar() {
-    if (this.toolbarBound) {
-      this.bindGenerateButtonV41();
-      this.updateToolbarUiTexts();
-      return true;
-    }
+    const wasToolbarBound = this.toolbarBound === true;
 
     const toolbarButtons = {
       move: document.getElementById("move-selected-panel-button"),
@@ -1984,7 +2630,8 @@ export class PanelV41Controller {
       lock: document.getElementById("lock-roof-panels-button"),
       unlock: document.getElementById("unlock-roof-panels-button"),
       delete: document.getElementById("delete-selected-panels-button"),
-      duplicate: document.getElementById("duplicate-selected-panels-v41")
+      duplicate: document.getElementById("duplicate-selected-panels-v41"),
+      stringMode: document.getElementById("string-assignment-mode-button")
     };
 
     this.bindGenerateButtonV41();
@@ -2069,8 +2716,19 @@ export class PanelV41Controller {
       }, true);
     }
 
-    this.toolbarBound = true;
-    this.bindMapEvents();
+    if (toolbarButtons.stringMode && toolbarButtons.stringMode.dataset.panelV41Bound !== "1") {
+      toolbarButtons.stringMode.dataset.panelV41Bound = "1";
+      toolbarButtons.stringMode.addEventListener("click", (event) => {
+        this.boundHandleToggleStringMode(event);
+      }, true);
+    }
+
+    if (!wasToolbarBound) {
+      this.toolbarBound = true;
+      this.bindMapEvents();
+      this.syncStringVisualsV41();
+      this.renderStringsPanelV41();
+    }
     this.updateToolbarUiTexts();
     return true;
   }
@@ -2081,12 +2739,17 @@ export class PanelV41Controller {
       this.panelRenderer.removePanelLayer(panel.id);
     });
     this.panelManager.deletePanelsByRoofId(roofId);
+    this.sanitizeElectricalStringsAgainstCurrentPanels();
     this.onUiUpdate?.();
     this.notifyPanelsChanged();
   }
 
   onRoofImportedOrRendered() {
+    this.syncElectricalStringsFromProvider();
+    this.sanitizeElectricalStringsAgainstCurrentPanels();
     this.renderAllPanels();
+    this.syncStringVisualsV41();
+    this.renderStringsPanelV41();
     this.updateToolbarUiTexts();
     this.onUiUpdate?.();
     this.notifyPanelsChanged();

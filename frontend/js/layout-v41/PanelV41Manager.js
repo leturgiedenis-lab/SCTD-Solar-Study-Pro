@@ -180,7 +180,7 @@ function getRoofSlopeDegreesV41(roof) {
   if (Number.isFinite(Number(roof?.slopeDegrees))) {
     return Math.max(0, Math.min(89.9, Math.abs(Number(roof.slopeDegrees))));
   }
-  return slopePercentToDegreesV41(getRoofSlopePercentV41(roof));
+  return 30;
 }
 
 function getPhysicalPanelDimensionsV41(panelConfig = {}) {
@@ -1080,7 +1080,7 @@ function normalizePanelModel(raw, roofId) {
     ? Number(raw.slopeDegrees)
     : (Number.isFinite(Number(raw?.slopeAngleDeg))
       ? Number(raw.slopeAngleDeg)
-      : slopePercentToDegreesV41(getRoofSlopePercentV41(raw)));
+      : 30);
   const slopePercent = getRoofSlopePercentV41(raw);
   const physical = getPhysicalPanelDimensionsV41(raw || {});
   const projected = getProjectedPanelDimensionsV41({
@@ -1117,6 +1117,444 @@ function normalizePanelModel(raw, roofId) {
     updatedAt: raw?.updatedAt || null,
     locked: raw?.locked === true,
     selected: raw?.selected === true
+  };
+}
+
+function sortCandidatesRowMajorV41(candidates = []) {
+  return [...(Array.isArray(candidates) ? candidates : [])].sort((a, b) => {
+    const rowA = Number(a?.rowIndex ?? 0);
+    const rowB = Number(b?.rowIndex ?? 0);
+    if (rowA !== rowB) {
+      return rowA - rowB;
+    }
+
+    const colA = Number(a?.columnIndex ?? 0);
+    const colB = Number(b?.columnIndex ?? 0);
+    if (colA !== colB) {
+      return colA - colB;
+    }
+
+    const yA = Number(a?.localY ?? 0);
+    const yB = Number(b?.localY ?? 0);
+    if (yA !== yB) {
+      return yA - yB;
+    }
+
+    const xA = Number(a?.localX ?? 0);
+    const xB = Number(b?.localX ?? 0);
+    return xA - xB;
+  });
+}
+
+function sortCandidatesColumnMajorV41(candidates = []) {
+  return [...(Array.isArray(candidates) ? candidates : [])].sort((a, b) => {
+    const colA = Number(a?.columnIndex ?? 0);
+    const colB = Number(b?.columnIndex ?? 0);
+    if (colA !== colB) {
+      return colA - colB;
+    }
+
+    const rowA = Number(a?.rowIndex ?? 0);
+    const rowB = Number(b?.rowIndex ?? 0);
+    if (rowA !== rowB) {
+      return rowA - rowB;
+    }
+
+    const xA = Number(a?.localX ?? 0);
+    const xB = Number(b?.localX ?? 0);
+    if (xA !== xB) {
+      return xA - xB;
+    }
+
+    const yA = Number(a?.localY ?? 0);
+    const yB = Number(b?.localY ?? 0);
+    return yA - yB;
+  });
+}
+
+function buildContiguousSegmentsByAxisV41(candidates = [], axis = "row") {
+  const useRowAxis = axis === "row";
+  const majorKey = useRowAxis ? "rowIndex" : "columnIndex";
+  const minorKey = useRowAxis ? "columnIndex" : "rowIndex";
+  const grouped = new Map();
+
+  (Array.isArray(candidates) ? candidates : []).forEach((candidate) => {
+    const major = Number(candidate?.[majorKey] ?? 0);
+    if (!grouped.has(major)) {
+      grouped.set(major, []);
+    }
+    grouped.get(major).push(candidate);
+  });
+
+  const multiPanelSegments = [];
+  const singletons = [];
+
+  grouped.forEach((list, majorValue) => {
+    const sorted = [...list].sort((a, b) => Number(a?.[minorKey] ?? 0) - Number(b?.[minorKey] ?? 0));
+    if (!sorted.length) {
+      return;
+    }
+
+    let segment = [sorted[0]];
+    for (let index = 1; index < sorted.length; index += 1) {
+      const previous = sorted[index - 1];
+      const current = sorted[index];
+      const prevMinor = Number(previous?.[minorKey] ?? 0);
+      const curMinor = Number(current?.[minorKey] ?? 0);
+
+      if (curMinor === prevMinor + 1) {
+        segment.push(current);
+      } else {
+        if (segment.length > 1) {
+          multiPanelSegments.push({
+            axis,
+            major: majorValue,
+            startMinor: Number(segment[0]?.[minorKey] ?? 0),
+            items: [...segment]
+          });
+        } else {
+          singletons.push(segment[0]);
+        }
+        segment = [current];
+      }
+    }
+
+    if (segment.length > 1) {
+      multiPanelSegments.push({
+        axis,
+        major: majorValue,
+        startMinor: Number(segment[0]?.[minorKey] ?? 0),
+        items: [...segment]
+      });
+    } else {
+      singletons.push(segment[0]);
+    }
+  });
+
+  multiPanelSegments.sort((a, b) => {
+    if (b.items.length !== a.items.length) {
+      return b.items.length - a.items.length;
+    }
+    if (a.major !== b.major) {
+      return a.major - b.major;
+    }
+    return a.startMinor - b.startMinor;
+  });
+
+  return { multiPanelSegments, singletons };
+}
+
+function materializePriorityOrderV41({ segments = [], singletons = [], baseOrder = [] } = {}) {
+  const orderedCandidates = [];
+  const seen = new Set();
+  const makeKey = (candidate) => `${Number(candidate?.rowIndex ?? 0)}|${Number(candidate?.columnIndex ?? 0)}`;
+
+  segments.forEach((segment) => {
+    segment.items.forEach((candidate) => {
+      const key = makeKey(candidate);
+      if (seen.has(key)) {
+        return;
+      }
+      seen.add(key);
+      orderedCandidates.push(candidate);
+    });
+  });
+
+  singletons.forEach((candidate) => {
+    const key = makeKey(candidate);
+    if (seen.has(key)) {
+      return;
+    }
+    seen.add(key);
+    orderedCandidates.push(candidate);
+  });
+
+  (Array.isArray(baseOrder) ? baseOrder : []).forEach((candidate) => {
+    const key = makeKey(candidate);
+    if (seen.has(key)) {
+      return;
+    }
+    seen.add(key);
+    orderedCandidates.push(candidate);
+  });
+
+  return orderedCandidates;
+}
+
+function candidateGridDistanceV41(a, b) {
+  const rowA = Number(a?.rowIndex ?? 0);
+  const colA = Number(a?.columnIndex ?? 0);
+  const rowB = Number(b?.rowIndex ?? 0);
+  const colB = Number(b?.columnIndex ?? 0);
+  return Math.abs(rowA - rowB) + Math.abs(colA - colB);
+}
+
+function buildCompactClusterOrderV41(baseOrder = [], { requestedCount = 0, preferredAxis = "row" } = {}) {
+  const ordered = Array.isArray(baseOrder) ? [...baseOrder] : [];
+  if (ordered.length <= 2) {
+    return ordered;
+  }
+
+  const requested = Number.isFinite(Number(requestedCount)) ? Math.max(0, Math.floor(Number(requestedCount))) : 0;
+  const enableCompactMode = requested > 0 && requested <= 16;
+  if (!enableCompactMode) {
+    return ordered;
+  }
+
+  const selected = [ordered[0]];
+  const remaining = ordered.slice(1);
+
+  let minRow = Number(selected[0]?.rowIndex ?? 0);
+  let maxRow = minRow;
+  let minCol = Number(selected[0]?.columnIndex ?? 0);
+  let maxCol = minCol;
+
+  while (remaining.length > 0) {
+    const currentArea = (maxRow - minRow + 1) * (maxCol - minCol + 1);
+
+    let bestIndex = 0;
+    let bestMetrics = null;
+
+    for (let index = 0; index < remaining.length; index += 1) {
+      const candidate = remaining[index];
+      const row = Number(candidate?.rowIndex ?? 0);
+      const col = Number(candidate?.columnIndex ?? 0);
+
+      let adjacency = 0;
+      let minDistance = Infinity;
+      let touchesPreferredAxis = 0;
+
+      selected.forEach((picked) => {
+        const pickedRow = Number(picked?.rowIndex ?? 0);
+        const pickedCol = Number(picked?.columnIndex ?? 0);
+        const dist = Math.abs(row - pickedRow) + Math.abs(col - pickedCol);
+        if (dist === 1) {
+          adjacency += 1;
+        }
+        if (preferredAxis === "column" && col === pickedCol) {
+          touchesPreferredAxis = 1;
+        }
+        if (preferredAxis !== "column" && row === pickedRow) {
+          touchesPreferredAxis = 1;
+        }
+        if (dist < minDistance) {
+          minDistance = dist;
+        }
+      });
+
+      const nextMinRow = Math.min(minRow, row);
+      const nextMaxRow = Math.max(maxRow, row);
+      const nextMinCol = Math.min(minCol, col);
+      const nextMaxCol = Math.max(maxCol, col);
+      const nextArea = (nextMaxRow - nextMinRow + 1) * (nextMaxCol - nextMinCol + 1);
+      const areaIncrease = nextArea - currentArea;
+
+      const metrics = {
+        adjacency,
+        touchesPreferredAxis,
+        areaIncrease,
+        minDistance: Number.isFinite(minDistance) ? minDistance : candidateGridDistanceV41(candidate, selected[0]),
+        sourceIndex: index
+      };
+
+      const better = !bestMetrics
+        || metrics.adjacency > bestMetrics.adjacency
+        || (metrics.adjacency === bestMetrics.adjacency && metrics.touchesPreferredAxis > bestMetrics.touchesPreferredAxis)
+        || (metrics.adjacency === bestMetrics.adjacency
+          && metrics.touchesPreferredAxis === bestMetrics.touchesPreferredAxis
+          && metrics.areaIncrease < bestMetrics.areaIncrease)
+        || (metrics.adjacency === bestMetrics.adjacency
+          && metrics.touchesPreferredAxis === bestMetrics.touchesPreferredAxis
+          && metrics.areaIncrease === bestMetrics.areaIncrease
+          && metrics.minDistance < bestMetrics.minDistance)
+        || (metrics.adjacency === bestMetrics.adjacency
+          && metrics.touchesPreferredAxis === bestMetrics.touchesPreferredAxis
+          && metrics.areaIncrease === bestMetrics.areaIncrease
+          && metrics.minDistance === bestMetrics.minDistance
+          && metrics.sourceIndex < bestMetrics.sourceIndex);
+
+      if (better) {
+        bestMetrics = metrics;
+        bestIndex = index;
+      }
+    }
+
+    const next = remaining.splice(bestIndex, 1)[0];
+    selected.push(next);
+
+    const row = Number(next?.rowIndex ?? 0);
+    const col = Number(next?.columnIndex ?? 0);
+    minRow = Math.min(minRow, row);
+    maxRow = Math.max(maxRow, row);
+    minCol = Math.min(minCol, col);
+    maxCol = Math.max(maxCol, col);
+  }
+
+  return selected;
+}
+
+function applyStrictSingleStripPriorityV41({ orderedCandidates = [], strategy = null, requestedCount = 0 } = {}) {
+  const baseOrder = Array.isArray(orderedCandidates) ? [...orderedCandidates] : [];
+  const requested = Number.isFinite(Number(requestedCount)) ? Math.max(0, Math.floor(Number(requestedCount))) : 0;
+
+  if (baseOrder.length <= 1 || requested <= 1) {
+    return {
+      orderedCandidates: baseOrder,
+      strictSingleStripApplied: false,
+      strictSingleStripAxis: null,
+      strictSingleStripLength: 0
+    };
+  }
+
+  const segments = Array.isArray(strategy?.multiPanelSegments) ? strategy.multiPanelSegments : [];
+  const compatible = segments
+    .filter((segment) => Array.isArray(segment?.items) && segment.items.length > 0)
+    .sort((a, b) => {
+      if (b.items.length !== a.items.length) {
+        return b.items.length - a.items.length;
+      }
+      return Number(a.startMinor ?? 0) - Number(b.startMinor ?? 0);
+    });
+
+  if (!compatible.length) {
+    return {
+      orderedCandidates: baseOrder,
+      strictSingleStripApplied: false,
+      strictSingleStripAxis: null,
+      strictSingleStripLength: 0
+    };
+  }
+
+  const best = compatible[0];
+  const minimumCoverage = Math.max(3, Math.ceil(requested * 0.7));
+  if (best.items.length < minimumCoverage) {
+    return {
+      orderedCandidates: baseOrder,
+      strictSingleStripApplied: false,
+      strictSingleStripAxis: null,
+      strictSingleStripLength: 0
+    };
+  }
+
+  const axis = String(best.axis || "row");
+  const majorKey = axis === "column" ? "columnIndex" : "rowIndex";
+  const minorKey = axis === "column" ? "rowIndex" : "columnIndex";
+  const stripMajor = Number(best.major ?? 0);
+
+  const strip = [...best.items].sort((a, b) => {
+    const axisA = axis === "column" ? Number(a?.rowIndex ?? 0) : Number(a?.columnIndex ?? 0);
+    const axisB = axis === "column" ? Number(b?.rowIndex ?? 0) : Number(b?.columnIndex ?? 0);
+    if (axisA !== axisB) {
+      return axisA - axisB;
+    }
+    if (axis === "column") {
+      return Number(a?.columnIndex ?? 0) - Number(b?.columnIndex ?? 0);
+    }
+    return Number(a?.rowIndex ?? 0) - Number(b?.rowIndex ?? 0);
+  });
+
+  const stripMinorValues = strip.map((candidate) => Number(candidate?.[minorKey] ?? 0));
+  const stripMinorMin = stripMinorValues.length ? Math.min(...stripMinorValues) : 0;
+  const stripMinorMax = stripMinorValues.length ? Math.max(...stripMinorValues) : 0;
+
+  const stripKeys = new Set(strip.map((candidate) => `${Number(candidate?.rowIndex ?? 0)}|${Number(candidate?.columnIndex ?? 0)}`));
+  const tail = baseOrder
+    .filter((candidate) => !stripKeys.has(`${Number(candidate?.rowIndex ?? 0)}|${Number(candidate?.columnIndex ?? 0)}`))
+    .sort((a, b) => {
+      const majorDistA = Math.abs(Number(a?.[majorKey] ?? 0) - stripMajor);
+      const majorDistB = Math.abs(Number(b?.[majorKey] ?? 0) - stripMajor);
+      if (majorDistA !== majorDistB) {
+        return majorDistA - majorDistB;
+      }
+
+      const minorA = Number(a?.[minorKey] ?? 0);
+      const minorB = Number(b?.[minorKey] ?? 0);
+      const minorGapA = minorA < stripMinorMin ? stripMinorMin - minorA : (minorA > stripMinorMax ? minorA - stripMinorMax : 0);
+      const minorGapB = minorB < stripMinorMin ? stripMinorMin - minorB : (minorB > stripMinorMax ? minorB - stripMinorMax : 0);
+      if (minorGapA !== minorGapB) {
+        return minorGapA - minorGapB;
+      }
+
+      const rowA = Number(a?.rowIndex ?? 0);
+      const rowB = Number(b?.rowIndex ?? 0);
+      if (rowA !== rowB) {
+        return rowA - rowB;
+      }
+      return Number(a?.columnIndex ?? 0) - Number(b?.columnIndex ?? 0);
+    });
+
+  const ordered = [...strip, ...tail];
+  return {
+    orderedCandidates: ordered,
+    strictSingleStripApplied: true,
+    strictSingleStripAxis: axis,
+    strictSingleStripLength: strip.length
+  };
+}
+
+function prioritizeAlignedRowsV41(candidates = [], { requestedCount = 0 } = {}) {
+  const rowMajor = sortCandidatesRowMajorV41(candidates);
+  if (rowMajor.length <= 1) {
+    return {
+      orderedCandidates: rowMajor,
+      multiPanelSegmentCount: 0,
+      compactMode: false,
+      strictSingleStripApplied: false,
+      strictSingleStripAxis: null,
+      strictSingleStripLength: 0
+    };
+  }
+
+  const columnMajor = sortCandidatesColumnMajorV41(candidates);
+  const rowStrategy = buildContiguousSegmentsByAxisV41(rowMajor, "row");
+  const columnStrategy = buildContiguousSegmentsByAxisV41(columnMajor, "column");
+
+  const rowBestSegment = rowStrategy.multiPanelSegments.reduce((acc, segment) => Math.max(acc, segment.items.length), 0);
+  const columnBestSegment = columnStrategy.multiPanelSegments.reduce((acc, segment) => Math.max(acc, segment.items.length), 0);
+
+  const useColumnAxis = columnBestSegment > rowBestSegment;
+  const chosen = useColumnAxis ? columnStrategy : rowStrategy;
+  const fallbackOrder = useColumnAxis ? columnMajor : rowMajor;
+
+  if (!chosen.multiPanelSegments.length) {
+    return {
+      orderedCandidates: buildCompactClusterOrderV41(rowMajor, {
+        requestedCount,
+        preferredAxis: "row"
+      }),
+      multiPanelSegmentCount: 0,
+      preferredAxis: "row-major-fallback",
+      compactMode: requestedCount > 0 && requestedCount <= 16,
+      strictSingleStripApplied: false,
+      strictSingleStripAxis: null,
+      strictSingleStripLength: 0
+    };
+  }
+
+  const axis = useColumnAxis ? "column" : "row";
+  const preCompactOrder = materializePriorityOrderV41({
+    segments: chosen.multiPanelSegments,
+    singletons: chosen.singletons,
+    baseOrder: fallbackOrder
+  });
+  const orderedCandidates = buildCompactClusterOrderV41(preCompactOrder, {
+    requestedCount,
+    preferredAxis: axis
+  });
+  const strictSingleStrip = applyStrictSingleStripPriorityV41({
+    orderedCandidates,
+    strategy: chosen,
+    requestedCount
+  });
+
+  return {
+    orderedCandidates: strictSingleStrip.orderedCandidates,
+    multiPanelSegmentCount: chosen.multiPanelSegments.length,
+    preferredAxis: axis,
+    compactMode: requestedCount > 0 && requestedCount <= 16,
+    strictSingleStripApplied: strictSingleStrip.strictSingleStripApplied,
+    strictSingleStripAxis: strictSingleStrip.strictSingleStripAxis,
+    strictSingleStripLength: strictSingleStrip.strictSingleStripLength
   };
 }
 
@@ -2184,12 +2622,9 @@ export class PanelV41Manager {
     const acceptedPanels = [];
     let outsideRoofCount = 0;
     let overlappingCount = 0;
+    const validCandidates = [];
 
     for (const candidate of candidatePanels) {
-      if (acceptedPanels.length >= requested) {
-        break;
-      }
-
       const candidatePanel = normalizePanelModel({
         id: `panel-v41-${this.nextPanelId}`,
         roofId: roof.id,
@@ -2216,25 +2651,6 @@ export class PanelV41Manager {
       const validation = this.validatePanelGeometry(candidatePanel, roof, {
         ignorePanelId: candidatePanel.id
       });
-      const insideRoof = validation.valid || validation.reason !== "outside-roof";
-      const overlaps = validation.reason === "overlap";
-
-      console.info("[PANEL_V41_MANAGER] candidate check", {
-        row: candidate.rowIndex,
-        column: candidate.columnIndex,
-        insideRoof,
-        overlaps
-      });
-
-      console.info("[PANEL_V41_GRID] candidate", {
-        rowIndex: candidate.rowIndex,
-        columnIndex: candidate.columnIndex,
-        localX: candidate.localX,
-        localY: candidate.localY,
-        centerLatLng: candidate.centerLatLng,
-        insideRoof,
-        overlaps
-      });
 
       if (!validation.valid) {
         if (validation.reason === "outside-roof") {
@@ -2246,10 +2662,47 @@ export class PanelV41Manager {
         continue;
       }
 
+      validCandidates.push(candidate);
+    }
+
+    const prioritized = prioritizeAlignedRowsV41(validCandidates, {
+      requestedCount: requested
+    });
+    const orderedCandidates = prioritized.orderedCandidates;
+
+    debug.validCandidates = validCandidates.length;
+    debug.selectionStrategy = "row-alignment-priority-v1";
+    debug.multiPanelSegmentCount = prioritized.multiPanelSegmentCount;
+    debug.preferredAxis = prioritized.preferredAxis || "row-major-fallback";
+    debug.compactMode = prioritized.compactMode === true;
+    debug.strictSingleStripApplied = prioritized.strictSingleStripApplied === true;
+    debug.strictSingleStripAxis = prioritized.strictSingleStripAxis || null;
+    debug.strictSingleStripLength = Number(prioritized.strictSingleStripLength || 0);
+
+    console.info("[PANEL_V41_GRID] selection strategy", {
+      strategy: debug.selectionStrategy,
+      candidatesCount: candidatePanels.length,
+      validCandidatesCount: validCandidates.length,
+      multiPanelSegmentCount: prioritized.multiPanelSegmentCount,
+      preferredAxis: debug.preferredAxis,
+      compactMode: debug.compactMode,
+      strictSingleStripApplied: debug.strictSingleStripApplied,
+      strictSingleStripAxis: debug.strictSingleStripAxis,
+      strictSingleStripLength: debug.strictSingleStripLength
+    });
+
+    for (const candidate of orderedCandidates) {
+      if (acceptedPanels.length >= requested) {
+        break;
+      }
+
       const created = this.createPanel({
-        id: candidatePanel.id,
+        id: `panel-v41-${this.nextPanelId}`,
         roofId: roof.id,
-        latLng: candidatePanel.latLng,
+        latLng: {
+          lat: Number(candidate.centerLatLng.lat),
+          lng: Number(candidate.centerLatLng.lng)
+        },
         latLngs: candidate.geometry,
         gridLocalX: candidate.localX,
         gridLocalY: candidate.localY,

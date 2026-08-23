@@ -132,14 +132,59 @@ echo Demarrage du serveur PDF V2 sur le port 4174...
 
 start "SCTD PDF V2" cmd /k "cd /d ""%CD%\pdf-server"" && node server.js"
 
-timeout /t 2 /nobreak >nul
-
-goto ensure_api_server
+goto wait_pdf_server_health
 
 
 :reuse_pdf_server
 
 echo Serveur PDF V2 deja actif sur le port 4174.
+echo.
+
+goto ensure_api_server
+
+
+:wait_pdf_server_health
+
+echo Attente du serveur PDF V2...
+set "PDF_READY=0"
+set "PDF_HEALTH_TMP=%TEMP%\sctd_pdf_health_%RANDOM%_%RANDOM%.json"
+
+for /L %%A in (1,1,30) do (
+    curl -fsS "http://127.0.0.1:4174/api/pdf/health" -o "%PDF_HEALTH_TMP%" >nul 2>&1
+    if not errorlevel 1 (
+        findstr /C:"\"status\":\"ok\"" "%PDF_HEALTH_TMP%" >nul 2>&1
+        if not errorlevel 1 (
+            findstr /C:"\"engine\":\"chromium-v2\"" "%PDF_HEALTH_TMP%" >nul 2>&1
+        )
+    )
+    if not errorlevel 1 (
+        set "PDF_READY=1"
+        goto pdf_server_ready
+    )
+    timeout /t 1 /nobreak >nul
+)
+
+if exist "%PDF_HEALTH_TMP%" del /q "%PDF_HEALTH_TMP%" >nul 2>&1
+
+echo.
+echo ============================================================
+echo ERREUR : LE SERVEUR PDF N'A PAS DEMARRE CORRECTEMENT
+echo ============================================================
+echo.
+echo Le service PDF V2 attendu sur http://127.0.0.1:4174/api/pdf/health
+echo n'a pas repondu avec status=ok et engine=chromium-v2.
+echo.
+echo Verifie la fenetre "SCTD PDF V2" pour lire l'erreur exacte.
+echo.
+pause
+exit /b 1
+
+
+:pdf_server_ready
+
+if exist "%PDF_HEALTH_TMP%" del /q "%PDF_HEALTH_TMP%" >nul 2>&1
+
+echo Serveur PDF V2 operationnel sur le port 4174.
 echo.
 
 

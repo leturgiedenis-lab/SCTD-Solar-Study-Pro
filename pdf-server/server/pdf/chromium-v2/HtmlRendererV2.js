@@ -29,8 +29,67 @@ export class HtmlRendererV2 {
     return fallback;
   }
 
+  parseLocalizedDecimal(value) {
+    if (value === null || value === undefined) {
+      return null;
+    }
+    if (typeof value === "number") {
+      return Number.isFinite(value) ? value : null;
+    }
+    const raw = String(value || "").trim();
+    if (!raw) {
+      return null;
+    }
+    const normalized = raw
+      .replace(/\s+/g, "")
+      .replace(/€/g, "")
+      .replace(/kwh\/an/gi, "")
+      .replace(/kwh/gi, "")
+      .replace(/,/g, ".");
+    const parsed = Number(normalized);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+
+  formatCurrencyFr(value) {
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed)) {
+      return "";
+    }
+    return new Intl.NumberFormat("fr-FR", {
+      style: "currency",
+      currency: "EUR",
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2
+    }).format(parsed);
+  }
+
+  ensureProjectSummaryEstimatedSavings(viewModel = {}) {
+    if (!viewModel || typeof viewModel !== "object") {
+      return viewModel;
+    }
+    const production = viewModel.production && typeof viewModel.production === "object"
+      ? viewModel.production
+      : {};
+
+    const annualKwh = this.parseLocalizedDecimal(production.annualKwh);
+    const assumptions = production.assumptions && typeof production.assumptions === "object"
+      ? production.assumptions
+      : {};
+    const price = this.parseLocalizedDecimal(assumptions.electricityPriceEuroPerKwh)
+      ?? this.parseLocalizedDecimal(assumptions.priceEuroPerKwh)
+      ?? 0.24;
+
+    if (Number.isFinite(annualKwh) && annualKwh > 0 && Number.isFinite(price) && price > 0) {
+      production.summaryEstimatedAnnualSavings = this.formatCurrencyFr(annualKwh * price);
+      viewModel.production = production;
+    }
+
+    return viewModel;
+  }
+
   buildTemplateContext(payload = {}) {
-    const viewModel = this.assetResolver.resolveViewModelAssets(payload.data || {});
+    const resolvedViewModel = this.assetResolver.resolveViewModelAssets(payload.data || {});
+    const viewModel = this.ensureProjectSummaryEstimatedSavings(resolvedViewModel);
     const modules = this.normalizeModules(payload.modules, viewModel.modules);
 
     return {

@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 import base64
+from urllib.parse import urlparse
 from uuid import uuid4
 from datetime import datetime, timezone
 from pathlib import Path
@@ -1010,6 +1011,7 @@ def read_crm_clients_v1(
     installation_date_from: str | None = Query(default=None),
     installation_date_to: str | None = Query(default=None),
     quick_filter: str | None = Query(default=None),
+    include_archived: bool = Query(default=False),
     sort_by: str = Query(default="updatedAt"),
     sort_dir: str = Query(default="desc"),
     x_sctd_permissions: str | None = Header(default=None),
@@ -1036,6 +1038,7 @@ def read_crm_clients_v1(
         installer=installer,
         payment_state=payment_state,
         supplier_state=supplier_state,
+        include_archived=include_archived,
         installation_date_from=installation_date_from,
         installation_date_to=installation_date_to,
         quick_filter=quick_filter,
@@ -1530,8 +1533,8 @@ async def simulator_prospects_list_route(
     from sqlalchemy.orm import joinedload
 
     # Les demandes "converties" ou "sans suite" ne doivent plus apparaître
-    # dans l'onglet Demandes simulateur.
-    excluded_statuses = ["Sans suite", "Converti", "Étude créée", "Etude creee"]
+    # dans l'onglet Demandes simulateur (archivees dans Devis enregistres).
+    excluded_statuses = ["Sans suite", "Converti", "CONVERTIE", "Convertie", "Étude créée", "Etude creee"]
 
     rows_q = (
         db.execute(
@@ -1549,6 +1552,16 @@ async def simulator_prospects_list_route(
         )
         .all()
     )
+
+    client_ids = [client.id for client, _profile in rows_q]
+    project_id_by_client_id: dict[str, str] = {}
+    if client_ids:
+        project_rows = db.execute(
+            select(Projet.client_id, Projet.id).where(Projet.client_id.in_(client_ids))
+        ).all()
+        for existing_client_id, existing_project_id in project_rows:
+            # Garde le premier projet trouve par client (ordre non garanti utile ici).
+            project_id_by_client_id.setdefault(existing_client_id, existing_project_id)
 
     prospects = []
     for client, profile in rows_q:
@@ -1583,8 +1596,10 @@ async def simulator_prospects_list_route(
             "electrical_phase": "Monophasee" if sim_data.get("phasing") == "mono" else "Triphasee" if sim_data.get("phasing") == "tri" else "",
             "comment": profile.notes or "",
             "callback_requested": callback,
+            "study_sent_to_client": bool(sim_data.get("studySentToClient")),
             "imported_into_sctd": profile.workflow_status not in ("Prospect", None),
             "sctd_client_id": client.id,
+            "sctd_project_id": project_id_by_client_id.get(client.id),
             "simulation_snapshot": sim_data,
         })
 
@@ -1636,25 +1651,87 @@ async def simulator_prospect_status_route(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """Met à jour le statut d'un prospect simulateur."""
+    import json as _json
     from backend.models import CrmClientProfile
     from sqlalchemy import select
 
     body = await request.json()
     client_id = str(body.get("clientId") or "").strip()
     new_status = str(body.get("status") or "").strip()
-    if not client_id or not new_status:
-        raise HTTPException(status_code=422, detail="clientId et status requis.")
+    mark_study_sent = body.get("studySentToClient") is True
+    if not client_id or (not new_status and not mark_study_sent):
+        raise HTTPException(status_code=422, detail="clientId requis et status ou studySentToClient attendu.")
 
     profile = db.execute(
         select(CrmClientProfile).where(CrmClientProfile.client_id == client_id).limit(1)
     ).scalar_one_or_none()
     if not profile:
         raise HTTPException(status_code=404, detail="Profil non trouvé.")
-    profile.workflow_status = new_status
+
+    if new_status:
+        profile.workflow_status = new_status
+
+    if mark_study_sent:
+        sim_data: dict[str, Any] = {}
+        if profile.validated_fields_json:
+            try:
+                sim_data = _json.loads(profile.validated_fields_json)
+            except Exception:
+                sim_data = {}
+        sim_data["studySentToClient"] = True
+        profile.validated_fields_json = _json.dumps(sim_data, ensure_ascii=False)
+
     from datetime import datetime, timezone
     profile.date_modification = datetime.now(timezone.utc)
     db.commit()
-    return {"ok": True, "clientId": client_id, "status": new_status}
+    return {
+        "ok": True,
+        "clientId": client_id,
+        "status": profile.workflow_status,
+        "studySentToClient": mark_study_sent or False,
+    }
+
+
+@router.post("/simulator/prospect/study-sent", tags=["simulator"])
+async def simulator_prospect_study_sent_route(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Marque définitivement qu'une étude a été envoyée au client."""
+    import json as _json
+    from backend.models import CrmClientProfile
+    from sqlalchemy import select
+
+    body = await request.json()
+    client_id = str(body.get("clientId") or "").strip()
+    checked = body.get("checked") is True
+    if not client_id:
+        raise HTTPException(status_code=422, detail="clientId requis.")
+    if not checked:
+        raise HTTPException(status_code=422, detail="La coche etude envoyee ne peut etre activee qu'a true.")
+
+    profile = db.execute(
+        select(CrmClientProfile).where(CrmClientProfile.client_id == client_id).limit(1)
+    ).scalar_one_or_none()
+    if not profile:
+        raise HTTPException(status_code=404, detail="Profil non trouvé.")
+
+    sim_data: dict[str, Any] = {}
+    if profile.validated_fields_json:
+        try:
+            sim_data = _json.loads(profile.validated_fields_json)
+        except Exception:
+            sim_data = {}
+
+    if sim_data.get("studySentToClient") is True:
+        return {"ok": True, "clientId": client_id, "studySentToClient": True, "locked": True}
+
+    sim_data["studySentToClient"] = True
+    profile.validated_fields_json = _json.dumps(sim_data, ensure_ascii=False)
+    from datetime import datetime, timezone
+    profile.date_modification = datetime.now(timezone.utc)
+    db.commit()
+    return {"ok": True, "clientId": client_id, "studySentToClient": True, "locked": True}
 
 
 @router.delete("/simulator/prospect/{client_id}", tags=["simulator"])
@@ -1689,21 +1766,20 @@ async def simulator_prospect_delete_route(
             sim_data = {}
 
     remote_id = str(sim_data.get("remoteSimulatorProspectId") or "").strip()
-    if not remote_id:
-        raise HTTPException(status_code=409, detail="Identifiant remote introuvable; suppression définitive impossible.")
-
-    tombstone = db.execute(
-        select(SimulatorDeletedProspectV1)
-        .where(SimulatorDeletedProspectV1.remote_prospect_id == remote_id)
-        .limit(1)
-    ).scalar_one_or_none()
-    if tombstone is None:
-        tombstone = SimulatorDeletedProspectV1(
-            remote_prospect_id=remote_id,
-            local_client_id=target_client_id,
-            deleted_source="crm-manual-delete",
-        )
-        db.add(tombstone)
+    # Sans identifiant distant certain, on ne pose aucun tombstone: suppression locale uniquement.
+    if remote_id:
+        tombstone = db.execute(
+            select(SimulatorDeletedProspectV1)
+            .where(SimulatorDeletedProspectV1.remote_prospect_id == remote_id)
+            .limit(1)
+        ).scalar_one_or_none()
+        if tombstone is None:
+            tombstone = SimulatorDeletedProspectV1(
+                remote_prospect_id=remote_id,
+                local_client_id=target_client_id,
+                deleted_source="crm-manual-delete",
+            )
+            db.add(tombstone)
 
     profile.workflow_status = "Sans suite"
     profile.last_updated_by = "simulator-delete"
@@ -1715,7 +1791,11 @@ async def simulator_prospect_delete_route(
         "deleted": True,
         "clientId": target_client_id,
         "status": "Sans suite",
-        "ignored_future_sync": True,
+        "scope": "remote+local" if remote_id else "local",
+        "ignored_future_sync": bool(remote_id),
+        "message": "Prospect supprimé définitivement du CRM (ne sera plus réimporté)."
+        if remote_id
+        else "Prospect supprimé du CRM.",
     }
 
 
@@ -1873,9 +1953,16 @@ async def simulator_prospect_route(
     phone = str(body.get("phone") or "").strip()[:30]
     email = str(body.get("email") or "").strip()[:120] or None
     address = str(body.get("address") or "").strip()[:200]
+    postal_code = str(body.get("postalCode") or "").strip()[:16] or None
+    city = str(body.get("city") or "").strip()[:120] or None
     callback_requested = bool(body.get("callbackRequested"))
-
-    # Validation téléphone : au moins 6 chiffres
+    client_comment = str(
+        body.get("comment")
+        or body.get("clientComment")
+        or body.get("commentaire")
+        or body.get("message")
+        or ""
+    ).strip()[:2000]
     import re as _re
     if phone and not _re.search(r'\d{6,}', phone.replace(" ", "").replace("-", "").replace(".", "")):
         raise HTTPException(status_code=422, detail="Numéro de téléphone invalide.")
@@ -1890,9 +1977,23 @@ async def simulator_prospect_route(
     import json as _json
     import re
 
+    def _compose_full_address_line(base_address: str, cp: str | None, locality: str | None) -> str:
+        base = str(base_address or "").strip()
+        normalized_cp = str(cp or "").strip()
+        normalized_city = str(locality or "").strip()
+        if not base:
+            return " ".join([part for part in (normalized_cp, normalized_city) if part]).strip()
+        if not normalized_cp and not normalized_city:
+            return base
+        tail = f"{normalized_cp} {normalized_city}".strip()
+        if tail and tail.lower() in base.lower():
+            return base
+        return f"{base}, {tail}".strip().strip(",")
+
     # Snapshot complet de la simulation (pour affichage CRM)
     simulation_snapshot = {
         "createdAt": body.get("createdAt"),
+        "clientComment": client_comment,
         "address": address,
         "latitude": body.get("latitude"),
         "longitude": body.get("longitude"),
@@ -1932,19 +2033,28 @@ async def simulator_prospect_route(
         "azimuthLabel": body.get("azimuthLabel") or body.get("roofOrientationLabel"),
         "tiltDeg": body.get("tiltDeg") or body.get("roofPitchDegrees"),
         "saving": body.get("saving") or body.get("annualSavingEuro") or body.get("potentialAnnualSavingEur"),
-        "postalCode": None,
-        "city": None,
+        "postalCode": postal_code,
+        "city": city,
     }
 
-    # Extraire code postal / ville depuis l'adresse
-    m = re.search(r"\b(\d{5})\b\s*([A-Za-zÀ-ÖØ-öø-ÿ'\- ]+)$", address)
-    if m:
-        simulation_snapshot["postalCode"] = m.group(1)
-        simulation_snapshot["city"] = m.group(2).strip()
+    # Extraire code postal / ville depuis l'adresse si non fournis explicitement.
+    if not simulation_snapshot.get("postalCode") or not simulation_snapshot.get("city"):
+        m = re.search(r"\b(\d{5})\b\s*([A-Za-zÀ-ÖØ-öø-ÿ'\- ]+)$", address)
+        if m:
+            simulation_snapshot["postalCode"] = simulation_snapshot.get("postalCode") or m.group(1)
+            simulation_snapshot["city"] = simulation_snapshot.get("city") or m.group(2).strip()
+
+    simulation_snapshot["address"] = _compose_full_address_line(
+        simulation_snapshot.get("address") or address,
+        simulation_snapshot.get("postalCode"),
+        simulation_snapshot.get("city"),
+    )[:200]
+    address = str(simulation_snapshot.get("address") or "").strip()[:200]
 
     sim_notes = (
         f"=== SIMULATION SCTD V40 ===\n"
         f"Source: simulateur-solaire\n"
+        f"Projet: {client_comment or 'Non communiqué'}\n"
         f"Adresse: {address or 'Non renseignée'}\n"
         f"GPS adresse: {body.get('latitude')}, {body.get('longitude')}\n"
         f"GPS toiture: {simulation_snapshot.get('roofLatitude')}, {simulation_snapshot.get('roofLongitude')}\n"
@@ -1997,12 +2107,16 @@ async def simulator_prospect_route(
             sims = existing_json.get("simulations", [])
             sims.append(simulation_snapshot)
             existing_json["simulations"] = sims
+            previous_comment = str(existing_json.get("clientComment") or "").strip()
             existing_json["remoteSimulatorProspectId"] = str(
                 existing_json.get("remoteSimulatorProspectId")
                 or simulation_snapshot.get("remoteSimulatorProspectId")
                 or duplicate_client_id
             )
             existing_json.update({k: v for k, v in simulation_snapshot.items() if k != "simulations"})
+            # Un commentaire prospect deja stocke ne doit jamais etre efface par une soumission sans commentaire.
+            if not client_comment and previous_comment:
+                existing_json["clientComment"] = previous_comment
             profile.validated_fields_json = _json.dumps(existing_json, ensure_ascii=False)
             profile.lead_origin = "simulateur-solaire"  # garantit l'indexation CRM
             profile.last_updated_by = "simulator-v1"
@@ -2010,7 +2124,11 @@ async def simulator_prospect_route(
                 profile.workflow_status = "À rappeler"
             elif not profile.workflow_status or profile.workflow_status in ("Prospect",):
                 profile.workflow_status = "Nouveau"
-            profile.notes = sim_notes
+            profile.notes = sim_notes.replace(
+                f"Projet: {client_comment or 'Non communiqué'}",
+                f"Projet: {existing_json.get('clientComment') or 'Non communiqué'}",
+                1,
+            )
             from datetime import datetime, timezone
             profile.date_modification = datetime.now(timezone.utc)
             db.commit()
@@ -2064,7 +2182,6 @@ async def simulator_prospect_route(
                 latitude=float(body.get("latitude") or 0) or None,
                 longitude=float(body.get("longitude") or 0) or None,
             )
-            project_id = result.get("projectId") or result.get("project", {}).get("id")
             if project_id:
                 update_project_address(db, project_id, addr_update)
         except Exception:
@@ -2470,6 +2587,35 @@ def internal_project_patch_route(
         return ProjectOrchestratorActionResponseV1(**payload)
     except LookupError as error:
         raise HTTPException(status_code=404, detail=str(error)) from None
+
+
+@router.post("/internal/projects/{project_id}/pdf-generated", tags=["project-orchestrator-v1"])
+def internal_project_pdf_generated_route(
+    project_id: str,
+    actor: str = Query(default="system"),
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Enregistre qu'un dossier PDF vient d'etre genere pour ce projet (classement Devis enregistres)."""
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    from backend.models import ProjectEventV1
+
+    project = db.execute(select(Projet).where(Projet.id == project_id).limit(1)).scalar_one_or_none()
+    if project is None:
+        raise HTTPException(status_code=404, detail="Projet introuvable.")
+
+    event = ProjectEventV1(
+        project_id=project_id,
+        event_type="pdf.generated",
+        source_module="pdf-engine",
+        actor=actor,
+        payload_json="{}",
+        state_version=0,
+    )
+    db.add(event)
+    db.commit()
+    db.refresh(event)
+    return {"ok": True, "projectId": project_id, "generatedAt": event.created_at.isoformat()}
 
 
 @router.post("/internal/projects/{project_id}/workflow/sign-quote", response_model=ProjectOrchestratorActionResponseV1, tags=["project-orchestrator-v1"])
@@ -2919,6 +3065,213 @@ def communications_config_status_route(
     return service.status_snapshot()
 
 
+def _is_local_hostname(value: str) -> bool:
+    host = _clean_string(value).lower()
+    return host in {"", "127.0.0.1", "localhost"}
+
+
+def _resolve_public_simulator_url() -> str:
+    configured = _clean_string(getattr(settings, "public_simulator_url", ""))
+    if configured and not (configured.startswith("http://127.0.0.1") or configured.startswith("http://localhost") or configured.startswith("https://127.0.0.1") or configured.startswith("https://localhost")):
+        return configured
+
+    base = _clean_string(getattr(settings, "frontend_base_url", ""))
+    if base:
+        try:
+            parsed = urlparse(base)
+            if parsed.scheme in {"http", "https"} and not _is_local_hostname(parsed.hostname or ""):
+                return f"{base.rstrip('/')}/simulateur"
+        except Exception:
+            pass
+
+    return "https://sctd-simulateur.onrender.com/simulateur"
+
+
+def _build_direct_message(civility: str, simulator_url: str) -> str:
+    greeting = "Bonjour,"
+    if civility == "Monsieur":
+        greeting = "Monsieur,"
+    elif civility == "Madame":
+        greeting = "Madame,"
+
+    return "\n".join([
+        greeting,
+        "",
+        "Voici le lien nous permettant de récupérer les informations nécessaires à la réalisation de votre étude-devis :",
+        "",
+        simulator_url,
+        "",
+        "Cordialement,",
+        "Denis",
+        "contact@sctd.fr",
+        "06 50 55 99 98",
+    ])
+
+
+def _build_direct_sms_message(civility: str, simulator_url: str) -> str:
+    greeting = "Bonjour,"
+    if civility == "Monsieur":
+        greeting = "Monsieur,"
+    elif civility == "Madame":
+        greeting = "Madame,"
+
+    return "\n".join([
+        greeting,
+        "",
+        "Voici le lien pour nous transmettre les informations nécessaires à votre étude-devis :",
+        simulator_url,
+        "",
+        "Cordialement,",
+        "Denis - SCTD",
+        "06 50 55 99 98",
+    ])
+
+
+@router.get("/communications/direct/config", tags=["communications"])
+def communications_direct_config_route(
+    x_sctd_permissions: str | None = Header(default=None),
+) -> dict[str, Any]:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    service = get_brevo_transactional_service()
+    snapshot = service.status_snapshot()
+    simulator_url = _resolve_public_simulator_url()
+    return {
+        "ok": True,
+        "publicSimulatorUrl": simulator_url,
+        "emailApiAvailable": bool(snapshot.get("emailEnabled") and snapshot.get("senderCheck", {}).get("verified")),
+        "smsApiAvailable": bool(snapshot.get("smsEnabled") and snapshot.get("smsAvailable")),
+        "communicationMode": _clean_string(snapshot.get("communicationMode") or ""),
+    }
+
+
+@router.post("/communications/direct/send", tags=["communications"])
+def communications_direct_send_route(
+    payload: dict[str, Any],
+    x_sctd_permissions: str | None = Header(default=None),
+) -> dict[str, Any]:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    service = get_brevo_transactional_service()
+
+    civility = _clean_string(payload.get("civility"))
+    email = _clean_string(payload.get("email"))
+    phone = _clean_string(payload.get("phone"))
+    send_email = _to_bool(payload.get("sendEmail", False))
+    send_sms = _to_bool(payload.get("sendSms", False))
+
+    if not send_email and not send_sms:
+        raise BrevoServiceError("Aucun canal sélectionné.", "NO_CHANNEL_SELECTED", 400)
+
+    simulator_url = _resolve_public_simulator_url()
+    if not simulator_url:
+        raise BrevoServiceError("L'URL publique du simulateur SCTD n'est pas configurée.", "PUBLIC_SIMULATOR_URL_MISSING", 400)
+
+    message = _build_direct_message(civility, simulator_url)
+    sms_message = _build_direct_sms_message(civility, simulator_url)
+    service.assert_no_local_url(message, "Message direct")
+    service.assert_no_local_url(sms_message, "Message SMS direct")
+
+    email_result: dict[str, Any] = {
+        "status": "not_requested",
+        "message": "Canal e-mail non sélectionné.",
+    }
+    sms_result: dict[str, Any] = {
+        "status": "not_requested",
+        "message": "Canal SMS non sélectionné.",
+    }
+
+    if send_email:
+        if not email:
+            raise BrevoServiceError("Adresse e-mail manquante.", "EMAIL_MISSING", 400)
+        email_result = service.send_simple_email(
+            to_email=email,
+            subject="Votre étude-devis photovoltaïque SCTD",
+            text_content=message,
+        )
+
+    if send_sms:
+        if not phone:
+            raise BrevoServiceError("Numéro de téléphone manquant.", "PHONE_MISSING", 400)
+        sms_result = service.send_transactional_sms(
+            to_phone=phone,
+            content=sms_message,
+        )
+
+    return {
+        "ok": True,
+        "publicSimulatorUrl": simulator_url,
+        "email": email_result,
+        "sms": sms_result,
+        "communicationMode": service.communication_mode,
+    }
+
+
+@router.post("/direct-send/email", tags=["communications"])
+def direct_send_email_route(
+    payload: dict[str, Any],
+    x_sctd_permissions: str | None = Header(default=None),
+) -> dict[str, Any]:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    service = get_brevo_transactional_service()
+
+    civility = _clean_string(payload.get("civility"))
+    email = _clean_string(payload.get("email"))
+    if not email:
+        raise BrevoServiceError("Adresse e-mail manquante.", "EMAIL_MISSING", 400)
+
+    simulator_url = _resolve_public_simulator_url()
+    if not simulator_url:
+        raise BrevoServiceError("L'URL publique du simulateur SCTD n'est pas configurée.", "PUBLIC_SIMULATOR_URL_MISSING", 400)
+
+    message = _build_direct_message(civility, simulator_url)
+    service.assert_no_local_url(message, "Message direct")
+
+    email_result = service.send_simple_email(
+        to_email=email,
+        subject="Votre étude-devis photovoltaïque SCTD",
+        text_content=message,
+    )
+
+    return {
+        "ok": True,
+        "publicSimulatorUrl": simulator_url,
+        "email": email_result,
+        "communicationMode": service.communication_mode,
+    }
+
+
+@router.post("/direct-send/sms", tags=["communications"])
+def direct_send_sms_route(
+    payload: dict[str, Any],
+    x_sctd_permissions: str | None = Header(default=None),
+) -> dict[str, Any]:
+    _require_permission("crm.clients.update", x_sctd_permissions)
+    service = get_brevo_transactional_service()
+
+    civility = _clean_string(payload.get("civility"))
+    phone = _clean_string(payload.get("phone"))
+    if not phone:
+        raise BrevoServiceError("Numéro de téléphone manquant.", "PHONE_MISSING", 400)
+
+    simulator_url = _resolve_public_simulator_url()
+    if not simulator_url:
+        raise BrevoServiceError("L'URL publique du simulateur SCTD n'est pas configurée.", "PUBLIC_SIMULATOR_URL_MISSING", 400)
+
+    sms_message = _build_direct_sms_message(civility, simulator_url)
+    service.assert_no_local_url(sms_message, "Message SMS direct")
+
+    sms_result = service.send_transactional_sms(
+        to_phone=phone,
+        content=sms_message,
+    )
+
+    return {
+        "ok": True,
+        "publicSimulatorUrl": simulator_url,
+        "sms": sms_result,
+        "communicationMode": service.communication_mode,
+    }
+
+
 @router.post("/communications/study/preview", tags=["communications"])
 def communications_study_preview_route(
     payload: dict[str, Any],
@@ -3159,6 +3512,14 @@ def communications_study_send_route(
         }
 
         if send_email:
+            study_copy_email = _clean_string(payload.get("studyCopyEmail") or getattr(settings, "brevo_study_copy_email", "") or "")
+            copy_enabled = bool(_to_bool(payload.get("studyCopyEnabled")) or bool(_to_bool(getattr(settings, "brevo_study_copy_email_enabled", False))) )
+            if copy_enabled and study_copy_email:
+                bcc_email = study_copy_email
+            elif copy_enabled and getattr(settings, "brevo_study_copy_email", ""):
+                bcc_email = _clean_string(getattr(settings, "brevo_study_copy_email", ""))
+            else:
+                bcc_email = None
             email_result = service.send_transactional_email(
                 to_email=client_email,
                 subject=email_subject,
@@ -3166,6 +3527,7 @@ def communications_study_send_route(
                 text_content=email_text,
                 pdf_bytes=pdf_bytes,
                 pdf_filename=_clean_string(preview_data.get("pdfFilename") or "etude.pdf"),
+                bcc_email=bcc_email,
             )
             pending.email_status = _clean_string(email_result.get("status") or "failed")
             pending.brevo_email_message_id = _clean_string(email_result.get("messageId")) or None

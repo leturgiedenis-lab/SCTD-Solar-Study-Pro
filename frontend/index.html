@@ -19,8 +19,8 @@
       href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css"
       crossorigin=""
     >
-    <link rel="stylesheet" href="/css/style.css?cb=20260803-color-refresh-v11">
-    <link rel="stylesheet" href="/css/styles.css?cb=20260729-address-verify-v1">
+    <link rel="stylesheet" href="/css/style.css?cb=20260820-battery-summary-v1">
+    <link rel="stylesheet" href="/css/styles.css?cb=20260814-pdf-schema-module-v1">
     <link rel="stylesheet" href="/css/single-line-diagram-v1.css?cb=20260729-single-line-diagram-v1">
     <link rel="stylesheet" href="/css/single-line-diagram-v2.css?cb=20260731-digital-twin-v1">
     <link rel="stylesheet" href="/css/crm-clients-v1.css?cb=20260729-crm-clients-orders-table-v1">
@@ -50,9 +50,10 @@
               <button class="nav-item" id="layout-step-button" type="button" data-step="layout" data-page-target="layout-page-v11"><span class="nav-icon">02</span>2. Localisation &amp; calepinage</button>
               <button class="nav-item" id="production-step-button" type="button" data-step="production" data-page-target="production-study-page"><span class="nav-icon">03</span>3. Étude de production</button>
               <button class="nav-item" id="quote-step-button" type="button" data-step="quote" data-page-target="quote-page"><span class="nav-icon">04</span>4. Devis</button>
-              <button class="nav-item" id="saved-quotes-step-button" type="button" data-step="saved-quotes" data-page-target="saved-quotes-page"><span class="nav-icon">04B</span>DEVIS ENREGISTRES</button>
-              <button class="nav-item" id="financial-step-button" type="button" data-step="financial" data-page-target="financial-data-page"><span class="nav-icon">05</span>5. Données financières</button>
+              <button class="nav-item" id="single-line-schema-step-button" type="button" data-step="single-line-schema" data-page-target="single-line-schema-page"><span class="nav-icon">05</span>5. Schéma unifilaire</button>
+              <button class="nav-item" id="financial-step-button" type="button" data-step="financial" data-page-target="financial-data-page"><span class="nav-icon">06</span>6. Données financières</button>
             </div>
+            <button class="nav-item saved-quotes-nav-item" id="saved-quotes-step-button" type="button" data-step="saved-quotes" data-page-target="saved-quotes-page"><span class="nav-icon">05B</span>DEVIS ENREGISTRES</button>
             <span class="is-hidden" aria-hidden="true">4. Données financières</span>
           </nav>
           <div class="sidebar-footer"><span class="status-indicator"></span>Environnement local</div>
@@ -228,8 +229,11 @@
                         </div>
                         <div class="layout-map-quick-actions">
                           <button id="recenter-layout-map-button" type="button" class="secondary-button">Recentrer sur le site</button>
+                          <button id="recommend-best-imagery-button" type="button" class="secondary-button">Meilleure imagerie</button>
+                          <button id="refresh-google-imagery-button" type="button" class="secondary-button">Rafraîchir l’imagerie</button>
                           <button id="toggle-layout-map-height-button" type="button" class="secondary-button">Agrandir la carte</button>
                         </div>
+                        <p id="map-quality-indicator" class="map-quality-indicator" role="status" aria-live="polite">Qualité : non disponible</p>
                         <div class="is-hidden" aria-hidden="true">
                           <input type="radio" name="cartography-layer" value="osm" checked>
                           <input type="radio" name="cartography-layer" value="ignPlan">
@@ -336,6 +340,7 @@
                             <button id="rotate-layout-right-button" type="button" class="secondary-button floating-button" title="Rotation droite">↷</button>
                             <button id="unlock-roof-panels-button" type="button" class="secondary-button floating-button" hidden>Déverrouiller</button>
                             <button id="duplicate-selected-panels-v41" type="button" class="secondary-button floating-button" disabled>Dupliquer</button>
+                            <button id="string-assignment-mode-button" type="button" class="secondary-button floating-button" title="Créer un nouveau string avec la sélection actuelle" aria-disabled="true" disabled>STRING</button>
                             <button id="generate-study-image-button" type="button" class="secondary-button floating-button" title="Générer l'image officielle de l'étude" hidden aria-hidden="true" tabindex="-1">🖼 Générer l'image de l'étude</button>
                             <button id="calculate-project-production-button" type="button" class="primary-button floating-button floating-production-inline" title="Calculer la production + générer l'image étude">Calculer production + image</button>
                           </div>
@@ -361,10 +366,20 @@
                           role="status"
                           aria-live="polite"
                         ></div>
+
+                        <section id="panel-v41-strings-panel" class="panel-v41-strings-panel" aria-label="Affectations strings panneaux V41"></section>
                         <p id="layout-status" class="client-address-status" aria-live="polite"></p>
                       </div>
                     </section>
                   </main>
+                </section>
+                <section class="layout-comment-panel" aria-label="Message client avant validation">
+                  <div class="layout-comment-header">
+                    <h3>Commentaire client</h3>
+                    <span>Optionnel</span>
+                  </div>
+                  <textarea id="layout-client-comment" rows="4" placeholder="Laissez un message pour le client avant validation de la demande..."></textarea>
+                  <p class="layout-comment-hint">Si le client ne laisse pas de message, la demande peut quand même être validée.</p>
                 </section>
                 <div class="study-actions">
                   <button id="layout-next-button" type="button" class="primary-action" data-page-target="production-study-page">Valider et passer à l'étape suivante</button>
@@ -624,6 +639,7 @@
                     <label><input type="checkbox" id="report-option-projectSummary-v1"> Synthèse du projet</label>
                     <label><input type="checkbox" id="report-option-layout-v1"> Implantation photovoltaïque</label>
                     <label><input type="checkbox" id="report-option-production-v1"> Étude de production</label>
+                    <label><input type="checkbox" id="report-option-electricalDiagram-v1"> Schéma unifilaire</label>
                     <label><input type="checkbox" id="report-option-finance-v1"> Analyse financière</label>
                     <label><input type="checkbox" id="report-option-quotation-v1"> Devis</label>
                     <label><input type="checkbox" id="report-option-equipment-v1"> Matériels sélectionnés</label>
@@ -656,6 +672,7 @@
 
             <section id="quote-page" class="application-step-view application-page is-hidden" aria-label="Étape devis" aria-hidden="true" hidden></section>
             <section id="saved-quotes-page" class="application-step-view application-page is-hidden" aria-label="Espace devis enregistres" aria-hidden="true" hidden></section>
+            <section id="single-line-schema-page" class="application-step-view application-page is-hidden" aria-label="Espace schéma unifilaire" aria-hidden="true" hidden></section>
             <section id="report-page" class="application-step-view application-page is-hidden" aria-label="Étape rapport" aria-hidden="true" hidden></section>
             <section id="study-quote-page" class="application-step-view application-page is-hidden" aria-label="Espace étude devis" aria-hidden="true" hidden></section>
             <section id="products-page" class="application-step-view application-page is-hidden" aria-label="Catalogue produits" aria-hidden="true" hidden></section>
@@ -848,8 +865,8 @@
           const stepButton = document.getElementById('layout-step-button');
           stepButton?.classList?.add('active');
 
-          if (window.location.hash !== '#layout-page-v11') {
-            window.location.hash = 'layout-page-v11';
+          if (window.location.hash !== '#/layout-page-v11') {
+            window.location.hash = '/layout-page-v11';
           }
         }
 
@@ -870,7 +887,7 @@
           nextButton.dataset.page2FallbackBound = '1';
           nextButton.addEventListener("click", window.__SCTD_FORCE_LAYOUT_NAV__);
 
-          if (window.location.hash === '#layout-page-v11' && isStepStillBlocked()) {
+          if ((window.location.hash === '#layout-page-v11' || window.location.hash === '#/layout-page-v11') && isStepStillBlocked()) {
             forceSwitchToLayout();
           }
         }
@@ -883,6 +900,6 @@
         bind();
       }());
     </script>
-    <script type="module" defer src="/js/app.js?cb=20260809-annotation-integration-v1"></script>
+    <script type="module" defer src="/js/app.js?v=20260822-prospect-address-reverse-geocode-v1"></script>
   </body>
 </html>

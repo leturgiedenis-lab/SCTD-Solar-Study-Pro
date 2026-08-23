@@ -2,6 +2,7 @@ import { isQuoteVisibleInMainLists } from "../shared/quoteStatus.js";
 
 const DP_STORAGE_PREFIX = "dp-mairie-v1";
 const DP_LAST_KEY = `${DP_STORAGE_PREFIX}:last`;
+const DP_QUICK_MONTAGE_TEMP_KEY = `${DP_STORAGE_PREFIX}:quick-photomontage-temp`;
 
 const DP_TABS = [
   { key: "information", label: "Informations" },
@@ -72,6 +73,37 @@ const DP_RESOLVER_AUTO_SUCCESS_STATUSES = new Set([
   "RESOLVED_FROM_LOCAL_DOCUMENT",
   "RESOLVED_FROM_OFFICIAL_WEB_SOURCE"
 ]);
+
+export function parseDownloadDataUrl(dataUrl) {
+  const payload = String(dataUrl || "").trim();
+  if (!payload) {
+    return { mimeType: "image/jpeg", base64: "", hasPayload: false, normalizedUrl: "" };
+  }
+
+  if (!payload.startsWith("data:")) {
+    return { mimeType: "image/jpeg", base64: payload, hasPayload: Boolean(payload), normalizedUrl: payload };
+  }
+
+  const commaIndex = payload.indexOf(",");
+  if (commaIndex === -1) {
+    return { mimeType: "image/jpeg", base64: "", hasPayload: false, normalizedUrl: payload };
+  }
+
+  const header = payload.slice(5, commaIndex);
+  const base64 = payload.slice(commaIndex + 1).trim();
+  const mimeType = header
+    .replace(/;charset=[^;]+/gi, "")
+    .replace(/;base64$/i, "")
+    .replace(/;[^;]+$/g, "")
+    .trim() || "image/jpeg";
+
+  return {
+    mimeType,
+    base64,
+    hasPayload: Boolean(base64),
+    normalizedUrl: `data:${mimeType};base64,${base64}`
+  };
+}
 
 const DP_MISSING_RESOLUTION_ORDER = [
   "declarantAddress",
@@ -1752,7 +1784,116 @@ export function createDpMairieWorkspace(options = {}) {
 
   // Import dynamique du module Street View/Annotations (non bloquant).
   let dpSvModule = null;
-  import("./DpStreetViewAnnotation.js?cb=20260809-multiview-dp6-v3").then(mod => { dpSvModule = mod; }).catch(() => {});
+  let dpSvModuleLoadError = "";
+  let dpSvModuleLoading = true;
+  import("./DpStreetViewAnnotation.js?cb=20260811-photomontage-keep-edit-after-validate-v27")
+    .then((mod) => {
+      dpSvModule = mod;
+      dpSvModuleLoadError = "";
+      dpSvModuleLoading = false;
+      // Le module Street View est chargé en asynchrone : forcer un render
+      // garantit l'affichage de la section photomontage si l'utilisateur est déjà en étape 3.
+      try { render(); } catch {}
+    })
+    .catch((error) => {
+      dpSvModuleLoadError = error instanceof Error ? error.message : "Chargement du module Street View impossible.";
+      dpSvModuleLoading = false;
+      try { render(); } catch {}
+    });
+
+  function buildDefaultQuickPhotoMontageDraft(overrides = {}) {
+    return {
+      mode: "idle", // idle | editor
+      imageDataUrl: "",
+      imageMimeType: "",
+      imageName: "",
+      panelCountManual: "",
+      gridRows: 0,
+      gridCols: 0,
+      gridMask: null,
+      gridPickerOpen: false,
+      layoutScaleX: 1,
+      layoutScaleY: 1,
+      panelFillX: 1,
+      panelFillY: 1,
+      panelOrientation: "portrait",
+      panelCountSource: "manual",
+      linkedProjectId: "",
+      montageState: null,
+      finalDataUrl: "",
+      savedAt: "",
+      ...(overrides || {})
+    };
+  }
+
+  let quickPhotoMontageDraft = buildDefaultQuickPhotoMontageDraft();
+
+  function getQuickMontageStorageKey(projectId = "") {
+    const pid = String(projectId || "").trim();
+    return pid ? `${DP_STORAGE_PREFIX}:${pid}:quick-photomontage` : DP_QUICK_MONTAGE_TEMP_KEY;
+  }
+
+  function readQuickMontage(projectId = "") {
+    if (!window?.localStorage) return null;
+    try {
+      const raw = window.localStorage.getItem(getQuickMontageStorageKey(projectId));
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function saveQuickMontage(payload, projectId = "") {
+    if (!window?.localStorage) return;
+    const snapshot = {
+      ...(payload || {}),
+      updatedAt: new Date().toISOString(),
+      linkedProjectId: String(projectId || payload?.linkedProjectId || "")
+    };
+    window.localStorage.setItem(getQuickMontageStorageKey(projectId), JSON.stringify(snapshot));
+  }
+
+  function copyQuickMontageToDossier(projectId) {
+    const pid = String(projectId || "").trim();
+    if (!pid || !window?.localStorage) return;
+    const temp = readQuickMontage("");
+    if (!temp?.finalDataUrl) return;
+    const next = { ...temp, linkedProjectId: pid, movedAt: new Date().toISOString() };
+    saveQuickMontage(next, pid);
+  }
+
+  function clearQuickMontageStorage(projectId = "") {
+    if (!window?.localStorage) return;
+    const pid = String(projectId || "").trim();
+    window.localStorage.removeItem(getQuickMontageStorageKey(""));
+    if (pid) {
+      window.localStorage.removeItem(getQuickMontageStorageKey(pid));
+    }
+  }
+
+  function resetQuickPhotoMontage(projectId = "") {
+    const pid = String(projectId || "").trim();
+    clearQuickMontageStorage(pid);
+
+    const dossier = getSelectedDossier();
+    if (dossier) {
+      delete dossier.dp6PhotoMontage;
+      if (Array.isArray(dossier.dp6Montages)) {
+        dossier.dp6Montages = dossier.dp6Montages.filter((entry) => String(entry?.montageId || "") !== "quick-photomontage");
+      }
+      if (Array.isArray(dossier.photos)) {
+        dossier.photos = dossier.photos.filter((photo) => String(photo?.origin || "") !== "quick-photomontage");
+      }
+      if (dossier.installationSnapshot) {
+        dossier.installationSnapshot.photos = dossier.photos;
+      }
+      saveAndRefreshDossiers(dossier);
+    }
+
+    quickPhotoMontageDraft = buildDefaultQuickPhotoMontageDraft({ linkedProjectId: pid });
+    state.error = "Photomontage réinitialisé.";
+    render();
+  }
 
   const state = {
     loading: true,
@@ -2803,6 +2944,34 @@ export function createDpMairieWorkspace(options = {}) {
     document.body.appendChild(link);
     link.click();
     link.remove();
+  }
+
+  function downloadDataUrl(dataUrl, fileName) {
+    const payload = String(dataUrl || "").trim();
+    if (!payload) {
+      setError("Aucune image à télécharger pour ce photomontage.");
+      render();
+      return;
+    }
+    const { mimeType, base64, hasPayload } = parseDownloadDataUrl(payload);
+    if (!hasPayload || !base64) {
+      setError("Format d'image invalide pour le téléchargement.");
+      render();
+      return;
+    }
+    const bytes = atob(base64);
+    const buffer = new Uint8Array(bytes.length);
+    for (let i = 0; i < bytes.length; i++) buffer[i] = bytes.charCodeAt(i);
+    const blob = new Blob([buffer], { type: mimeType });
+    const link = document.createElement("a");
+    const url = URL.createObjectURL(blob);
+    link.href = url;
+    link.download = fileName;
+    link.rel = "noopener";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
   }
 
   function getPieceDocumentBase64(dossier, piece) {
@@ -5142,7 +5311,19 @@ export function createDpMairieWorkspace(options = {}) {
       }
 
       // Section Street View / Captures / Photomontage
-      if (dpSvModule?.createDpStreetViewSection) {
+      if (dpSvModuleLoading) {
+        panel.appendChild(makeCard(
+          "Street View / Photomontage",
+          "Chargement du module photomontage en cours...",
+          "warning"
+        ));
+      } else if (dpSvModuleLoadError) {
+        panel.appendChild(makeCard(
+          "Street View / Photomontage",
+          `Module indisponible: ${dpSvModuleLoadError}`,
+          "warning"
+        ));
+      } else if (dpSvModule?.createDpStreetViewSection) {
         const svContainer = document.createElement("div");
         svContainer.className = "dp-sv-outer";
         // Construire le layout depuis les sources fiables : V41 live → savedQuotes folder → dérivation physique.
@@ -6773,6 +6954,615 @@ export function createDpMairieWorkspace(options = {}) {
     if (state.error) {
       shell.appendChild(makeCard("Information", getFriendlyErrorMessage(state.error), "warning"));
     }
+
+    const selectedDossier = getSelectedDossier();
+    if (selectedDossier?.projectId) {
+      copyQuickMontageToDossier(selectedDossier.projectId);
+    }
+
+    const quickCard = document.createElement("section");
+    quickCard.className = "dp-quick-photomontage-card";
+    const quickTitle = document.createElement("h3");
+    quickTitle.textContent = "PHOTOMONTAGE RAPIDE";
+    quickCard.appendChild(quickTitle);
+    const quickText = document.createElement("p");
+    quickText.textContent = "Importez une photo de la maison et réalisez directement votre photomontage.";
+    quickCard.appendChild(quickText);
+
+    const quickProjectId = String(selectedDossier?.projectId || "").trim();
+    const quickSaved = readQuickMontage(quickProjectId) || readQuickMontage("") || null;
+    const hasQuickSaved = Boolean(quickSaved?.finalDataUrl || quickSaved?.imageDataUrl);
+
+    const quickActions = document.createElement("div");
+    quickActions.className = "dp-action-row";
+
+    const importBtn = document.createElement("button");
+    importBtn.type = "button";
+    importBtn.className = "primary-action";
+    importBtn.textContent = "IMPORTER UNE PHOTO";
+
+    function handleQuickImportedFile(file) {
+      if (!file) return;
+      const type = String(file.type || "").toLowerCase();
+      const name = String(file.name || "").toLowerCase();
+      const allowedMime = ["image/jpeg", "image/jpg", "image/pjpeg", "image/png", "image/webp"];
+      const allowedExt = [".jpg", ".jpeg", ".png", ".webp"];
+      const extOk = allowedExt.some((ext) => name.endsWith(ext));
+      if (!allowedMime.includes(type) && !extOk) {
+        state.error = "Format non supporté. Utilisez JPG, JPEG, PNG ou WEBP.";
+        render();
+        return;
+      }
+      const hasExisting = Boolean((readQuickMontage(quickProjectId) || readQuickMontage(""))?.finalDataUrl);
+      if (hasExisting) {
+        const replace = confirm("Un photomontage existe déjà pour ce dossier.\nVoulez-vous le remplacer ?");
+        if (!replace) {
+          importInput.value = "";
+          return;
+        }
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        quickPhotoMontageDraft = {
+          ...(quickPhotoMontageDraft || {}),
+          mode: "editor",
+          imageDataUrl: String(reader.result || ""),
+          imageMimeType: type,
+          imageName: String(file.name || "photo"),
+          linkedProjectId: quickProjectId,
+          finalDataUrl: "",
+          savedAt: ""
+        };
+        saveQuickMontage(quickPhotoMontageDraft, quickProjectId);
+        render();
+      };
+      reader.readAsDataURL(file);
+    }
+
+    const importInputVisible = document.createElement("input");
+    importInputVisible.type = "file";
+    importInputVisible.accept = "image/jpeg,image/jpg,image/png,image/webp";
+    importInputVisible.className = "secondary-action dp-quick-import-visible";
+    importInputVisible.title = "Choisir une photo (JPG, PNG, WEBP)";
+    importInputVisible.style.maxWidth = "280px";
+    importInputVisible.addEventListener("change", () => {
+      const file = importInputVisible.files?.[0];
+      handleQuickImportedFile(file);
+    });
+
+    importBtn.addEventListener("click", () => {
+      state.error = "";
+      importInputVisible.value = "";
+      importInputVisible.click();
+    });
+    quickActions.appendChild(importBtn);
+    quickActions.appendChild(importInputVisible);
+
+    const resumeBtn = document.createElement("button");
+    resumeBtn.type = "button";
+    resumeBtn.className = "secondary-action";
+    resumeBtn.textContent = "REPRENDRE LE PHOTOMONTAGE";
+    resumeBtn.disabled = !hasQuickSaved;
+    resumeBtn.addEventListener("click", () => {
+      if (!hasQuickSaved) return;
+      const payload = readQuickMontage(quickProjectId) || readQuickMontage("") || {};
+      quickPhotoMontageDraft = {
+        ...(quickPhotoMontageDraft || {}),
+        ...payload,
+        mode: "editor",
+        linkedProjectId: quickProjectId || payload.linkedProjectId || ""
+      };
+      render();
+    });
+    quickActions.appendChild(resumeBtn);
+
+    const resetBtn = document.createElement("button");
+    resetBtn.type = "button";
+    resetBtn.className = "secondary-action";
+    resetBtn.textContent = "RÉINITIALISER";
+    resetBtn.addEventListener("click", () => {
+      const ok = confirm("Réinitialiser le photomontage et repartir de zéro ?");
+      if (!ok) return;
+      resetQuickPhotoMontage(quickProjectId);
+    });
+    quickActions.appendChild(resetBtn);
+
+    quickCard.appendChild(quickActions);
+
+    if (hasQuickSaved && quickSaved?.savedAt) {
+      const savedHint = document.createElement("small");
+      savedHint.textContent = `Photomontage enregistré le ${formatDateFr(quickSaved.savedAt)}.`;
+      quickCard.appendChild(savedHint);
+    }
+
+    if (quickPhotoMontageDraft.mode === "editor" && quickPhotoMontageDraft.imageDataUrl) {
+      const editorWrap = document.createElement("div");
+      editorWrap.className = "dp-quick-montage-editor";
+
+      const panelRow = document.createElement("div");
+      panelRow.className = "dp-action-row";
+      const panelInfo = document.createElement("strong");
+      const sourceDossier = getSelectedDossier() || null;
+      const panelFromStudy = Number(sourceDossier?.quoteSnapshot?.panelCount || sourceDossier?.installationSnapshot?.panelCount || 0);
+      if (panelFromStudy > 0) {
+        quickPhotoMontageDraft.panelCountSource = "study";
+        panelInfo.textContent = `PANNEAUX DE L'ÉTUDE : ${panelFromStudy}`;
+      } else {
+        quickPhotoMontageDraft.panelCountSource = "manual";
+        panelInfo.textContent = "Aucune étude active détectée - nombre manuel.";
+      }
+      panelRow.appendChild(panelInfo);
+
+      const panelInput = document.createElement("input");
+      panelInput.type = "number";
+      panelInput.min = "1";
+      panelInput.step = "1";
+      panelInput.placeholder = "Nombre de panneaux";
+      const initialPanelCount = Number(quickPhotoMontageDraft.panelCountManual || 0) > 0
+        ? Number(quickPhotoMontageDraft.panelCountManual || 0)
+        : (panelFromStudy > 0 ? panelFromStudy : 12);
+      quickPhotoMontageDraft.panelCountManual = String(initialPanelCount);
+      panelInput.value = String(initialPanelCount);
+      panelInput.addEventListener("input", () => {
+        quickPhotoMontageDraft.panelCountManual = panelInput.value;
+        quickPhotoMontageDraft.gridMask = null;
+        render();
+      });
+      panelRow.appendChild(panelInput);
+
+      const minusPanelBtn = document.createElement("button");
+      minusPanelBtn.type = "button";
+      minusPanelBtn.className = "secondary-action";
+      minusPanelBtn.textContent = "- panneau";
+      minusPanelBtn.addEventListener("click", () => {
+        const current = Math.max(1, Number(panelInput.value || quickPhotoMontageDraft.panelCountManual || 1));
+        const next = Math.max(1, current - 1);
+        panelInput.value = String(next);
+        quickPhotoMontageDraft.panelCountManual = String(next);
+        quickPhotoMontageDraft.gridMask = null;
+        render();
+      });
+      panelRow.appendChild(minusPanelBtn);
+
+      const plusPanelBtn = document.createElement("button");
+      plusPanelBtn.type = "button";
+      plusPanelBtn.className = "secondary-action";
+      plusPanelBtn.textContent = "+ panneau";
+      plusPanelBtn.addEventListener("click", () => {
+        const current = Math.max(1, Number(panelInput.value || quickPhotoMontageDraft.panelCountManual || 1));
+        const next = current + 1;
+        panelInput.value = String(next);
+        quickPhotoMontageDraft.panelCountManual = String(next);
+        quickPhotoMontageDraft.gridMask = null;
+        render();
+      });
+      panelRow.appendChild(plusPanelBtn);
+
+      function computeQuickGrid(panelCount, orient) {
+        const count = Math.max(1, Number(panelCount || 1));
+        let preferredRows;
+        if (count <= 6) preferredRows = orient === "landscape" ? 3 : 2;
+        else if (count <= 12) preferredRows = orient === "landscape" ? 4 : 3;
+        else preferredRows = orient === "landscape" ? 5 : 3;
+        const rows = Math.max(1, Math.min(count, preferredRows));
+        const cols = Math.max(1, Math.ceil(count / rows));
+        return { cols, rows };
+      }
+
+      function buildDefaultMask(rows, cols, checkedCount) {
+        const size = Math.max(1, rows * cols);
+        const next = new Array(size).fill(false);
+        const c = Math.max(1, Math.min(size, Number(checkedCount || 1)));
+        for (let i = 0; i < c; i++) next[i] = true;
+        return next;
+      }
+
+      function normalizeMask(mask, rows, cols, checkedCount) {
+        const size = Math.max(1, rows * cols);
+        if (!Array.isArray(mask)) return buildDefaultMask(rows, cols, checkedCount);
+        const next = new Array(size).fill(false);
+        for (let i = 0; i < size; i++) next[i] = Boolean(mask[i]);
+        if (!next.some(Boolean)) next[0] = true;
+        return next;
+      }
+
+      const requestedCount = Math.max(1, Number(panelInput.value || quickPhotoMontageDraft.panelCountManual || 1));
+      const orientationForGrid = String(quickPhotoMontageDraft.panelOrientation || "portrait");
+      const baseGrid = computeQuickGrid(requestedCount, orientationForGrid);
+      let gridRows = Math.max(1, Number(quickPhotoMontageDraft.gridRows || baseGrid.rows || 1));
+      let gridCols = Math.max(1, Number(quickPhotoMontageDraft.gridCols || baseGrid.cols || 1));
+      let gridMask = Array.isArray(quickPhotoMontageDraft.gridMask)
+        ? [...quickPhotoMontageDraft.gridMask]
+        : buildDefaultMask(gridRows, gridCols, requestedCount);
+      if (gridRows * gridCols !== gridMask.length) {
+        gridMask = normalizeMask(gridMask, gridRows, gridCols, requestedCount);
+      }
+      let checkedCount = gridMask.filter(Boolean).length || requestedCount;
+      if (checkedCount <= 0) checkedCount = 1;
+      quickPhotoMontageDraft.gridRows = gridRows;
+      quickPhotoMontageDraft.gridCols = gridCols;
+      quickPhotoMontageDraft.gridMask = [...gridMask];
+      quickPhotoMontageDraft.panelCountManual = String(checkedCount);
+      panelInput.value = String(checkedCount);
+
+      const orientationWrap = document.createElement("div");
+      orientationWrap.className = "dp-action-row";
+      orientationWrap.style.gap = "8px";
+      orientationWrap.style.alignItems = "center";
+
+      const orientationLabel = document.createElement("strong");
+      orientationLabel.textContent = "Orientation";
+      orientationWrap.appendChild(orientationLabel);
+
+      const portraitBtn = document.createElement("button");
+      portraitBtn.type = "button";
+      portraitBtn.className = String(quickPhotoMontageDraft.panelOrientation || "portrait") === "portrait" ? "primary-action" : "secondary-action";
+      portraitBtn.textContent = "Portrait";
+      portraitBtn.addEventListener("click", () => {
+        quickPhotoMontageDraft.panelOrientation = "portrait";
+        render();
+      });
+      orientationWrap.appendChild(portraitBtn);
+
+      const landscapeBtn = document.createElement("button");
+      landscapeBtn.type = "button";
+      landscapeBtn.className = String(quickPhotoMontageDraft.panelOrientation || "portrait") === "landscape" ? "primary-action" : "secondary-action";
+      landscapeBtn.textContent = "Paysage";
+      landscapeBtn.addEventListener("click", () => {
+        quickPhotoMontageDraft.panelOrientation = "landscape";
+        render();
+      });
+      orientationWrap.appendChild(landscapeBtn);
+
+      const orientationPreview = document.createElement("div");
+      orientationPreview.style.display = "inline-flex";
+      orientationPreview.style.alignItems = "center";
+      orientationPreview.style.gap = "6px";
+      const previewPanel = document.createElement("span");
+      previewPanel.style.display = "inline-block";
+      previewPanel.style.border = "2px solid #374151";
+      previewPanel.style.borderRadius = "3px";
+      previewPanel.style.background = "#111827";
+      previewPanel.style.width = String(String(quickPhotoMontageDraft.panelOrientation || "portrait") === "landscape" ? 26 : 14) + "px";
+      previewPanel.style.height = String(String(quickPhotoMontageDraft.panelOrientation || "portrait") === "landscape" ? 14 : 26) + "px";
+      const previewLabel = document.createElement("small");
+      previewLabel.textContent = String(quickPhotoMontageDraft.panelOrientation || "portrait") === "landscape"
+        ? "aperçu: horizontal"
+        : "aperçu: vertical";
+      orientationPreview.appendChild(previewPanel);
+      orientationPreview.appendChild(previewLabel);
+      orientationWrap.appendChild(orientationPreview);
+
+      const layoutScaleX = Math.max(0.5, Math.min(2, Number(quickPhotoMontageDraft.layoutScaleX || 1)));
+      const layoutScaleY = Math.max(0.5, Math.min(2, Number(quickPhotoMontageDraft.layoutScaleY || 1)));
+      const fillX = Math.max(0.5, Math.min(1.4, Number(quickPhotoMontageDraft.panelFillX || 1)));
+      const fillY = Math.max(0.5, Math.min(1.4, Number(quickPhotoMontageDraft.panelFillY || 1)));
+
+      const gridControls = document.createElement("div");
+      gridControls.className = "dp-action-row";
+      gridControls.style.gap = "6px";
+      gridControls.style.alignItems = "center";
+
+      const rowsLabel = document.createElement("small");
+      rowsLabel.textContent = "Lignes";
+      gridControls.appendChild(rowsLabel);
+      const rowsInput = document.createElement("input");
+      rowsInput.type = "number";
+      rowsInput.min = "1";
+      rowsInput.step = "1";
+      rowsInput.value = String(gridRows);
+      rowsInput.style.width = "72px";
+      rowsInput.addEventListener("input", () => {
+        const nextRows = Math.max(1, Number(rowsInput.value || 1));
+        quickPhotoMontageDraft.gridRows = nextRows;
+        quickPhotoMontageDraft.gridMask = null;
+        render();
+      });
+      gridControls.appendChild(rowsInput);
+
+      const colsLabel = document.createElement("small");
+      colsLabel.textContent = "Colonnes";
+      gridControls.appendChild(colsLabel);
+      const colsInput = document.createElement("input");
+      colsInput.type = "number";
+      colsInput.min = "1";
+      colsInput.step = "1";
+      colsInput.value = String(gridCols);
+      colsInput.style.width = "72px";
+      colsInput.addEventListener("input", () => {
+        const nextCols = Math.max(1, Number(colsInput.value || 1));
+        quickPhotoMontageDraft.gridCols = nextCols;
+        quickPhotoMontageDraft.gridMask = null;
+        render();
+      });
+      gridControls.appendChild(colsInput);
+
+      const gridOpenBtn = document.createElement("button");
+      gridOpenBtn.type = "button";
+      gridOpenBtn.className = "secondary-action";
+      gridOpenBtn.textContent = quickPhotoMontageDraft.gridPickerOpen ? "MASQUER GRILLE" : "GRILLE PANNEAUX";
+      gridOpenBtn.addEventListener("click", () => {
+        quickPhotoMontageDraft.gridPickerOpen = true;
+        render();
+      });
+      gridControls.appendChild(gridOpenBtn);
+
+      const showGridPicker = quickPhotoMontageDraft.gridPickerOpen !== false;
+      if (showGridPicker) {
+        const closeGridBtn = document.createElement("button");
+        closeGridBtn.type = "button";
+        closeGridBtn.className = "secondary-action";
+        closeGridBtn.textContent = "FERMER GRILLE";
+        closeGridBtn.addEventListener("click", () => {
+          quickPhotoMontageDraft.gridPickerOpen = false;
+          render();
+        });
+        gridControls.appendChild(closeGridBtn);
+      }
+
+      const validateBtn = document.createElement("button");
+      validateBtn.type = "button";
+      validateBtn.className = "secondary-action";
+      validateBtn.textContent = "VALIDER LE PHOTOMONTAGE";
+      validateBtn.addEventListener("click", () => {
+        if (!quickMontage) return;
+        quickMontage.validate();
+        quickPhotoMontageDraft.montageState = quickMontage.getState ? quickMontage.getState() : quickPhotoMontageDraft.montageState;
+        quickPhotoMontageDraft.mode = "editor";
+        render();
+      });
+      gridControls.appendChild(validateBtn);
+
+      const saveBtn = document.createElement("button");
+      saveBtn.type = "button";
+      saveBtn.className = "primary-action";
+      saveBtn.textContent = "ENREGISTRER LE PHOTOMONTAGE";
+      saveBtn.addEventListener("click", () => {
+        if (!quickMontage) return;
+        quickMontage.validate();
+        const editableState = quickMontage.getState ? quickMontage.getState() : null;
+        quickPhotoMontageDraft.montageState = editableState || quickPhotoMontageDraft.montageState;
+        const cleanImage = quickMontage.exportClean ? quickMontage.exportClean() : "";
+        const targetProjectId = String(getSelectedDossier()?.projectId || quickProjectId || "").trim();
+        const payload = {
+          mode: "idle",
+          imageDataUrl: quickPhotoMontageDraft.imageDataUrl,
+          imageMimeType: quickPhotoMontageDraft.imageMimeType,
+          imageName: quickPhotoMontageDraft.imageName,
+          panelCountManual: String(panelInput.value || quickPhotoMontageDraft.panelCountManual || ""),
+          gridRows: Number(gridRows || 0),
+          gridCols: Number(gridCols || 0),
+          gridMask: Array.isArray(gridMask) ? [...gridMask] : null,
+          layoutScaleX: Number(layoutScaleX || 1),
+          layoutScaleY: Number(layoutScaleY || 1),
+          panelFillX: Number(fillX || 1),
+          panelFillY: Number(fillY || 1),
+          panelOrientation: String(quickPhotoMontageDraft.panelOrientation || "portrait"),
+          panelCountSource: panelFromStudy > 0 ? "study" : "manual",
+          montageState: editableState,
+          finalDataUrl: cleanImage || quickPhotoMontageDraft.finalDataUrl || "",
+          savedAt: new Date().toISOString(),
+          linkedProjectId: targetProjectId
+        };
+        saveQuickMontage(payload, targetProjectId);
+
+        const dossier = getSelectedDossier();
+        if (dossier && payload.finalDataUrl) {
+          dossier.dp6PhotoMontage = {
+            dataUrl: payload.finalDataUrl,
+            source: "photomontage",
+            distanceType: "insertion",
+            category: "photoInsertion",
+            panelCount: Number(panelInput.value || fallbackCount || 0),
+            orientation: String(quickPhotoMontageDraft.panelOrientation || "portrait"),
+            roofZones: Array.isArray(payload.montageState?.roofZones) ? payload.montageState.roofZones : [],
+            validated: true,
+            savedAt: payload.savedAt,
+            origin: "quick-photomontage"
+          };
+          dossier.dp6Montages = Array.isArray(dossier.dp6Montages) ? dossier.dp6Montages : [];
+          const quickEntry = {
+            ...dossier.dp6PhotoMontage,
+            montageId: "quick-photomontage",
+            label: "Photomontage rapide",
+            montageIndex: 1
+          };
+          const existingIdx = dossier.dp6Montages.findIndex((entry) => entry?.montageId === "quick-photomontage");
+          if (existingIdx >= 0) dossier.dp6Montages[existingIdx] = quickEntry;
+          else dossier.dp6Montages.unshift(quickEntry);
+          dossier.photos = Array.isArray(dossier.photos) ? dossier.photos : [];
+          const pIdx = dossier.photos.findIndex((photo) => String(photo?.category || "") === "photoInsertion" && String(photo?.origin || "") === "quick-photomontage");
+          const photoPayload = { ...quickEntry, origin: "quick-photomontage" };
+          if (pIdx >= 0) dossier.photos[pIdx] = photoPayload;
+          else dossier.photos.push(photoPayload);
+          if (dossier.installationSnapshot) {
+            dossier.installationSnapshot.photos = dossier.photos;
+          }
+          saveAndRefreshDossiers(dossier);
+        }
+
+        downloadDataUrl(
+          payload.finalDataUrl,
+          `${safeText(dossier?.reference || targetProjectId || "photomontage", "photomontage")}.jpg`
+        );
+
+        quickPhotoMontageDraft = {
+          ...quickPhotoMontageDraft,
+          ...payload,
+          mode: "editor"
+        };
+        state.error = "Photomontage enregistré";
+        render();
+      });
+      gridControls.appendChild(saveBtn);
+
+      const resetEditorBtn = document.createElement("button");
+      resetEditorBtn.type = "button";
+      resetEditorBtn.className = "secondary-action";
+      resetEditorBtn.textContent = "RÉINITIALISER";
+      resetEditorBtn.addEventListener("click", () => {
+        const ok = confirm("Réinitialiser le photomontage et repartir de zéro ?");
+        if (!ok) return;
+        resetQuickPhotoMontage(quickProjectId);
+      });
+      gridControls.appendChild(resetEditorBtn);
+
+      panelRow.appendChild(gridControls);
+
+      if (showGridPicker) {
+        const gridPicker = document.createElement("div");
+        gridPicker.style.display = "grid";
+        gridPicker.style.gridTemplateColumns = `repeat(${Math.max(1, gridCols)}, 24px)`;
+        gridPicker.style.gap = "4px";
+        gridPicker.style.padding = "6px";
+        gridPicker.style.border = "1px solid #d1d5db";
+        gridPicker.style.borderRadius = "6px";
+        for (let i = 0; i < gridMask.length; i++) {
+          const cell = document.createElement("button");
+          cell.type = "button";
+          cell.style.width = "24px";
+          cell.style.height = "24px";
+          cell.style.border = "1px solid #9ca3af";
+          cell.style.borderRadius = "4px";
+          cell.style.background = gridMask[i] ? "#2563eb" : "#f3f4f6";
+          cell.title = `Panneau ${i + 1}`;
+          cell.addEventListener("click", () => {
+            const next = Array.isArray(quickPhotoMontageDraft.gridMask)
+              ? [...quickPhotoMontageDraft.gridMask]
+              : normalizeMask(null, gridRows, gridCols, checkedCount);
+            next[i] = !next[i];
+            if (!next.some(Boolean)) next[i] = true;
+            quickPhotoMontageDraft.gridMask = next;
+            quickPhotoMontageDraft.panelCountManual = String(next.filter(Boolean).length);
+            render();
+          });
+          gridPicker.appendChild(cell);
+        }
+        editorWrap.appendChild(gridPicker);
+      }
+
+      panelRow.appendChild(orientationWrap);
+      editorWrap.appendChild(panelRow);
+
+      const mountNode = document.createElement("div");
+      mountNode.className = "dp-quick-montage-canvas";
+      editorWrap.appendChild(mountNode);
+
+      const toolbar = document.createElement("div");
+      toolbar.className = "dp-action-row";
+      editorWrap.appendChild(toolbar);
+
+      const quickSourceCount = Number(quickPhotoMontageDraft.panelCountManual || 0);
+      const fallbackCount = quickSourceCount > 0 ? quickSourceCount : 12;
+      const orientation = String(quickPhotoMontageDraft.panelOrientation || "portrait");
+      const isLandscape = orientation === "landscape";
+      const panelWidthPx = (isLandscape ? 46 : 24) * layoutScaleX;
+      const panelHeightPx = (isLandscape ? 24 : 46) * layoutScaleY;
+      const activeCols = Math.max(1, Number(gridCols || 1));
+      const activeRows = Math.max(1, Number(gridRows || 1));
+      const quickGrid = { cols: activeCols, rows: activeRows };
+      const quickPanelLayout = {
+        panelCount: fallbackCount,
+        cols: quickGrid.cols,
+        rows: quickGrid.rows,
+        panelWidthPx,
+        panelHeightPx,
+        gapPx: 0,
+        panelMask: Array.isArray(gridMask) ? [...gridMask] : null,
+        layoutScaleX,
+        layoutScaleY,
+        fillX,
+        fillY,
+        source: panelFromStudy > 0 ? "study" : "manual",
+        orientation
+      };
+
+      const gridHint = document.createElement("small");
+      gridHint.textContent = `Disposition active : ${quickGrid.rows} lignes x ${quickGrid.cols} panneaux`;
+      panelRow.appendChild(gridHint);
+
+      const restoredState = quickPhotoMontageDraft.montageState
+        ? JSON.parse(JSON.stringify(quickPhotoMontageDraft.montageState))
+        : null;
+      if (restoredState?.roofZones?.length) {
+        restoredState.roofZones = restoredState.roofZones.map((zone) => {
+          const zoneCount = Number(zone?.panelCount || 0);
+          const legacyLayout = zone?.panelLayout || {};
+          const currentLayout = zone?.panelLayoutOverride || legacyLayout;
+          return {
+            ...zone,
+            panelCount: fallbackCount,
+            panelLayoutOverride: {
+              ...currentLayout,
+              panelCount: fallbackCount,
+              cols: quickGrid.cols,
+              rows: quickGrid.rows,
+              panelWidthPx,
+              panelHeightPx,
+              gapPx: 0,
+              panelMask: Array.isArray(gridMask) ? [...gridMask] : null,
+              layoutScaleX,
+              layoutScaleY,
+              fillX,
+              fillY,
+              orientation
+            },
+            // Conserve trace de l'ancienne valeur pour debug visuel si besoin.
+            previousPanelCount: zoneCount > 0 ? zoneCount : undefined
+          };
+        });
+      }
+
+      const quickMontage = dpSvModule?.createDpPhotoMontage
+        ? dpSvModule.createDpPhotoMontage(
+            mountNode,
+            quickPhotoMontageDraft.imageDataUrl,
+            quickPanelLayout,
+            {
+              onSave: (dataUrl) => {
+                quickPhotoMontageDraft.finalDataUrl = String(dataUrl || "");
+                quickPhotoMontageDraft.savedAt = new Date().toISOString();
+              }
+            },
+            restoredState || null
+          )
+        : null;
+
+      const zoomInBtn = document.createElement("button");
+      zoomInBtn.type = "button";
+      zoomInBtn.className = "secondary-action";
+      zoomInBtn.textContent = "+";
+      zoomInBtn.addEventListener("click", () => quickMontage?.zoomIn?.());
+      toolbar.appendChild(zoomInBtn);
+
+      const zoomOutBtn = document.createElement("button");
+      zoomOutBtn.type = "button";
+      zoomOutBtn.className = "secondary-action";
+      zoomOutBtn.textContent = "-";
+      zoomOutBtn.addEventListener("click", () => quickMontage?.zoomOut?.());
+      toolbar.appendChild(zoomOutBtn);
+
+      const fitBtn = document.createElement("button");
+      fitBtn.type = "button";
+      fitBtn.className = "secondary-action";
+      fitBtn.textContent = "AJUSTER À L'ÉCRAN";
+      fitBtn.addEventListener("click", () => quickMontage?.fitToScreen?.());
+      toolbar.appendChild(fitBtn);
+
+      const backBtn = document.createElement("button");
+      backBtn.type = "button";
+      backBtn.className = "secondary-action";
+      backBtn.textContent = "RETOUR DP";
+      backBtn.addEventListener("click", () => {
+        quickPhotoMontageDraft.mode = "idle";
+        render();
+      });
+      toolbar.appendChild(backBtn);
+
+      quickCard.appendChild(editorWrap);
+    }
+
+    shell.appendChild(quickCard);
 
     const body = document.createElement("div");
     body.className = "dp-mairie-body";

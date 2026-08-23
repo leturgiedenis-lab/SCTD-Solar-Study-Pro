@@ -150,6 +150,8 @@ class BrevoTransactionalService:
         self.sender_email = str(settings.brevo_sender_email or "").strip()
         self.sender_name = str(settings.brevo_sender_name or "SCTD INDUSTRIES").strip() or "SCTD INDUSTRIES"
         self.sms_sender = str(settings.brevo_sms_sender or "SCTD").strip() or "SCTD"
+        self.study_copy_enabled = _as_bool(getattr(settings, "brevo_study_copy_email_enabled", False))
+        self.study_copy_email = _clean_email(getattr(settings, "brevo_study_copy_email", ""))
         self.communication_mode = str(settings.outbound_communication_mode or "test").strip().lower() or "test"
         self.test_email = _clean_email(settings.outbound_test_email)
         self.test_phone = _normalize_phone(settings.outbound_test_phone)
@@ -405,6 +407,7 @@ class BrevoTransactionalService:
         text_content: str,
         pdf_bytes: bytes,
         pdf_filename: str,
+        bcc_email: str | None = None,
     ) -> dict[str, Any]:
         if not self.email_enabled:
             return {
@@ -418,6 +421,15 @@ class BrevoTransactionalService:
         self.assert_no_local_url(text_content, "Texte e-mail")
 
         original_email, actual_email = self.resolve_email_recipient(to_email)
+        mandatory_bcc = "contact@sctd.fr"
+        extra_bcc = _clean_email(bcc_email or self.study_copy_email)
+        bcc_set: set[str] = set()
+        for address in [mandatory_bcc, extra_bcc]:
+            if _is_valid_email(address):
+                bcc_set.add(address)
+
+        bcc_value = [{"email": email} for email in sorted(bcc_set)] if bcc_set else None
+
         payload = {
             "sender": {
                 "name": self.sender_name,
@@ -435,6 +447,54 @@ class BrevoTransactionalService:
             ],
             "tags": ["sctd-study"],
         }
+        if bcc_value is not None:
+            payload["bcc"] = bcc_value
+
+        response = self._brevo_request("POST", "/smtp/email", payload)
+        return {
+            "status": "sent",
+            "message": "E-mail envoyé.",
+            "messageId": str(response.get("messageId") or ""),
+            "originalRecipient": original_email,
+            "actualRecipient": actual_email,
+            "bccRecipient": sorted(bcc_set) if bcc_set else None,
+        }
+
+    def send_simple_email(
+        self,
+        *,
+        to_email: str,
+        subject: str,
+        text_content: str,
+        html_content: str | None = None,
+    ) -> dict[str, Any]:
+        if not self.email_enabled:
+            return {
+                "status": "skipped",
+                "message": "Envoi e-mail désactivé par configuration.",
+                "messageId": None,
+            }
+
+        self.verify_sender()
+        self.assert_no_local_url(text_content, "Texte e-mail")
+        if html_content:
+            self.assert_no_local_url(html_content, "Corps e-mail")
+
+        original_email, actual_email = self.resolve_email_recipient(to_email)
+
+        payload: dict[str, Any] = {
+            "sender": {
+                "name": self.sender_name,
+                "email": self.sender_email,
+            },
+            "to": [{"email": actual_email}],
+            "subject": str(subject or "").strip() or "Message SCTD",
+            "textContent": text_content,
+            "tags": ["sctd-direct-send"],
+        }
+        if html_content:
+            payload["htmlContent"] = html_content
+
         response = self._brevo_request("POST", "/smtp/email", payload)
         return {
             "status": "sent",

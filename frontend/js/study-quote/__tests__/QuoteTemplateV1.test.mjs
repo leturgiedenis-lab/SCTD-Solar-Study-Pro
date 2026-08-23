@@ -82,11 +82,11 @@ function createQuoteEngine() {
 const REFERENCE_LINES = [
   { lineId: "tpl-pdf-01", code: 1,  displayOrder: 10,  designation: "Jinko Solar Tiger Neo 500Wc N-Type Bifacial Panneau Solaire | CRE4 PPE2",         lineType: "catalog_product", productFamily: "panel",    quantity: 17, unitPriceHt: 149.95, vatRate: 5.5,  autoQuantity: true,  selectedProductId: "jinko-solar-tiger-neo-510wc-n-type-bifacial-panneau-solaire-cre4-ppe2" },
   { lineId: "tpl-pdf-02", code: 2,  displayOrder: 20,  designation: "Onduleur Hybride Deye Mono 6 kW – SUN-6K-SG05LP1-EU-AM2-P",                       lineType: "catalog_product", productFamily: "inverter", quantity: 1,  unitPriceHt: 1289,   vatRate: 5.5,  autoQuantity: false, selectedProductId: "onduleur-hybride-deye-mono-6-kw-sun-6k-sg05lp1-eu-am2-p" },
-  { lineId: "tpl-pdf-03", code: 3,  displayOrder: 30,  designation: "SMART LOAD DEYE",                                                                   lineType: "catalog_product", productFamily: "other",    quantity: 1,  unitPriceHt: 292,    vatRate: 5.5,  autoQuantity: false },
-  { lineId: "tpl-pdf-04", code: 4,  displayOrder: 40,  designation: "Structure de pose toiture TUILE",                                                    lineType: "catalog_product", productFamily: "structure", quantity: 17, unitPriceHt: 79.98,  vatRate: 5.5,  autoQuantity: true,  selectedProductId: "structure-de-pose-toiture-tuile" },
-  { lineId: "tpl-pdf-05", code: 5,  displayOrder: 50,  designation: "Coffret parafoudre AC monophasé",                                                    lineType: "catalog_product", productFamily: "coffret",  quantity: 1,  unitPriceHt: 698,    vatRate: 5.5,  autoQuantity: false, selectedProductId: "coffret-parafoudre-ac-monophas" },
-  { lineId: "tpl-pdf-06", code: 6,  displayOrder: 60,  designation: "Coffret DC Protection",                                                              lineType: "catalog_product", productFamily: "coffret",  quantity: 1,  unitPriceHt: 789,    vatRate: 5.5,  autoQuantity: false, selectedProductId: "coffret-dc-protection" },
-  { lineId: "tpl-pdf-07", code: 7,  displayOrder: 70,  designation: "Coffret 150A protection batterie + cable de puissance + cable communication",        lineType: "catalog_product", productFamily: "other",    quantity: 1,  unitPriceHt: 598,    vatRate: 20,   autoQuantity: false },
+  { lineId: "tpl-pdf-03", code: 3,  displayOrder: 30,  designation: "Structure de pose toiture TUILE",                                                    lineType: "catalog_product", productFamily: "structure", quantity: 17, unitPriceHt: 79.98,  vatRate: 5.5,  autoQuantity: true,  selectedProductId: "structure-de-pose-toiture-tuile" },
+  { lineId: "tpl-pdf-04", code: 4,  displayOrder: 40,  designation: "Coffret parafoudre AC monophasé",                                                    lineType: "catalog_product", productFamily: "coffret",  quantity: 1,  unitPriceHt: 698,    vatRate: 5.5,  autoQuantity: false, selectedProductId: "coffret-parafoudre-ac-monophas" },
+  { lineId: "tpl-pdf-05", code: 5,  displayOrder: 50,  designation: "Coffret DC Protection",                                                              lineType: "catalog_product", productFamily: "coffret",  quantity: 1,  unitPriceHt: 789,    vatRate: 5.5,  autoQuantity: false, selectedProductId: "coffret-dc-protection" },
+  { lineId: "tpl-pdf-06", code: 6,  displayOrder: 60,  designation: "Coffret 150A protection batterie + cable de puissance + cable communication",        lineType: "catalog_product", productFamily: "other",    quantity: 1,  unitPriceHt: 598,    vatRate: 20,   autoQuantity: false },
+  { lineId: "tpl-pdf-07", code: 7,  displayOrder: 70,  designation: "SMART LOAD DEYE",                                                                   lineType: "catalog_product", productFamily: "other",    quantity: 1,  unitPriceHt: 292,    vatRate: 5.5,  autoQuantity: false },
   { lineId: "tpl-pdf-08", code: 8,  displayOrder: 80,  designation: "Prestation complète de pose, raccordement et mise en service",                       lineType: "catalog_product", productFamily: "other",    quantity: 17, unitPriceHt: 120,    vatRate: 5.5,  autoQuantity: true },
   { lineId: "tpl-pdf-09", code: 9,  displayOrder: 90,  designation: "Forfait consommables",                                                               lineType: "catalog_product", productFamily: "other",    quantity: 1,  unitPriceHt: 435,    vatRate: 5.5,  autoQuantity: false },
   { lineId: "tpl-pdf-10", code: 10, displayOrder: 100, designation: "Gestion administrative",                                                             lineType: "catalog_product", productFamily: "other",    quantity: 1,  unitPriceHt: 285,    vatRate: 5.5,  autoQuantity: false },
@@ -303,10 +303,10 @@ test("11 lignes de référence : codes et prix vérifiés", () => {
   assert.equal(devis.items[0].code, 1);
   assert.equal(devis.items[0].unitPriceHt, 149.95);
   assert.equal(devis.items[1].unitPriceHt, 1289);
-  assert.equal(devis.items[2].designation, "SMART LOAD DEYE");
-  assert.equal(devis.items[2].unitPriceHt, 292);
-  assert.equal(devis.items[3].unitPriceHt, 79.98);
-  assert.equal(devis.items[6].designation.includes("150A"), true);
-  assert.equal(devis.items[6].vatRate, 20, "Coffret 150A doit avoir TVA 20%");
+  assert.equal(devis.items[5].designation.includes("150A"), true);
+  assert.equal(devis.items[5].vatRate, 20, "Coffret 150A doit avoir TVA 20%");
+  assert.equal(devis.items[6].designation, "SMART LOAD DEYE");
+  assert.equal(devis.items[6].unitPriceHt, 292);
+  assert.equal(devis.items[2].unitPriceHt, 79.98);
   assert.equal(devis.items[10].designation, "Forfait livraison");
 });

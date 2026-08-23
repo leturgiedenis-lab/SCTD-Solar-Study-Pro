@@ -84,3 +84,49 @@ def test_internal_simulator_api_since_filter_and_no_secret(monkeypatch):
     assert "internal_api_token" not in str(payload).lower()
     assert "secret-token" not in str(payload)
     assert "simulationSnapshot" in first
+
+
+def test_public_simulator_repeated_same_contact_creates_distinct_clients(monkeypatch):
+    monkeypatch.setattr(settings, "sctd_env", "production")
+    monkeypatch.setattr(settings, "internal_api_token", "secret-token")
+
+    same_phone = "+33600000000"
+    same_email = "same-contact@example.test"
+    same_name = "Duplication"
+    payload = {
+        "firstName": "Jean",
+        "lastName": same_name,
+        "phone": same_phone,
+        "email": same_email,
+        "address": "12 rue des Fleurs 75000 Paris",
+        "latitude": 48.8566,
+        "longitude": 2.3522,
+        "roofLatitude": 48.8567,
+        "roofLongitude": 2.3523,
+        "roofType": "tuiles",
+        "phasing": "mono",
+        "annualConsumptionKwh": 4500,
+        "comment": "Projet test",
+        "source": "simulateur-solaire",
+        "createdAt": "2026-08-12T16:00:00+00:00",
+    }
+
+    with _make_client(monkeypatch) as client:
+        responses = []
+        for index in range(4):
+            body = {
+                **payload,
+                "firstName": f"Jean-{index + 1}",
+                "lastName": same_name,
+                "phone": same_phone,
+                "email": same_email,
+                "createdAt": f"2026-08-12T16:0{index + 1}:00+00:00",
+            }
+            response = client.post("/api/simulator/prospect", json=body)
+            assert response.status_code == 201, response.text
+            responses.append(response.json())
+
+    client_ids = [item["clientId"] for item in responses]
+    assert len(set(client_ids)) == 4
+    assert all(item["isDuplicate"] in (True, False) for item in responses)
+    assert all(item["clientId"] != responses[0]["clientId"] for item in responses[1:])

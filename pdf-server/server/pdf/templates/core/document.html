@@ -41,6 +41,12 @@
       <!-- PDF_SECTION_END:production -->
     {% endif %}
 
+    {% if modules.electricalDiagram and electricalDiagram.enabled %}
+      <!-- PDF_SECTION_START:electrical_diagram -->
+      {% include "partials/electrical-diagram.html" %}
+      <!-- PDF_SECTION_END:electrical_diagram -->
+    {% endif %}
+
     {% if modules.equipment and equipment.length %}
       {% include "partials/equipment.html" %}
     {% endif %}
@@ -58,6 +64,9 @@
     {% if modules.quote and quote.lines.length %}
       <!-- PDF_SECTION_START:quote -->
       {% include "partials/quote.html" %}
+      {% if modules.storageQuote and storageQuote.enabled and storageQuote.lines.length %}
+        {% include "partials/quote-storage.html" %}
+      {% endif %}
       {% include "partials/resources-catalog.html" %}
       {% if quote.hasTerms or quote.termsHtml or quote.hasWithdrawalForm or quote.withdrawalFormHtml %}
         {% include "partials/cgv-withdrawal.html" %}
@@ -96,6 +105,7 @@
             return;
           }
 
+          const forceSinglePage = page.dataset.forceSinglePage === 'true';
           let level = 0;
           const maxLevel = 6;
           while (level < maxLevel) {
@@ -103,7 +113,9 @@
             if (overflowPx <= 1) {
               break;
             }
-            if (level === 0 && overflowPx > 210) {
+            // Les pages forcees "une seule page" (ex: devis batterie) tentent toujours
+            // la compaction maximale plutot que d'abandonner sur un fort depassement initial.
+            if (!forceSinglePage && level === 0 && overflowPx > 210) {
               break;
             }
             level += 1;

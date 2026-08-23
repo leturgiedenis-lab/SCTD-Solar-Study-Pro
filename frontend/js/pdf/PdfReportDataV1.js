@@ -179,7 +179,7 @@ export function buildPdfQuotationDataV1(context = {}) {
     reference: textOr(quote.reference, "A definir"),
     date: formatDateFrV1(quote.date || new Date().toISOString()),
     validityDate: textOr(context.quoteValidityDate, "-"),
-    items: items.filter((item) => item?.notice !== true).map((item, index) => ({
+    items: items.map((item, index) => ({
       index: index + 1,
       designation: textOr(item.designation, "Information a completer"),
       reference: textOr(item.reference, "-"),
@@ -188,7 +188,8 @@ export function buildPdfQuotationDataV1(context = {}) {
       unitPriceHt: toNumber(item.unitPriceHt, 0),
       vatRate: toNumber(item.vatRate, 0),
       totalHt: toNumber(item.quantity, 0) * toNumber(item.unitPriceHt, 0),
-      description: textOr(item.description, "")
+      description: textOr(item.description, ""),
+      notice: item?.notice === true
     })),
     totals: {
       totalHt: toNumber(totals.totalHt, 0),

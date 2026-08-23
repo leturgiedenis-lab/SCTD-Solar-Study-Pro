@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     cors_origins: list[str] = ["http://localhost:8000", "http://127.0.0.1:8000"]
     # En production Render, surcharger avec le domaine réel : CORS_ORIGINS=["https://simulateur.sctd.fr"]
     frontend_base_url: str = "http://127.0.0.1:8000"
+    public_simulator_url: str = "https://sctd-simulateur.onrender.com/simulateur"
     document_public_base_url: str = "http://127.0.0.1:8000"
     pdf_server_url: str = "http://127.0.0.1:4174"
     google_maps_api_key: str = ""
@@ -30,6 +31,8 @@ class Settings(BaseSettings):
     brevo_sender_email: str = ""
     brevo_sender_name: str = "SCTD INDUSTRIES"
     brevo_sms_sender: str = "SCTD"
+    brevo_study_copy_email_enabled: bool = False
+    brevo_study_copy_email: str = ""
     outbound_communication_mode: str = "test"
     outbound_test_email: str = ""
     outbound_test_phone: str = ""

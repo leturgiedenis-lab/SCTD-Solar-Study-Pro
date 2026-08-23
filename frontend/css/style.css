@@ -3194,6 +3194,26 @@ body.pdf-debug-preview #quote-page .quote-document {
 .quote-title-box input { width:auto; display:inline-block; max-width:210px; }
 .quote-panel-summary { display:flex; gap:1rem; flex-wrap:wrap; padding:.75rem 1rem; margin-bottom:1rem; background:#eef7e9; border-left:6px solid #8bc66a; }
 .quote-panel-summary span { margin-left:auto; }
+.quote-commercial-summary {
+	position: sticky;
+	top: 1rem;
+	z-index: 6;
+	margin: 0 0 1rem auto;
+	max-width: 380px;
+	padding: 1rem;
+	background: #173d32;
+	color: #fff;
+	border-radius: 8px;
+	box-shadow: 0 12px 28px rgba(23, 61, 50, .18);
+}
+.quote-commercial-summary h3 { margin: 0 0 .75rem; color: #fff; font-size: 1rem; letter-spacing: .08em; }
+.quote-commercial-summary__section { padding: .65rem 0; border-top: 1px solid rgba(255,255,255,.18); }
+.quote-commercial-summary__section span,
+.quote-commercial-summary__total span { display: block; font-size: .78rem; font-weight: 800; letter-spacing: .06em; opacity: .86; }
+.quote-commercial-summary__section strong { display: block; margin-top: .15rem; font-size: 1.18rem; }
+.quote-commercial-summary__section small { display: block; margin-top: .2rem; color: #dce9df; }
+.quote-commercial-summary__total { margin-top: .75rem; padding-top: .85rem; border-top: 2px solid #8bc66a; }
+.quote-commercial-summary__total strong { display: block; margin-top: .15rem; color: #8bc66a; font-size: 1.45rem; }
 .quote-lines-card { padding:0; overflow:auto; background:white; box-shadow:none; border:none; }
 .quote-official-table th { background:#8bc66a; }
 .quote-official-table td:first-child { width:42px; }

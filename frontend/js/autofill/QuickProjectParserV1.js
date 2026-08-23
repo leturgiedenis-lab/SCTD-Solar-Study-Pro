@@ -1,4 +1,4 @@
-import { QUICK_PROJECT_PARSER_CONFIG_V1 } from "./QuickProjectParserConfigV1.js";
+import { QUICK_PROJECT_PARSER_CONFIG_V1 } from "./QuickProjectParserConfigV1.js?cb=20260813-render-prefill-roof-phase-v1";
 
 function normalizeText(value) {
   return String(value || "")

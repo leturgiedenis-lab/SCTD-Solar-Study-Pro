@@ -1,6 +1,6 @@
 import { createSctdPdfApiClient, getPreferredPdfEngine } from "./SctdPdfApiClient.js?v=20260730-api4174";
-import { buildSctdPdfManifestFromRegistry } from "./SctdPdfManifest.js?v=20260730-api4174";
-import { normalizeSctdPdfModuleRegistry } from "./SctdPdfModuleRegistry.js?v=20260730-api4174";
+import { buildSctdPdfManifestFromRegistry } from "./SctdPdfManifest.js?cb=20260814-pdf-schema-module-v1";
+import { normalizeSctdPdfModuleRegistry } from "./SctdPdfModuleRegistry.js?cb=20260814-pdf-schema-module-v1";
 
 function buildBridgeRequest(action, payload = {}) {
   return {

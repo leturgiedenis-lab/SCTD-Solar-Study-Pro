@@ -102,10 +102,8 @@ class SingleLineDiagramRendererV2:
             complexity += 2 if backup_boards else 0
             if string_count >= 4 or mppt_count >= 4 or complexity >= 12:
                 return "MULTI_PAGE_TECHNICAL"
-            if string_count >= 3 or batteries or backup_boards:
-                return "VERTICAL_THREE_COLUMNS"
             if string_count >= 2:
-                return "VERTICAL_TWO_COLUMNS"
+                return "VERTICAL_SINGLE_PAGE"
             return "VERTICAL_SINGLE_PAGE"
 
         layout_mode = _choose_mode()

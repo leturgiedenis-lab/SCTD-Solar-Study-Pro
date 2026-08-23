@@ -12,12 +12,25 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from backend.config import settings
+from backend.config import PROJECT_ROOT, settings
 from backend.database import init_db
 from backend.google_drive_documents import run_google_drive_documents_startup_sync_safe
 from backend.routes import router
+from backend.service_manager_v1 import SctdServiceManagerV1
 
 logger = logging.getLogger(__name__)
+
+
+class _NoCacheStaticFiles(StaticFiles):
+    """Force browser revalidation on JS/CSS so a file edit is picked up without a manual hard refresh."""
+
+    _NO_CACHE_SUFFIXES = (".js", ".mjs", ".css")
+
+    def file_response(self, full_path, stat_result, scope, status_code: int = 200):
+        response = super().file_response(full_path, stat_result, scope, status_code=status_code)
+        if str(full_path).endswith(self._NO_CACHE_SUFFIXES):
+            response.headers["cache-control"] = "no-cache"
+        return response
 _FRONTEND_INDEX_PATH = Path(settings.frontend_dir) / "index.html"
 _GOOGLE_MAPS_META_PATTERN = re.compile(r'(<meta\s+name="google-maps-api-key"\s+content=")[^"]*("\s*/?>)', re.IGNORECASE)
 _DOCUMENT_PUBLIC_BASE_URL_META_PATTERN = re.compile(r'(<meta\s+name="document-public-base-url"\s+content=")[^"]*("\s*/?>)', re.IGNORECASE)
@@ -50,6 +63,26 @@ async def _google_drive_documents_sync_loop() -> None:
         await asyncio.sleep(interval_minutes * 60)
 
 
+async def _pdf_service_autostart_and_monitor_loop(manager: SctdServiceManagerV1) -> None:
+    """Ensure the local PDF service (port 4174) is up, then keep watching it (bounded self-heal, no infinite retry storm)."""
+    try:
+        result = await manager.ensure_ready("pdf", max_restarts=2)
+        if result.get("status") != "ok":
+            logger.error("PDF service auto-start failed: %s", result)
+        else:
+            logger.info("PDF service auto-start ok: %s", result)
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        logger.exception("PDF service auto-start crashed")
+    try:
+        await manager.monitor_services(interval_sec=60.0, service_names=["pdf"])
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        logger.exception("PDF service monitor loop crashed")
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     """Initialize infrastructure required by the application."""
@@ -59,6 +92,10 @@ async def lifespan(_: FastAPI):
         logger.exception("Echec de l'initialisation de la base de donnees")
         raise
     sync_task = asyncio.create_task(_google_drive_documents_sync_loop())
+    pdf_service_task = None
+    if settings.sctd_env == "development":
+        pdf_service_manager = SctdServiceManagerV1(PROJECT_ROOT, mode=settings.sctd_env)
+        pdf_service_task = asyncio.create_task(_pdf_service_autostart_and_monitor_loop(pdf_service_manager))
     try:
         yield
     finally:
@@ -67,6 +104,12 @@ async def lifespan(_: FastAPI):
             await sync_task
         except asyncio.CancelledError:
             pass
+        if pdf_service_task is not None:
+            pdf_service_task.cancel()
+            try:
+                await pdf_service_task
+            except asyncio.CancelledError:
+                pass
 
 
 app = FastAPI(
@@ -115,4 +158,4 @@ def simulateur_redirect(_: Request) -> HTMLResponse:
 
 
 app.include_router(router, prefix="/api")
-app.mount("/", StaticFiles(directory=settings.frontend_dir, html=True), name="frontend")
+app.mount("/", _NoCacheStaticFiles(directory=settings.frontend_dir, html=True), name="frontend")

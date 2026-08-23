@@ -334,6 +334,8 @@ async def simulator_prospect_route(request: Request, db: Session = Depends(get_d
     phone = str(body.get("phone") or "").strip()[:30]
     email = str(body.get("email") or "").strip()[:120] or None
     address = str(body.get("address") or "").strip()[:200]
+    postal_code = str(body.get("postalCode") or body.get("postcode") or body.get("postal_code") or "").strip()[:16] or None
+    city = str(body.get("city") or body.get("municipality") or body.get("locality") or "").strip()[:120] or None
     comment = str(body.get("comment") or "").strip()[:2000]
     callback_requested = bool(body.get("callbackRequested"))
 
@@ -390,13 +392,14 @@ async def simulator_prospect_route(request: Request, db: Session = Depends(get_d
         "azimuthLabel": body.get("azimuthLabel") or body.get("roofOrientationLabel"),
         "tiltDeg": body.get("tiltDeg") or body.get("roofPitchDegrees"),
         "saving": body.get("saving") or body.get("annualSavingEuro") or body.get("potentialAnnualSavingEur"),
-        "postalCode": None,
-        "city": None,
+        "postalCode": postal_code,
+        "city": city,
     }
 
     m = _re.search(r"\b(\d{5})\b\s*([A-Za-zÀ-ÖØ-öø-ÿ'\- ]+)$", address)
-    if m:
+    if m and not simulation_snapshot["postalCode"]:
         simulation_snapshot["postalCode"] = m.group(1)
+    if m and not simulation_snapshot["city"]:
         simulation_snapshot["city"] = m.group(2).strip()
 
     sim_notes = (
