@@ -638,16 +638,7 @@ export function createClientProfilePageV1(options = {}) {
       refs.resultsContainer = null;
     }
 
-    const nextActions = document.createElement("div");
-    nextActions.className = "study-actions";
-    const nextButton = document.createElement("button");
-    nextButton.type = "button";
-    nextButton.className = "primary-action";
-    nextButton.dataset.pageTarget = renderMode === "results-only" ? "financial-data-page" : "production-study-page";
-    nextButton.textContent = renderMode === "results-only" ? "Passer à la rentabilité" : "Valider et passer à l'étape suivante";
-    nextActions.appendChild(nextButton);
-    shell.appendChild(nextActions);
-
+    // La navigation sequentielle est assuree par la barre commune STUDY_FLOW_V1.
     pageRoot.appendChild(shell);
     shellBuilt = true;
   }

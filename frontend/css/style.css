@@ -3161,9 +3161,60 @@ body.roof-is-validated .solar-panel {
 .study-kpi strong { display: block; margin-top: .2rem; font-size: 1.35rem; color: var(--sctd-green); }
 .study-layout-image { width: 100%; max-height: 520px; object-fit: contain; background: #eef4ef; border: 1px solid #cbd8cf; }
 .study-actions { display:flex; gap:.7rem; flex-wrap:wrap; }
+
+/* Barre Precedent/Suivant commune aux 9 etapes de l'etude. */
+/* Anciens boutons d'etape concurrents (certains sautaient des etapes). */
+#client-next-button-bottom,
+#layout-next-button,
+#production-next-button,
+#quote-next-step-button,
+#es-next-step-v1,
+#es-prev-step-v1 { display: none !important; }
+.study-flow-nav-v1 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-top: 1.4rem;
+  padding: .85rem 1rem;
+  border-top: 2px solid var(--sctd-orange, #f08c3a);
+  background: #f4f8f5;
+  border-radius: 0 0 10px 10px;
+}
+.study-flow-nav-v1__side { display: flex; flex: 1 1 0; min-width: 0; }
+.study-flow-nav-v1__side--end { justify-content: flex-end; }
+.study-flow-nav-v1__position {
+  font-size: .8rem;
+  font-weight: 800;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--sctd-green, #1e6f43);
+  white-space: nowrap;
+}
+.study-flow-nav-v1 button { white-space: nowrap; }
+.study-flow-nav-v1__btn {
+  min-height: 2.2rem;
+  padding: .45rem .95rem;
+  border-radius: 8px;
+  font-weight: 800;
+  font-size: .92rem;
+  cursor: pointer;
+}
+.study-flow-nav-v1__btn--next {
+  color: #ffffff;
+  background: var(--sctd-green, #1e6f43);
+  border: 1px solid #165536;
+}
+.study-flow-nav-v1__btn--prev {
+  color: var(--sctd-green, #1e6f43);
+  background: #eef3ed;
+  border: 1px solid #bdcbc0;
+}
+.study-flow-nav-v1__btn:hover { filter: brightness(1.05); }
 .official-logo--study-cover { width: 220px; max-height: 80px; margin-bottom: .9rem; background: rgba(255,255,255,.08); padding: .25rem .35rem; border-radius: 10px; }
 @media print {
-  .sidebar,.topbar,.breadcrumb,.module-header,.study-actions { display:none !important; }
+  .sidebar,.topbar,.breadcrumb,.module-header,.study-actions,.study-flow-nav-v1 { display:none !important; }
   .workspace,.main-content { display:block !important; width:100% !important; padding:0 !important; background:white !important; }
   .application-page { display:none !important; }
   #report-page { display:block !important; }

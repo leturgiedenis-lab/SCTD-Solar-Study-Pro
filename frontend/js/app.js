@@ -96,7 +96,7 @@ import { createStudyQuoteWorkspace } from "./study-quote/StudyQuoteWorkspace.js?
 import { createSavedQuotesWorkspace } from "./study-quote/SavedQuotesWorkspace.js?cb=20260822-saved-quotes-archive-final-v1";
 import { createCrmWorkspace } from "./crm/CrmWorkspace.js?cb=20260823-pdl-enedis-v1";
 import { createDpMairieWorkspace } from "./dp-mairie/DpMairieWorkspace.js?cb=20260811-photomontage-reset-btn-visible-v28";
-import { createClientProfilePageV1 } from "./client-profile/ClientProfilePageV1.js?cb=20260823-annual-energy-engine-v1";
+import { createClientProfilePageV1 } from "./client-profile/ClientProfilePageV1.js?cb=20260823-study-flow-nav-v1";
 import { runConsumptionProfileEngineV1, CONSUMPTION_SOURCE_V1 } from "./client-profile/ConsumptionProfileEngineV1.js";
 import {
   parseQuickProjectDescription as parseQuickProjectDescriptionCoreV1,
@@ -9736,17 +9736,30 @@ function getPageIdFromLocationHashV1() {
   return APPLICATION_PAGE_IDS.includes(normalizedPageId) ? normalizedPageId : "";
 }
 
-const STUDY_PAGE_IDS_V1 = Object.freeze([
-  "client-page",
-  "layout-page-v11",
-  "client-profile-page",
-  "production-study-page",
-  "consumption-analysis-page",
-  "financial-analysis-page",
-  "quote-page",
-  "schema-page",
-  "financial-data-page"
+// Ordre officiel du parcours d'etude: source unique pour le menu lateral,
+// la barre Precedent/Suivant et toute navigation sequentielle.
+const STUDY_FLOW_V1 = Object.freeze([
+  { step: 1, pageId: "client-page", route: "#/client-page", label: "Coordonnées client" },
+  { step: 2, pageId: "layout-page-v11", route: "#/layout-page-v11", label: "Localisation & calepinage" },
+  { step: 3, pageId: "client-profile-page", route: "#/client-profile-page", label: "Profil client" },
+  { step: 4, pageId: "production-study-page", route: "#/production-study-page", label: "Production solaire" },
+  { step: 5, pageId: "consumption-analysis-page", route: "#/consumption-analysis-page", label: "Consommation & autoconsommation" },
+  { step: 6, pageId: "financial-analysis-page", route: "#/financial-analysis-page", label: "Rentabilité financière" },
+  { step: 7, pageId: "quote-page", route: "#/quote-page", label: "Devis" },
+  { step: 8, pageId: "schema-page", route: "#/schema-page", label: "Schéma unifilaire" },
+  { step: 9, pageId: "financial-data-page", route: "#/financial-data-page", label: "Données financières / génération PDF" }
 ]);
+
+const STUDY_PAGE_IDS_V1 = Object.freeze(STUDY_FLOW_V1.map((entry) => entry.pageId));
+
+function getStudyFlowEntryByPageIdV1(pageId) {
+  const normalized = normalizeSavedPageId(pageId);
+  return STUDY_FLOW_V1.find((entry) => entry.pageId === normalized) || null;
+}
+
+function getStudyFlowEntryByStepV1(step) {
+  return STUDY_FLOW_V1.find((entry) => entry.step === Number(step)) || null;
+}
 
 function showStudyPage(pageId) {
   const activePageId = normalizeSavedPageId(pageId);
@@ -9933,6 +9946,17 @@ function showApplicationPage(pageId) {
     renderPdfGenerationPageV1();
   }
 
+  // Rendus declenches ici aussi (et pas seulement au clic) pour que le
+  // rechargement direct sur #/quote-page ou #/production-study-page affiche
+  // bien le contenu de l'etape.
+  if (normalizedPageId === "quote-page") {
+    renderQuotePage?.();
+  }
+
+  if (normalizedPageId === "production-study-page") {
+    renderStudyReportPage?.();
+  }
+
   if (normalizedPageId === "crm-page") {
     title.textContent = "CRM SCTD INDUSTRIES";
     breadcrumb.textContent = "CRM";
@@ -9953,6 +9977,7 @@ function showApplicationPage(pageId) {
   }
 
   updateMainWorkspaceNavigationState?.();
+  renderStudyFlowNavigationV1(normalizedPageId);
 
   console.log("PAGE ACTIVEE", applicationState.currentPage);
   console.log("[PAGE OPEN]", normalizedPageId);
@@ -25296,11 +25321,37 @@ async function handleApplicationStepButtonClick(event) {
   }
 
   event?.preventDefault?.();
+  await navigateToStudyPageV1(pageId);
+}
 
+// Sauvegardes locales specifiques a la page quittee (rule 8 de la mission
+// navigation): uniquement les pages avec des saisies, jamais les pages resultats.
+function saveCurrentStudyPageBeforeNavigationV1(currentPageId) {
+  try {
+    if (currentPageId === "client-page") {
+      getLiveClientSnapshotForPdfV2();
+      saveClientAnnualConsumption?.();
+    }
+    if (currentPageId === "client-profile-page") {
+      propagateProjectAnnualConsumptionV1();
+    }
+    if (currentPageId === "financial-analysis-page") {
+      syncFinancialDataFromInputs?.();
+    }
+    persistProjectState?.();
+  } catch (error) {
+    console.warn("[STUDY_FLOW] sauvegarde locale avant navigation impossible", error);
+  }
+}
+
+// Fonction de navigation unique: menu lateral, boutons Precedent/Suivant et
+// tout bouton [data-page-target] passent par ici.
+async function navigateToStudyPageV1(pageId) {
   const targetPageId = normalizeSavedPageId(pageId);
   const currentPageId = normalizeSavedPageId(applicationState.currentPage || "client-page");
 
   if (targetPageId !== currentPageId) {
+    saveCurrentStudyPageBeforeNavigationV1(currentPageId);
     try {
       const persistence = ensureCrmPersistenceState();
       if (persistence.projectId || applicationState?.project?.id || getCurrentProjectId()) {
@@ -25319,36 +25370,108 @@ async function handleApplicationStepButtonClick(event) {
     }
   }
 
-  const navigated = showApplicationPage(pageId);
+  const navigated = showApplicationPage(targetPageId);
   if (!navigated) {
-    return;
-  }
-
-  if (targetPageId === "quote-page") {
-    renderQuotePage?.();
-  }
-
-  if (targetPageId === "financial-data-page") {
-    renderPdfGenerationPageV1?.();
+    return false;
   }
 
   if (targetPageId === "production-study-page") {
-    ensureProductionLayoutCapture(false).then(() => renderStudyReportPage?.()).catch(() => renderStudyReportPage?.());
+    ensureProductionLayoutCapture(false)
+      .then(() => renderStudyReportPage?.())
+      .catch(() => renderStudyReportPage?.())
+      .finally(() => renderStudyFlowNavigationV1(targetPageId));
   }
 
   if (targetPageId === "client-profile-page") {
     mountClientProfileWorkspaceV1();
   }
 
-  if (normalizeSavedPageId(pageId) === "layout-page-v11") {
+  if (targetPageId === "layout-page-v11") {
     try {
       await openLayoutPageV11();
     } catch (error) {
       console.error("ERREUR", error);
       setLayoutStatus("La page 2 est ouverte, mais l'initialisation cartographique a rencontré une erreur.", "warning");
-      return;
+      renderStudyFlowNavigationV1(targetPageId);
+      return true;
     }
   }
+
+  renderStudyFlowNavigationV1(targetPageId);
+  window.scrollTo(0, 0);
+  return true;
+}
+
+function navigateToStudyStep(step) {
+  const entry = getStudyFlowEntryByStepV1(step);
+  if (!entry) {
+    return Promise.resolve(false);
+  }
+  return navigateToStudyPageV1(entry.pageId);
+}
+
+// Anciens boutons "suivant"/"precedent" par page: remplaces par la barre commune
+// STUDY_FLOW_V1 (certains sautaient des etapes, ex. 03 -> 09). Ils sont masques
+// par CSS (#client-next-button-bottom, #layout-next-button, ...) afin de couvrir
+// aussi les espaces de travail rendus tardivement.
+
+function buildStudyFlowNavButtonV1(entry, direction) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = direction === "next"
+    ? "study-flow-nav-v1__btn study-flow-nav-v1__btn--next"
+    : "study-flow-nav-v1__btn study-flow-nav-v1__btn--prev";
+  button.dataset.studyFlowStep = String(entry.step);
+  button.textContent = direction === "next" ? `${entry.label} →` : `← ${entry.label}`;
+  button.title = `Etape ${entry.step} — ${entry.label}`;
+  button.addEventListener("click", (event) => {
+    event.preventDefault();
+    void navigateToStudyStep(entry.step);
+  });
+  return button;
+}
+
+// Barre Precedent/Suivant commune, toujours placee en fin de contenu reel.
+function renderStudyFlowNavigationV1(pageId = applicationState.currentPage) {
+  const current = getStudyFlowEntryByPageIdV1(pageId);
+  if (!current) {
+    return;
+  }
+  const section = document.getElementById(current.pageId);
+  if (!section) {
+    return;
+  }
+
+  const existing = document.getElementById("study-flow-nav-v1");
+  const bar = existing || document.createElement("nav");
+  bar.id = "study-flow-nav-v1";
+  bar.className = "study-flow-nav-v1";
+  bar.setAttribute("aria-label", "Navigation entre les étapes de l'étude");
+  bar.replaceChildren();
+
+  const previous = getStudyFlowEntryByStepV1(current.step - 1);
+  const next = getStudyFlowEntryByStepV1(current.step + 1);
+
+  const left = document.createElement("div");
+  left.className = "study-flow-nav-v1__side";
+  if (previous) {
+    left.appendChild(buildStudyFlowNavButtonV1(previous, "previous"));
+  }
+
+  const center = document.createElement("span");
+  center.className = "study-flow-nav-v1__position";
+  center.textContent = `Étape ${current.step} / ${STUDY_FLOW_V1.length}`;
+
+  const right = document.createElement("div");
+  right.className = "study-flow-nav-v1__side study-flow-nav-v1__side--end";
+  if (next) {
+    right.appendChild(buildStudyFlowNavButtonV1(next, "next"));
+  }
+
+  bar.append(left, center, right);
+  // Placee juste apres la section active (et non dedans): les pages 03/04/05/07
+  // reconstruisent entierement leur contenu et effaceraient une barre interne.
+  section.insertAdjacentElement("afterend", bar);
 }
 
 function installApplicationStepNavigation() {
@@ -25357,40 +25480,13 @@ function installApplicationStepNavigation() {
   }
 
   // Event delegation keeps navigation working even if page content is re-rendered.
+  // Le menu lateral porte data-page-target: il passe donc par la meme fonction
+  // centrale que la barre Precedent/Suivant (pas de second listener concurrent).
   document.addEventListener("click", handleApplicationStepButtonClick, true);
-
-  clientStepButton?.addEventListener("click", () => {
-    showApplicationPage("client-page");
-  });
-
-  layoutStepButton?.addEventListener("click", () => {
-    showApplicationPage("layout-page-v11");
-  });
-
-  clientProfileStepButton?.addEventListener("click", () => {
-    setApplicationStep("client-profile");
-    showApplicationPage("client-profile-page");
-    mountClientProfileWorkspaceV1();
-  });
-
-  productionStepButton?.addEventListener("click", () => {
-    setApplicationStep("production");
-    showApplicationPage("production-study-page");
-    ensureProductionLayoutCapture(false).then(() => renderStudyReportPage?.()).catch(() => renderStudyReportPage?.());
-  });
-
-  financialStepButton?.addEventListener("click", () => {
-    setApplicationStep("financial");
-    showApplicationPage("financial-analysis-page");
-  });
-
-  singleLineSchemaStepButton?.addEventListener("click", () => {
-    showApplicationPage("schema-page");
-  });
 
   const backToClientButton = document.getElementById("return-client-button") || document.getElementById("back-to-client-button");
   backToClientButton?.addEventListener("click", () => {
-    showApplicationPage("client-page");
+    void navigateToStudyStep(1);
   });
 
   stepNavigationListenersBound = true;
