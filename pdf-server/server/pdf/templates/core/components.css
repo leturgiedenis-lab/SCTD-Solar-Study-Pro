@@ -329,6 +329,43 @@ body {
   line-height: 1.14;
 }
 
+.pdf-page--consumption .pdf-section-title {
+  margin-bottom: 1.6mm;
+}
+
+.pdf-consumption-source {
+  color: var(--color-muted);
+  font-size: calc(9.2pt * var(--pdf-body-scale));
+  letter-spacing: 0.02em;
+  margin: 0 0 var(--space-md);
+}
+
+.pdf-page--consumption .pdf-grid-4 {
+  gap: calc(2.4mm * var(--pdf-block-spacing-scale));
+}
+
+.pdf-page--consumption .pdf-kpi__value {
+  font-size: calc(10.6pt * var(--pdf-body-scale));
+  line-height: 1.14;
+}
+
+.pdf-page--consumption .production-chart {
+  margin-top: calc(3.4mm * var(--pdf-block-spacing-scale));
+}
+
+/* Courbes energetiques: 1 graphique sur la page indicateurs, les suivants pleine largeur. */
+.consumption-chart--lead {
+  margin-top: 4mm;
+}
+
+.pdf-page--consumption-charts .production-chart {
+  margin-top: 4mm;
+}
+
+.pdf-page--consumption-charts .production-chart:first-of-type {
+  margin-top: 0;
+}
+
 .pdf-page--production .pdf-table--production-roofs th,
 .pdf-page--production .pdf-table--production-roofs td,
 .pdf-page--production .pdf-table--production-monthly th,

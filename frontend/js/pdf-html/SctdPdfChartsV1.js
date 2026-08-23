@@ -37,6 +37,30 @@ const MONTH_LABELS_V1 = ["Jan", "Fev", "Mar", "Avr", "Mai", "Juin", "Juil", "Aou
 // de rentabilite ou de dimensionnement, qui restent bases sur le total annuel).
 const MONTHLY_CONSUMPTION_WEIGHTS_V1 = [0.105, 0.095, 0.085, 0.075, 0.07, 0.065, 0.065, 0.065, 0.07, 0.08, 0.095, 0.11];
 
+export function buildMonthlyProductionChartV1(monthlyProductionKwh = []) {
+  const values = Array.from({ length: 12 }, (_, index) => Math.max(0, Number(monthlyProductionKwh[index]) || 0));
+  const width = 980;
+  const height = 300;
+  const padLeft = 20;
+  const padRight = 20;
+  const padTop = 52;
+  const padBottom = 40;
+  const chartW = width - padLeft - padRight;
+  const chartH = height - padTop - padBottom;
+  const maxValue = Math.max(...values, 1);
+  const points = values.map((value, index) => ({
+    x: padLeft + (index * (chartW / 11)),
+    y: padTop + chartH - ((value / maxValue) * chartH)
+  }));
+  const path = points.map((point, index) => `${index ? "L" : "M"} ${point.x.toFixed(2)} ${point.y.toFixed(2)}`).join(" ");
+  const labels = points.map((point, index) => `<text x="${point.x.toFixed(2)}" y="${height - 14}" text-anchor="middle" font-size="12" font-weight="700" fill="${SCTD_CHART_COLORS_V1.textMuted}">${MONTH_LABELS_V1[index]}</text>`).join("");
+  const total = formatKwhLabel(sumArray(values));
+  return {
+    svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="Production solaire mensuelle"><text x="${padLeft}" y="24" font-size="14" font-weight="700" fill="${SCTD_CHART_COLORS_V1.text}">Production PV — ${total} kWh/an</text><line x1="${padLeft}" y1="${padTop + chartH}" x2="${padLeft + chartW}" y2="${padTop + chartH}" stroke="${SCTD_CHART_COLORS_V1.border}" stroke-width="1.5"/><path d="${path}" fill="none" stroke="${SCTD_CHART_COLORS_V1.accent}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>${labels}</svg>`,
+    caption: "Production photovoltaïque mensuelle du projet."
+  };
+}
+
 export function distributeAnnualConsumptionByMonthV1(annualConsumptionKwh = 0) {
   const annual = Math.max(0, Number(annualConsumptionKwh) || 0);
   const weightSum = sumArray(MONTHLY_CONSUMPTION_WEIGHTS_V1);
@@ -118,7 +142,7 @@ ${xLabels}
 // ─────────────────────────────────────────────────────────────────────────
 
 function buildComparisonPanel({ x, width, title, unit, withoutValue, withValue, maxValue, formatValue }) {
-  const barAreaHeight = 130;
+  const barAreaHeight = 116;
   const barWidth = 46;
   const gap = 18;
   const groupWidth = (barWidth * 2) + gap;
@@ -126,7 +150,8 @@ function buildComparisonPanel({ x, width, title, unit, withoutValue, withValue, 
   const safeMax = Math.max(maxValue, withoutValue, withValue, 1);
   const withoutHeight = Math.max(2, (withoutValue / safeMax) * barAreaHeight);
   const withHeight = Math.max(2, (withValue / safeMax) * barAreaHeight);
-  const baseline = 30 + barAreaHeight;
+  // Reserve d'espace sous le titre pour que l'etiquette de valeur ne le chevauche jamais.
+  const baseline = 44 + barAreaHeight;
 
   return `
     <g transform="translate(${groupX.toFixed(2)}, 0)">

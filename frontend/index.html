@@ -28,7 +28,7 @@
     <link rel="stylesheet" href="/css/dp-mairie-v1.css?cb=20260731-dp-mairie-v1">
       <link rel="stylesheet" href="/css/wattuneed-integration-v1.css?cb=20260729-wattuneed-last-50-orders-v1">
       <link rel="stylesheet" href="/css/crm-study-quote.css?cb=20260729-crm-study-quote-v2-gmail-oauth">
-    <link rel="stylesheet" href="/css/client-profile-v1.css?cb=20260823-client-profile-v1">
+    <link rel="stylesheet" href="/css/client-profile-v1.css?cb=20260823-client-profile-focus-fix-v2">
   </head>
   <body>
     <div class="app-shell">
@@ -50,10 +50,12 @@
               <button class="nav-item is-active" id="client-step-button" type="button" data-step="client" data-page-target="client-page"><span class="nav-icon">01</span>1. Coordonnées client</button>
               <button class="nav-item" id="layout-step-button" type="button" data-step="layout" data-page-target="layout-page-v11"><span class="nav-icon">02</span>2. Localisation &amp; calepinage</button>
               <button class="nav-item" id="client-profile-step-button" type="button" data-step="client-profile" data-page-target="client-profile-page"><span class="nav-icon">03</span>3. Profil client</button>
-              <button class="nav-item" id="production-step-button" type="button" data-step="production" data-page-target="production-study-page"><span class="nav-icon">04</span>4. Étude de production</button>
-              <button class="nav-item" id="quote-step-button" type="button" data-step="quote" data-page-target="quote-page"><span class="nav-icon">05</span>5. Devis</button>
-              <button class="nav-item" id="single-line-schema-step-button" type="button" data-step="single-line-schema" data-page-target="single-line-schema-page"><span class="nav-icon">06</span>6. Schéma unifilaire</button>
-              <button class="nav-item" id="financial-step-button" type="button" data-step="financial" data-page-target="financial-data-page"><span class="nav-icon">07</span>7. Données financières</button>
+              <button class="nav-item" id="production-step-button" type="button" data-step="production" data-page-target="production-study-page"><span class="nav-icon">04</span>4. Production solaire</button>
+              <button class="nav-item" id="consumption-analysis-step-button" type="button" data-step="consumption-analysis" data-page-target="consumption-analysis-page"><span class="nav-icon">05</span>5. Consommation &amp; autoconsommation</button>
+              <button class="nav-item" id="financial-step-button" type="button" data-step="financial" data-page-target="financial-analysis-page"><span class="nav-icon">06</span>6. Rentabilité financière</button>
+              <button class="nav-item" id="quote-step-button" type="button" data-step="quote" data-page-target="quote-page"><span class="nav-icon">07</span>7. Devis</button>
+              <button class="nav-item" id="single-line-schema-step-button" type="button" data-step="single-line-schema" data-page-target="schema-page"><span class="nav-icon">08</span>8. Schéma unifilaire</button>
+              <button class="nav-item" id="report-step-button" type="button" data-step="report" data-page-target="financial-data-page"><span class="nav-icon">09</span>9. Données financières / génération PDF</button>
             </div>
             <button class="nav-item saved-quotes-nav-item" id="saved-quotes-step-button" type="button" data-step="saved-quotes" data-page-target="saved-quotes-page"><span class="nav-icon">05B</span>DEVIS ENREGISTRES</button>
             <span class="is-hidden" aria-hidden="true">4. Données financières</span>
@@ -392,18 +394,17 @@
             <section id="client-profile-page" class="application-step-view application-page is-hidden" aria-label="Étape profil client" aria-hidden="true" hidden></section>
 
             <section id="production-study-page" class="application-step-view application-page is-hidden" aria-label="Étape étude de production" aria-hidden="true" hidden>
-              <section class="production-page">
-                <header class="sctd-hero-banner production-hero" aria-label="Bandeau étude de production SCTD">
+              <section id="production-study-content" class="production-page">
+                <header class="sctd-hero-banner" aria-label="Bandeau production solaire SCTD">
                   <div class="sctd-hero-brand">
                     <img class="official-logo official-logo--hero" src="/assets/logo-officiel.jpg" alt="Logo officiel SCTD" onerror="this.hidden=true;">
                     <div>
                       <p class="sctd-hero-kicker">SCTD Industries</p>
-                      <h2>Étude de Production</h2>
+                      <h2>Production solaire</h2>
                     </div>
                   </div>
-                  <div class="sctd-hero-grid">
-                    <div>
-                      <span>Projet</span>
+                  <div class="production-project-meta">
+                    <div><span>Projet</span>
                       <strong id="production-project-name">Étude photovoltaïque</strong>
                     </div>
                     <div>
@@ -422,42 +423,18 @@
                 </header>
 
                 <section class="production-grid" aria-label="Synthèse production">
-                  <article class="production-card production-card--capture">
-                    <section class="production-layout-preview">
-                      <h3>Vue de l’implantation photovoltaïque</h3>
-                      <div id="production-layout-image-container">
-                        <img id="production-layout-image" alt="Vue de la maison et implantation des panneaux photovoltaïques" hidden>
-                      </div>
-                      <div id="production-layout-image-placeholder">
-                        Calculez la production pour générer la vue du calepinage.
-                      </div>
-                    </section>
-                  </article>
-
                   <article class="production-card production-card--kpis">
                     <h3>Total de l’installation</h3>
                     <p>Panneaux : <strong id="production-summary-total-panels">0</strong></p>
                     <p>Puissance installée : <strong id="production-summary-installed-power">0.00 kWc</strong></p>
                     <p>Production annuelle : <strong id="production-summary-annual">0 kWh/an</strong></p>
-                    <p>Économies annuelles possibles : <strong id="production-summary-savings">0 € / an</strong></p>
-                    <p>Retour sur investissement : <strong id="production-summary-roi">-</strong></p>
+                    <p>Productible spécifique : <strong id="production-summary-specific-yield">0 kWh/kWc/an</strong></p>
                     <span id="production-total-panel-count" hidden>0</span>
                     <span id="production-total-installed-power" hidden>0.00 kWc</span>
                     <span id="production-total-annual" hidden>0 kWh/an</span>
                     <span id="production-total-monthly" hidden>0 kWh/mois</span>
                   </article>
 
-                  <article class="production-card production-card--kpis">
-                    <h3>Base production V41</h3>
-                    <p>Nombre de panneaux : <strong id="production-v41-base-panel-count">0</strong></p>
-                    <p>Puissance unitaire : <strong id="production-v41-base-panel-power">500 Wc</strong></p>
-                    <p>Puissance installée : <strong id="production-v41-base-installed-power-wp">0 Wc</strong></p>
-                    <p>Puissance installée : <strong id="production-v41-base-installed-power-kwp">0,00 kWc</strong></p>
-                    <p>Répartition par toiture :</p>
-                    <ul id="production-v41-base-roofs">
-                      <li>Aucune toiture avec panneaux.</li>
-                    </ul>
-                  </article>
                 </section>
 
                 <section class="production-card">
@@ -495,25 +472,15 @@
                     <div id="production-monthly-curve" class="monthly-curve-chart"></div>
                     <div id="production-monthly-chart" class="monthly-chart-bars"></div>
                   </article>
-                  <article class="production-card">
-                    <h3>Prévisualisation PDF</h3>
-                    <ul class="pdf-outline">
-                      <li>Couverture : logo SCTD, calepinage, résumé projet</li>
-                      <li>Détails toiture par toiture</li>
-                      <li>Graphiques mensuels</li>
-                      <li>Analyse financière et rentabilité (sans indicateur IRR)</li>
-                      <li>Synthèse finale installation</li>
-                    </ul>
-                  </article>
                 </section>
                 <div class="study-actions">
-                  <button id="production-next-button" type="button" class="primary-action" data-page-target="quote-page">Valider et passer à l'étape suivante</button>
+                  <button id="production-next-button" type="button" class="primary-action" data-page-target="consumption-analysis-page">Valider et passer à l'étape suivante</button>
                 </div>
               </section>
             </section>
 
-            <section id="financial-data-page" class="application-step-view application-page is-hidden" aria-label="Étape données financières" aria-hidden="true" hidden>
-              <section class="production-page">
+            <section id="financial-analysis-page" class="application-step-view application-page is-hidden" aria-label="Étape rentabilité financière" aria-hidden="true" hidden>
+              <section id="financial-analysis-content" class="production-page">
                 <header class="sctd-hero-banner" aria-label="Bandeau données financières SCTD">
                   <div class="sctd-hero-brand">
                     <img class="official-logo official-logo--hero" src="/assets/logo-officiel.jpg" alt="Logo officiel SCTD" onerror="this.hidden=true;">
@@ -524,7 +491,7 @@
                   </div>
                 </header>
 
-                <section class="production-card" aria-label="Facture et consommation du client">
+                <section id="financial-client-consumption-section" class="production-card" aria-label="Facture et consommation du client" hidden>
                   <h3>Consommation client</h3>
                   <p class="financial-source-note">Consommation annuelle issue de la fiche client</p>
                   <div class="financial-grid">
@@ -536,8 +503,8 @@
                   </div>
                 </section>
 
-                <section class="production-card" aria-label="Tarif électrique">
-                  <h3>Tarif électrique</h3>
+                <section class="production-card" aria-label="Hypothèses financières">
+                  <h3>HYPOTHÈSES FINANCIÈRES</h3>
                   <div class="financial-grid">
                     <label for="electricity-price-euro-per-kwh">Tarif de l’électricité</label>
                     <div class="input-with-unit">
@@ -551,11 +518,14 @@
                   <p id="financial-coherence-warning" class="production-status" aria-live="polite"></p>
                 </section>
 
-                <section class="production-card" aria-label="Batterie">
-                  <h3>Batterie</h3>
+                <section class="production-card" aria-label="Investissement batterie">
+                  <h3>Investissement batterie TTC</h3>
                   <div class="financial-grid">
+                    <label>Investissement batterie TTC
+                      <input id="financial-battery-investment-ttc" type="number" min="0" step="0.01" value="0" readonly>
+                    </label>
                     <label>Capacité batterie
-                      <select id="battery-capacity-kwh">
+                      <select id="battery-capacity-kwh" hidden>
                         <option value="">Sans batterie</option>
                         <option value="5.12">Batterie 5,12 kWh</option>
                         <option value="15.36">Batterie 15,36 kWh</option>
@@ -565,12 +535,12 @@
                   </div>
                 </section>
 
-                <section class="production-card" aria-label="Devis">
-                  <h3>Coût réel de l’installation</h3>
+                <section class="production-card" aria-label="Investissement solaire">
+                  <h3>Investissement photovoltaïque TTC</h3>
                   <div class="financial-grid">
                     <p>Référence devis : <strong id="financial-quote-reference">Aucun devis</strong></p>
                     <p>Montant TTC : <strong id="financial-installation-cost-ttc">Indisponible</strong></p>
-                    <p id="financial-installation-cost-source">Créez ou validez le devis afin d’intégrer le coût réel de l’installation dans le calcul de rentabilité.</p>
+                    <p id="financial-installation-cost-source">Montant TTC issu du devis solaire.</p>
                     <button id="refresh-installation-cost-from-quote-button" type="button" class="secondary-action">Actualiser depuis le devis</button>
                   </div>
                 </section>
@@ -581,6 +551,7 @@
                     <label>Durée de projection (ans)<input id="financial-projection-years" type="number" min="1" step="1" value="20"></label>
                     <label>Hausse annuelle de l’électricité (%)<input id="financial-electricity-increase-percent" type="number" min="0" step="0.01" value="4"></label>
                     <label>Dégradation panneaux annuelle (%)<input id="financial-panel-degradation-percent" type="number" min="0" step="0.01" value="0.5"></label>
+                    <label>Maintenance annuelle (€)<input id="financial-maintenance-annual-euro" type="number" min="0" step="1" value="0"></label>
                   </div>
                 </section>
 
@@ -589,8 +560,13 @@
                     <h3>Rentabilité</h3>
                     <button id="calculate-profitability-button" type="button" class="primary-action">Calculer la rentabilité</button>
                   </div>
+                  <div class="client-profile-source-toggle" aria-label="Scénario financier">
+                    <button id="financial-scenario-solar-only" type="button" class="client-profile-toggle-btn is-active">SOLAIRE SEUL</button>
+                    <button id="financial-scenario-solar-battery" type="button" class="client-profile-toggle-btn">SOLAIRE + BATTERIE</button>
+                  </div>
                   <p id="profitability-status" class="production-status" aria-live="polite">Les données ont changé. Recalculez les résultats.</p>
                   <div class="financial-kpis" id="financial-kpis"></div>
+                  <div id="financial-cumulative-savings-chart" class="monthly-curve-chart" aria-label="Graphique économies cumulées"></div>
                   <div class="production-table-wrapper">
                     <table class="production-table">
                       <thead>
@@ -622,7 +598,7 @@
                   <div id="financial-report-summary"></div>
                 </section>
 
-                <section class="production-card" aria-label="Documents à inclure dans le rapport">
+                <section class="production-card" aria-label="Documents à inclure dans le rapport" hidden>
                   <div class="production-card-header">
                     <h3>DOCUMENTS À INCLURE DANS LE RAPPORT</h3>
                     <div class="single-line-diagram-actions-v1">
@@ -643,6 +619,7 @@
                     <label><input type="checkbox" id="report-option-projectSummary-v1"> Synthèse du projet</label>
                     <label><input type="checkbox" id="report-option-layout-v1"> Implantation photovoltaïque</label>
                     <label><input type="checkbox" id="report-option-production-v1"> Étude de production</label>
+                    <label><input type="checkbox" id="report-option-consumption-v1"> Consommation &amp; autoconsommation</label>
                     <label><input type="checkbox" id="report-option-electricalDiagram-v1"> Schéma unifilaire</label>
                     <label><input type="checkbox" id="report-option-finance-v1"> Analyse financière</label>
                     <label><input type="checkbox" id="report-option-quotation-v1"> Devis</label>
@@ -674,10 +651,11 @@
               </section>
             </section>
 
+            <section id="consumption-analysis-page" class="application-step-view application-page is-hidden" aria-label="Étape consommation et autoconsommation" aria-hidden="true" hidden></section>
             <section id="quote-page" class="application-step-view application-page is-hidden" aria-label="Étape devis" aria-hidden="true" hidden></section>
             <section id="saved-quotes-page" class="application-step-view application-page is-hidden" aria-label="Espace devis enregistres" aria-hidden="true" hidden></section>
-            <section id="single-line-schema-page" class="application-step-view application-page is-hidden" aria-label="Espace schéma unifilaire" aria-hidden="true" hidden></section>
-            <section id="report-page" class="application-step-view application-page is-hidden" aria-label="Étape rapport" aria-hidden="true" hidden></section>
+            <section id="schema-page" class="application-step-view application-page is-hidden" aria-label="Espace schéma unifilaire" aria-hidden="true" hidden></section>
+            <section id="financial-data-page" class="application-step-view application-page is-hidden" aria-label="Données financières et génération PDF" aria-hidden="true" hidden></section>
             <section id="study-quote-page" class="application-step-view application-page is-hidden" aria-label="Espace étude devis" aria-hidden="true" hidden></section>
             <section id="products-page" class="application-step-view application-page is-hidden" aria-label="Catalogue produits" aria-hidden="true" hidden></section>
             <section id="crm-page" class="application-step-view application-page is-hidden" aria-label="Espace CRM" aria-hidden="true" hidden></section>
@@ -904,6 +882,6 @@
         bind();
       }());
     </script>
-    <script type="module" defer src="/js/app.js?v=20260823-client-profile-page-v1"></script>
+    <script type="module" defer src="/js/app.js?v=20260823-annual-energy-engine-v1"></script>
   </body>
 </html>

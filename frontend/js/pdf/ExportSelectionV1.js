@@ -3,6 +3,7 @@ const CANONICAL_KEYS = Object.freeze([
   "summary",
   "panel_layout",
   "production",
+  "consumption",
   "electricalDiagram",
   "financial_analysis",
   "quote",
@@ -16,6 +17,7 @@ const ALIASES = Object.freeze({
   summary: ["summary", "projectSummary", "company", "companyPresentation", "recap", "options"],
   panel_layout: ["panel_layout", "layout", "layoutPlan", "layoutImage", "panelLayout", "calepinage", "implantation", "roofLayout", "layoutCapture"],
   production: ["production"],
+  consumption: ["consumption", "consumptionAnalysis", "consumption_analysis", "selfConsumption", "autoconsommation"],
   electricalDiagram: ["electricalDiagram", "singleLineDiagram", "single_line_diagram", "schemaUnifilaire", "schema_unifilaire"],
   financial_analysis: ["financial_analysis", "financialAnalysis", "finance", "profitability", "profitabilityAnalysis", "financial", "analyseFinanciere", "rentability"],
   quote: ["quote", "quotation"],
@@ -29,6 +31,7 @@ const CANONICAL_TO_MODULE_ID = Object.freeze({
   summary: "summary",
   panel_layout: "layout",
   production: "production",
+  consumption: "consumption",
   electricalDiagram: "electricalDiagram",
   financial_analysis: "finance",
   quote: "quote",
@@ -43,6 +46,7 @@ const MODULE_ID_TO_CANONICAL = Object.freeze({
   summary: "summary",
   layout: "panel_layout",
   production: "production",
+  consumption: "consumption",
   electricalDiagram: "electricalDiagram",
   finance: "financial_analysis",
   quote: "quote",
@@ -56,6 +60,7 @@ const DEFAULT_SELECTION = Object.freeze({
   summary: true,
   panel_layout: true,
   production: true,
+  consumption: true,
   electricalDiagram: false,
   financial_analysis: true,
   quote: true,
@@ -136,6 +141,7 @@ export function exportSelectionToReportOptions(selection = {}, baseOptions = {})
   next.projectSummary = normalized.summary;
   next.layout = normalized.panel_layout;
   next.production = normalized.production;
+  next.consumption = normalized.consumption;
   next.electricalDiagram = normalized.electricalDiagram;
   next.singleLineDiagram = normalized.electricalDiagram;
   next.single_line_diagram = normalized.electricalDiagram;
@@ -259,6 +265,7 @@ export function buildFinalExportPages(selection = {}, availability = {}) {
     summary: { available: true, reasonCode: null },
     panel_layout: availability?.panel_layout || { available: true, reasonCode: null },
     production: { available: true, reasonCode: null },
+    consumption: availability?.consumption || { available: true, reasonCode: null },
     electricalDiagram: { available: true, reasonCode: null },
     financial_analysis: availability?.financial_analysis || { available: true, reasonCode: null },
     quote: { available: true, reasonCode: null },

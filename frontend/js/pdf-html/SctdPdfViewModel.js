@@ -13,7 +13,7 @@ import { normalizeFrenchAddress, sanitizeHtmlText, sanitizeNullableText, sanitiz
 import { buildSctdDocumentCoverV1 } from "./SctdDocumentCoverV1.js";
 import { SCTD_CGV_2026_TEXT } from "./SctdCgvText2026.js";
 import { buildIndependentQuoteSetV1, calculateQuoteSectionTotalsV1, isBatteryQuoteLineV1, getBatteryQuoteNumber } from "../study-quote/QuoteSectionRoutingV1.js";
-import { distributeAnnualConsumptionByMonthV1, buildMonthlyProductionConsumptionChartV1, buildBatteryComparisonChartV1, buildTypicalDayChartV1 } from "./SctdPdfChartsV1.js";
+import { distributeAnnualConsumptionByMonthV1, buildMonthlyProductionChartV1, buildMonthlyProductionConsumptionChartV1, buildBatteryComparisonChartV1, buildTypicalDayChartV1 } from "./SctdPdfChartsV1.js";
 
 function safeNumber(value) {
   if (value === null || value === undefined) {
@@ -1336,6 +1336,17 @@ export function buildSctdPdfViewModel(sourceContext = {}, options = {}) {
   });
   const coherentAnnualKwh = safeNumber(coherent.annualKwh?.value);
   const coherentBattery = coherence?.resolved?.batteryIncluded?.value === true;
+  const consumptionAnalysisResult = sourceContext.consumptionAnalysisResult || {};
+  const clientProfileState = sourceContext.clientProfileState || sourceContext.applicationState?.clientProfileState || {};
+  const consumptionBatteryEnabled = consumptionAnalysisResult.batteryEnabled === true || clientProfileState.batterySimulationEnabled === true;
+  const consumptionSourceLabel = (() => {
+    const rawSource = String(consumptionAnalysisResult.consumptionSource || clientProfileState.consumptionSource || "").trim();
+    if (rawSource === "ENEDIS_REAL") {
+      return "Données Linky / Enedis réelles";
+    }
+    const profileLabel = String(consumptionAnalysisResult.profileLabel || "").trim();
+    return profileLabel ? `Profil standard — ${profileLabel}` : "Profil standard";
+  })();
   const representativeRoof = roofs.find((roof) => hasText(roof?.orientationLabel) || hasText(roof?.tiltLabel)) || null;
   const monthlyRawProduction = Array.isArray(production.monthlyProductionKwh)
     ? production.monthlyProductionKwh.map((value) => Number(value || 0))
@@ -1343,7 +1354,10 @@ export function buildSctdPdfViewModel(sourceContext = {}, options = {}) {
   const annualFromMonthlyRaw = monthlyRawProduction.reduce((sum, value) => sum + (Number.isFinite(value) ? value : 0), 0);
   const annualProductionForPdf = safeNumber(coherentAnnualKwh ?? annualFromMonthlyRaw ?? annualKwh) || 0;
   const monthlyRoundedForDisplay = distributeRoundedMonthlyToAnnual(monthlyRawProduction, annualProductionForPdf);
-  const annualConsumptionForPdf = safeNumber(client.annualConsumptionKwh) ?? 0;
+  const annualConsumptionForPdf = safeNumber(client.annualConsumptionKwh)
+    ?? safeNumber(clientProfileState.annualConsumptionKwh)
+    ?? safeNumber(consumptionAnalysisResult.annualConsumptionKwh)
+    ?? 0;
   const financeAllowedByConsumption = sourceContext?.financeAllowedByConsumption !== false && annualConsumptionForPdf > 0;
   const includeFinancialStudy = financeAllowedByConsumption && financeRequestedInOptions;
   const configuredElectricityPriceForPdf = parseLocalizedDecimal(sourceContext?.applicationState?.financialData?.clientConsumption?.electricityPriceEuroPerKwh)
@@ -1358,11 +1372,14 @@ export function buildSctdPdfViewModel(sourceContext = {}, options = {}) {
     ?? (annualProductionForPdf > 0 && annualConsumptionForPdf > 0 ? Math.min(annualProductionForPdf, annualConsumptionForPdf) : 0);
   const batterySelfKwh = safeNumber(profitability.batteryEnergyDeliveredKwh)
     ?? safeNumber(firstProjectionRow?.batteryEnergyDeliveredKwh)
+    ?? safeNumber(consumptionAnalysisResult.activeScenario?.batteryDeliveredKwh)
     ?? 0;
   const usedSolarKwh = Math.max(0, directSelfKwh + batterySelfKwh);
   const selfConsumptionRatePercent = safeNumber(profitability.selfConsumptionRatePercent)
+    ?? safeNumber(consumptionAnalysisResult.activeScenario?.selfConsumptionPercent)
     ?? (annualProductionForPdf > 0 ? (usedSolarKwh / annualProductionForPdf) * 100 : null);
   const autonomyRatePercent = safeNumber(profitability.autonomyRatePercent)
+    ?? safeNumber(consumptionAnalysisResult.activeScenario?.autonomyPercent)
     ?? (annualConsumptionForPdf > 0 ? (usedSolarKwh / annualConsumptionForPdf) * 100 : null);
   const annualSavingEuroFromFinancialAnalysis = safeNumber(profitability.firstYearSavingEuro)
     ?? safeNumber(firstProjectionRow?.annualSavingEuro)
@@ -1523,22 +1540,46 @@ function resolveElectricalDiagramSelection(sourceContext = {}) {
   const withoutBatteryCurtailedKwh = Math.max(0, annualProductionForPdf - directSelfKwh);
   const withBatteryGridPurchaseKwh = Math.max(0, annualConsumptionForPdf - usedSolarKwh);
   const withBatteryCurtailedKwh = Math.max(0, annualProductionForPdf - usedSolarKwh);
-  const batteryCapacityKwhForChart = safeNumber(sourceContext?.applicationState?.financialData?.battery?.capacityKwh) || 0;
-  const showBatteryComparisonChart = coherentBattery === true && batterySelfKwh > 0;
-  const batteryComparisonChart = showBatteryComparisonChart
+  const batteryCapacityKwhForChart = safeNumber(consumptionAnalysisResult.batteryCapacityKwh)
+    ?? safeNumber(sourceContext?.applicationState?.financialData?.battery?.capacityKwh)
+    ?? 0;
+  // Page PDF "Consommation": source unique = consumptionAnalysisResult (ecran page 05), jamais un recalcul local.
+  const consumptionScenario = consumptionAnalysisResult.activeScenario || null;
+  const consumptionWithoutBattery = consumptionAnalysisResult.comparison?.withoutBattery || null;
+  const consumptionWithBattery = consumptionAnalysisResult.comparison?.withBattery || null;
+  const consumptionSelfConsumptionPercent = safeNumber(consumptionScenario?.selfConsumptionPercent) ?? safeNumber(selfConsumptionRatePercent);
+  const consumptionAutonomyPercent = safeNumber(consumptionScenario?.autonomyPercent) ?? safeNumber(autonomyRatePercent);
+  const consumptionGridPurchaseKwh = safeNumber(consumptionScenario?.gridPurchaseKwh) ?? withBatteryGridPurchaseKwh;
+  const consumptionCurtailedKwh = safeNumber(consumptionScenario?.curtailedKwh) ?? withBatteryCurtailedKwh;
+  const consumptionBatteryDeliveredKwh = safeNumber(consumptionScenario?.batteryDeliveredKwh) ?? batterySelfKwh;
+  const buildConsumptionScenarioViewV1 = (scenario, fallback) => ({
+    selfConsumptionPercent: safeNumber(scenario?.selfConsumptionPercent) ?? fallback.selfConsumptionPercent,
+    autonomyPercent: safeNumber(scenario?.autonomyPercent) ?? fallback.autonomyPercent,
+    gridPurchaseKwh: safeNumber(scenario?.gridPurchaseKwh) ?? fallback.gridPurchaseKwh,
+    curtailedKwh: safeNumber(scenario?.curtailedKwh) ?? fallback.curtailedKwh,
+    selfConsumptionLabel: formatPercentFr(safeNumber(scenario?.selfConsumptionPercent) ?? fallback.selfConsumptionPercent, 0),
+    autonomyLabel: formatPercentFr(safeNumber(scenario?.autonomyPercent) ?? fallback.autonomyPercent, 0),
+    gridPurchaseLabel: formatEnergyKwh(safeNumber(scenario?.gridPurchaseKwh) ?? fallback.gridPurchaseKwh),
+    curtailedLabel: formatEnergyKwh(safeNumber(scenario?.curtailedKwh) ?? fallback.curtailedKwh)
+  });
+  const consumptionComparison = {
+    withoutBattery: buildConsumptionScenarioViewV1(consumptionWithoutBattery, {
+      selfConsumptionPercent: withoutBatterySelfConsumptionPercent,
+      autonomyPercent: withoutBatteryAutonomyPercent,
+      gridPurchaseKwh: withoutBatteryGridPurchaseKwh,
+      curtailedKwh: withoutBatteryCurtailedKwh
+    }),
+    withBattery: buildConsumptionScenarioViewV1(consumptionWithBattery, {
+      selfConsumptionPercent: consumptionSelfConsumptionPercent ?? withoutBatterySelfConsumptionPercent,
+      autonomyPercent: consumptionAutonomyPercent ?? withoutBatteryAutonomyPercent,
+      gridPurchaseKwh: consumptionGridPurchaseKwh,
+      curtailedKwh: consumptionCurtailedKwh
+    })
+  };
+  const batteryComparisonChart = (consumptionBatteryEnabled && consumptionBatteryDeliveredKwh > 0)
     ? buildBatteryComparisonChartV1({
-        withoutBattery: {
-          selfConsumptionPercent: withoutBatterySelfConsumptionPercent,
-          autonomyPercent: withoutBatteryAutonomyPercent,
-          gridPurchaseKwh: withoutBatteryGridPurchaseKwh,
-          curtailedKwh: withoutBatteryCurtailedKwh
-        },
-        withBattery: {
-          selfConsumptionPercent: safeNumber(selfConsumptionRatePercent) ?? withoutBatterySelfConsumptionPercent,
-          autonomyPercent: safeNumber(autonomyRatePercent) ?? withoutBatteryAutonomyPercent,
-          gridPurchaseKwh: withBatteryGridPurchaseKwh,
-          curtailedKwh: withBatteryCurtailedKwh
-        }
+        withoutBattery: consumptionComparison.withoutBattery,
+        withBattery: consumptionComparison.withBattery
       })
     : null;
 
@@ -1546,7 +1587,7 @@ function resolveElectricalDiagramSelection(sourceContext = {}) {
     ? buildTypicalDayChartV1({
         dailyProductionKwh: annualProductionForPdf / 365,
         dailyConsumptionKwh: annualConsumptionForPdf / 365,
-        batteryCapacityKwh: showBatteryComparisonChart ? batteryCapacityKwhForChart : 0,
+        batteryCapacityKwh: batteryComparisonChart ? batteryCapacityKwhForChart : 0,
         minimumSocPercent: 15
       })
     : null;
@@ -1562,6 +1603,9 @@ function resolveElectricalDiagramSelection(sourceContext = {}) {
       ? [{ title: "Journée type (24h)", svg: typicalDayChart.svg, caption: typicalDayChart.caption }]
       : [])
   ];
+  const productionPdfCharts = hasMonthlyValues(monthlyRoundedForDisplay)
+    ? [{ title: "Production solaire mensuelle", svg: buildMonthlyProductionChartV1(monthlyRoundedForDisplay).svg, caption: buildMonthlyProductionChartV1(monthlyRoundedForDisplay).caption }]
+    : [];
 
   return {
     document: {
@@ -1630,7 +1674,7 @@ function resolveElectricalDiagramSelection(sourceContext = {}) {
       summaryEstimatedAnnualSavings: formatCurrencyFr(projectSummaryEstimatedAnnualSavingEuro),
       showFinancialIndicators: includeFinancialStudy || hasPositiveNumber(selfConsumptionRatePercent) || hasPositiveNumber(autonomyRatePercent),
       monthly: monthlyRoundedForDisplay,
-      charts: pdfCommercialCharts,
+      charts: productionPdfCharts,
       roofs: roofs.map((roof, index) => ({
         roofLabel: sanitizeNullableText(roof.name || roof.roofId, `Toiture ${index + 1}`),
         panelCount: Number(roof.panelCount || 0),
@@ -1654,6 +1698,27 @@ function resolveElectricalDiagramSelection(sourceContext = {}) {
       }
     },
     equipment,
+    consumption: {
+      available: annualConsumptionForPdf > 0 || pdfCommercialCharts.length > 0,
+      source: consumptionSourceLabel,
+      annualKwh: formatEnergyKwh(annualConsumptionForPdf),
+      annualKwhPerYear: `${formatEnergyKwh(annualConsumptionForPdf)}/an`,
+      selfConsumptionRate: formatPercentFr(consumptionSelfConsumptionPercent, 1),
+      autonomyRate: formatPercentFr(consumptionAutonomyPercent, 1),
+      gridPurchaseKwh: formatEnergyKwh(consumptionGridPurchaseKwh),
+      curtailedKwh: formatEnergyKwh(consumptionCurtailedKwh),
+      gridExportKwh: formatEnergyKwh(safeNumber(consumptionScenario?.gridExportKwh) ?? 0),
+      batteryIncluded: consumptionBatteryEnabled,
+      batteryModel: sanitizeNullableText(consumptionAnalysisResult.batteryModel, ""),
+      batteryCapacityKwh: batteryCapacityKwhForChart,
+      batteryCapacityLabel: batteryCapacityKwhForChart > 0 ? `${formatNumberFr(batteryCapacityKwhForChart, 2)} kWh` : "",
+      batteryChargedKwh: formatEnergyKwh(consumptionAnalysisResult.batteryChargedKwh),
+      batteryEnergyDeliveredKwh: formatEnergyKwh(consumptionBatteryDeliveredKwh),
+      batteryLossesKwh: formatEnergyKwh(consumptionAnalysisResult.batteryLossesKwh),
+      cyclesPerYear: safeNumber(consumptionAnalysisResult.cyclesPerYear) ?? 0,
+      charts: pdfCommercialCharts,
+      comparison: consumptionComparison
+    },
     finance: {
       available: includeFinancialStudy,
       investmentIncludingTax: formatCurrencyFr(installationCostTtc),
@@ -1726,6 +1791,7 @@ function resolveElectricalDiagramSelection(sourceContext = {}) {
       electricalDiagram: false,
       equipment: !isBatteryQuoteDocument && !isSolarQuoteDocument && equipment.length > 0,
       finance: !isBatteryQuoteDocument && !isSolarQuoteDocument && includeFinancialStudy,
+      consumption: !isBatteryQuoteDocument && !isSolarQuoteDocument && (annualConsumptionForPdf > 0 || pdfCommercialCharts.length > 0),
       quote: !isBatteryQuoteDocument && quoteLines.length > 0,
       storageQuote: (isBatteryQuoteDocument || includeStorageQuoteAfterSolar) && storageQuoteLines.length > 0,
       annexes: !isBatteryQuoteDocument && !isSolarQuoteDocument && annexes.length > 0

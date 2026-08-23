@@ -69,7 +69,7 @@ import {
 import { createSingleLineTwinViewerV1 } from "./diagrams/single-line-v2/index.js";
 import { fetchDigitalTwinDeliverablesIntegrationV1 } from "./diagrams/single-line-v2/SingleLineTwinApiV1.js";
 import { createElectricalSchemaWorkspaceV1 } from "./diagrams/unifilar-v1/ElectricalSchemaWorkspaceV1.js?v=20260817-phase-fix";
-import { buildSctdPdfViewModel, resolveQuotePanelMetricsV1, validateElectricalPhaseCompatibility } from "./pdf-html/SctdPdfViewModel.js?cb=20260823-commercial-charts-v1";
+import { buildSctdPdfViewModel, resolveQuotePanelMetricsV1, validateElectricalPhaseCompatibility } from "./pdf-html/SctdPdfViewModel.js?cb=20260823-production-consumption-finance-v1";
 import { buildIndependentQuoteSetV1, isBatteryQuoteLineV1, normalizeBatteryQuoteLineV1 } from "./study-quote/QuoteSectionRoutingV1.js";
 import { getSctdPdfModuleRegistry, normalizeSctdPdfModuleRegistry } from "./pdf-html/SctdPdfModuleRegistry.js?cb=20260820-storage-quote-v1";
 import { buildSctdPdfManifestFromRegistry } from "./pdf-html/SctdPdfManifest.js?cb=20260820-storage-quote-v1";
@@ -96,7 +96,8 @@ import { createStudyQuoteWorkspace } from "./study-quote/StudyQuoteWorkspace.js?
 import { createSavedQuotesWorkspace } from "./study-quote/SavedQuotesWorkspace.js?cb=20260822-saved-quotes-archive-final-v1";
 import { createCrmWorkspace } from "./crm/CrmWorkspace.js?cb=20260823-pdl-enedis-v1";
 import { createDpMairieWorkspace } from "./dp-mairie/DpMairieWorkspace.js?cb=20260811-photomontage-reset-btn-visible-v28";
-import { createClientProfilePageV1 } from "./client-profile/ClientProfilePageV1.js?cb=20260823-client-profile-v1";
+import { createClientProfilePageV1 } from "./client-profile/ClientProfilePageV1.js?cb=20260823-annual-energy-engine-v1";
+import { runConsumptionProfileEngineV1, CONSUMPTION_SOURCE_V1 } from "./client-profile/ConsumptionProfileEngineV1.js";
 import {
   parseQuickProjectDescription as parseQuickProjectDescriptionCoreV1,
   QUICK_PROJECT_PARSER_CONFIG_V1
@@ -881,20 +882,19 @@ function buildFinancialInputTraceV1() {
   const clientConsumption = Number(applicationState?.client?.annualConsumptionKwh);
   const financialConsumption = Number(applicationState?.financialData?.clientConsumption?.annualConsumptionKwh);
   const projectConsumption = Number(applicationState?.profitability?.summary?.annualConsumptionKwh);
-  const resolvedConsumption = Number.isFinite(inputConsumption) && inputConsumption > 0
-    ? inputConsumption
-    : (Number.isFinite(clientConsumption) && clientConsumption > 0
-      ? clientConsumption
-      : (Number.isFinite(financialConsumption) && financialConsumption > 0
-        ? financialConsumption
-        : (Number.isFinite(projectConsumption) && projectConsumption > 0 ? projectConsumption : null)));
-  const source = Number.isFinite(inputConsumption) && inputConsumption > 0
-    ? "input page 1"
-    : (Number.isFinite(clientConsumption) && clientConsumption > 0
-      ? "clientState"
-      : (Number.isFinite(financialConsumption) && financialConsumption > 0
-        ? "financialState"
-        : (Number.isFinite(projectConsumption) && projectConsumption > 0 ? "ProjectState" : null)));
+  const profileConsumption = Number(ensureClientProfileState()?.annualConsumptionKwh);
+  const resolvedConsumption = getProjectAnnualConsumptionKWh();
+  const source = Number.isFinite(profileConsumption) && profileConsumption > 0
+    ? "clientProfileState"
+    : (Number(applicationState?.consumptionAnalysisResult?.annualConsumptionKwh) > 0
+      ? "consumptionAnalysisResult"
+      : (Number.isFinite(inputConsumption) && inputConsumption > 0
+        ? "input page 1"
+        : (Number.isFinite(clientConsumption) && clientConsumption > 0
+          ? "clientState"
+          : (Number.isFinite(financialConsumption) && financialConsumption > 0
+            ? "financialState"
+            : (Number.isFinite(projectConsumption) && projectConsumption > 0 ? "ProjectState" : null)))));
   const profitability = applicationState?.profitability?.summary || {};
 
   return {
@@ -908,6 +908,7 @@ function buildFinancialInputTraceV1() {
     paybackYears: Number(profitability?.simplePaybackYears || 0),
     monthlyDataCount: Array.isArray(applicationState?.profitability?.yearly) ? applicationState.profitability.yearly.length : 0,
     consumptionResolution: {
+      profileConsumption: Number.isFinite(profileConsumption) ? profileConsumption : null,
       inputConsumption: Number.isFinite(inputConsumption) ? inputConsumption : null,
       clientConsumption: Number.isFinite(clientConsumption) ? clientConsumption : null,
       financialConsumption: Number.isFinite(financialConsumption) ? financialConsumption : null,
@@ -1057,6 +1058,8 @@ function canHydrateProductionFromBackendStateV1() {
 }
 
 async function ensureFinancialAnalysisReady(projectId, trace = null) {
+  propagateProjectAnnualConsumptionV1();
+  ensureConsumptionAnalysisV1();
   syncFinancialConsumptionFromClient();
   syncFinancialDataFromInputs();
   syncInstallationCostFromQuote();
@@ -1094,19 +1097,141 @@ async function ensureFinancialAnalysisReady(projectId, trace = null) {
 }
 
 function resolveAnnualConsumptionKwhV1() {
-  const input = document.getElementById("client-annual-consumption-kwh");
-  if (input) {
-    const rawValue = String(input.value ?? "").trim();
-    const parsedValue = rawValue === "" ? NaN : Number(rawValue);
-    return Number.isFinite(parsedValue) && parsedValue > 0 ? parsedValue : null;
+  return getProjectAnnualConsumptionKWh();
+}
+
+// Source unique de verite de la consommation annuelle du projet (page 03 -> 05 -> 06 -> PDF).
+function getProjectAnnualConsumptionKWh() {
+  const positive = (rawValue) => {
+    const value = Number(rawValue);
+    return Number.isFinite(value) && value > 0 ? value : null;
+  };
+
+  return positive(ensureClientProfileState()?.annualConsumptionKwh)
+    ?? positive(applicationState?.consumptionAnalysisResult?.annualConsumptionKwh)
+    ?? positive(ensureClientProfileState()?.enedisState?.meta?.totalKwh)
+    ?? positive(document.getElementById("client-annual-consumption-kwh")?.value)
+    ?? positive(applicationState?.client?.annualConsumptionKwh)
+    ?? positive(applicationState?.financialData?.clientConsumption?.annualConsumptionKwh)
+    ?? positive(applicationState?.profitability?.summary?.annualConsumptionKwh);
+}
+
+// Propage la valeur officielle vers les etats derives (client legacy + financier).
+function propagateProjectAnnualConsumptionV1() {
+  const resolved = getProjectAnnualConsumptionKWh();
+  if (resolved === null) {
+    return null;
   }
 
-  const savedClientConsumption = Number(applicationState?.client?.annualConsumptionKwh);
-  return Number.isFinite(savedClientConsumption) && savedClientConsumption > 0 ? savedClientConsumption : null;
+  const client = ensureClientState();
+  if (Number(client.annualConsumptionKwh) !== resolved) {
+    client.annualConsumptionKwh = resolved;
+    markProfitabilityAsStale();
+  }
+  if (!client.consumptionSource) {
+    client.consumptionSource = "client-profile";
+  }
+
+  if (typeof ensureFinancialDataState === "function") {
+    const financialData = ensureFinancialDataState();
+    if (Number(financialData.clientConsumption.annualConsumptionKwh) !== resolved) {
+      financialData.clientConsumption.annualConsumptionKwh = resolved;
+      markProfitabilityAsStale();
+    }
+  }
+
+  console.info("[CLIENT_PROFILE_CONSUMPTION] annualConsumptionKWh =", resolved);
+  return resolved;
+}
+
+// "15,36 kWh" -> 15.36 (les fiches catalogue melangent nombres et libelles).
+function parseCatalogNumberV1(value) {
+  if (Number.isFinite(Number(value))) {
+    return Number(value);
+  }
+  const match = String(value ?? "").replace(",", ".").match(/-?\d+(\.\d+)?/);
+  return match ? Number(match[0]) : null;
+}
+
+function resolveBatterySimulationSpecV1(profileState, context) {
+  if (profileState?.batterySimulationEnabled !== true) {
+    return { capacityKwh: 0, designation: "" };
+  }
+  const productId = profileState.batterySimulationProductId || context?.battery?.productId || null;
+  const option = (context?.battery?.catalogOptions || []).find((entry) => entry.productId === productId);
+  const nominalVoltage = parseCatalogNumberV1(option?.nominalVoltage);
+  const powerFromCurrent = (rawCurrent) => {
+    const current = parseCatalogNumberV1(rawCurrent);
+    return Number.isFinite(current) && Number.isFinite(nominalVoltage) && current > 0 && nominalVoltage > 0
+      ? (current * nominalVoltage) / 1000
+      : null;
+  };
+  return {
+    capacityKwh: Math.max(0, parseCatalogNumberV1(option?.capacityKwh) || Number(context?.battery?.capacityKwh) || 0),
+    designation: String(option?.designation || context?.battery?.model || "").trim(),
+    productId,
+    depthOfDischargePercent: parseCatalogNumberV1(option?.depthOfDischarge) ?? context?.battery?.depthOfDischargePercent ?? null,
+    maxChargePowerKw: powerFromCurrent(option?.maxChargeCurrent) ?? context?.battery?.chargePowerKw ?? null,
+    maxDischargePowerKw: powerFromCurrent(option?.maxDischargeCurrent) ?? context?.battery?.dischargePowerKw ?? null
+  };
+}
+
+// Recalcule l'analyse consommation sans exiger la visite de la page 05.
+function ensureConsumptionAnalysisV1() {
+  const annualConsumptionKwh = getProjectAnnualConsumptionKWh();
+  if (annualConsumptionKwh === null) {
+    return null;
+  }
+
+  const currentProductionKwh = Number(applicationState?.production?.totals?.annualProductionKwh) || 0;
+  const existing = applicationState.consumptionAnalysisResult;
+  const existingMatchesProject = existing
+    && Math.abs(Number(existing.annualConsumptionKwh) - annualConsumptionKwh) < 0.5
+    && Math.abs(Number(existing.annualProductionKwh) - currentProductionKwh) < 0.5;
+  if (existingMatchesProject) {
+    return existing;
+  }
+
+  const profileState = ensureClientProfileState();
+  const context = buildClientProfileProjectContextV1();
+  console.info("[CONSUMPTION_ANALYSIS_INPUT] annualConsumptionKWh =", annualConsumptionKwh);
+
+  const batterySimulation = resolveBatterySimulationSpecV1(profileState, context);
+  const batteryCapacityKwh = batterySimulation.capacityKwh;
+  const result = runConsumptionProfileEngineV1({
+    annualProductionKwh: Number(context?.annualProductionKwh) || 0,
+    monthlyProductionKwh: context?.monthlyProductionKwh || null,
+    annualConsumptionKwh,
+    standardProfileType: profileState.standardProfileType,
+    equipment: {
+      heatingElectric: profileState.heatingElectric === true,
+      electricWaterHeater: profileState.electricWaterHeater === true,
+      electricVehicle: profileState.electricVehicle === true,
+      pool: profileState.pool === true,
+      airConditioning: profileState.airConditioning === true
+    },
+    enedisState: profileState.consumptionSource === CONSUMPTION_SOURCE_V1.ENEDIS_REAL ? profileState.enedisState : null,
+    batteryEnabled: batteryCapacityKwh > 0,
+    batteryCapacityKwh,
+    batteryDepthOfDischargePercent: batterySimulation.depthOfDischargePercent,
+    batteryMaxChargePowerKw: batterySimulation.maxChargePowerKw,
+    batteryMaxDischargePowerKw: batterySimulation.maxDischargePowerKw,
+    batteryProductId: batterySimulation.productId,
+    batteryModel: batterySimulation.designation
+  });
+
+  applicationState.consumptionAnalysisResult = {
+    ...result,
+    batteryModel: batterySimulation.designation,
+    batteryCapacityKwhLabel: batteryCapacityKwh > 0 ? `${batteryCapacityKwh} kWh` : ""
+  };
+  console.info("[CONSUMPTION_ANALYSIS_RESULT] annualConsumptionKWh =", Number(result?.annualConsumptionKwh) || 0);
+  persistProjectState();
+  return applicationState.consumptionAnalysisResult;
 }
 
 function hasAnnualConsumptionV1() {
-  return resolveAnnualConsumptionKwhV1() !== null;
+  return getProjectAnnualConsumptionKWh() !== null;
 }
 
 async function runAutonomousPdfPreflightV2(requestedModules = {}, trace = null) {
@@ -1194,6 +1319,9 @@ async function runAutonomousPdfPreflightV2(requestedModules = {}, trace = null) 
 
   const financePrerequisitesReady = hasAnnualConsumptionV1();
   if (!financePrerequisitesReady) {
+    if (modules.finance === true || modules.financial_analysis === true) {
+      blockers.push("Page analyse financiere demandee mais consommation annuelle indisponible.");
+    }
     modules.finance = false;
     modules.financial_analysis = false;
   }
@@ -1204,12 +1332,10 @@ async function runAutonomousPdfPreflightV2(requestedModules = {}, trace = null) 
       trace
     );
     if (!financialReady.ok) {
-      const missingConsumption = Number(financialReady?.input?.annualConsumptionKwh || 0) <= 0;
-      if (missingConsumption) {
-        blockers.push("Page analyse financiere demandee mais consommation annuelle indisponible.");
-      } else {
-        blockers.push(financialReady.message);
-      }
+      // La consommation primaire existe: on n'interrompt jamais le dossier pour un resultat derive absent.
+      warnings.push(`Page analyse financiere ignoree: ${financialReady.message}`);
+      modules.finance = false;
+      modules.financial_analysis = false;
     }
   }
 
@@ -2028,6 +2154,7 @@ const clientStepButton = document.querySelector("#client-step-button");
 const layoutStepButton = document.querySelector("#layout-step-button");
 const clientProfileStepButton = document.querySelector("#client-profile-step-button");
 const productionStepButton = document.querySelector("#production-step-button");
+const consumptionAnalysisStepButton = document.querySelector("#consumption-analysis-step-button");
 const financialStepButton = document.querySelector("#financial-step-button");
 let singleLineSchemaStepButton = document.querySelector("#single-line-schema-step-button");
 const studyQuoteMainButton = document.querySelector("#study-quote-main-button");
@@ -2039,7 +2166,8 @@ const clientStepView = document.querySelector("#client-page") || document.queryS
 const clientStepSidebar = document.querySelector("#client-step-sidebar");
 const layoutStepView = document.querySelector("#layout-page-v11") || document.querySelector("#layout-step-view");
 const productionStepView = document.querySelector("#production-study-page") || document.querySelector("#production-step-view");
-const financialStepView = document.querySelector("#financial-data-page") || document.querySelector("#financial-step-view");
+const consumptionAnalysisStepView = document.querySelector("#consumption-analysis-page");
+const financialStepView = document.querySelector("#financial-analysis-page") || document.querySelector("#financial-step-view");
 const cartographyTools = document.querySelector("#cartography-tools");
 const layoutTools = document.querySelector("#layout-page-v11") || document.querySelector("#layout-step-view");
 const navigation = document.querySelectorAll(".nav-item");
@@ -2050,11 +2178,12 @@ const APPLICATION_PAGE_IDS = [
   "layout-page-v11",
   "client-profile-page",
   "production-study-page",
-  "financial-data-page",
+  "consumption-analysis-page",
+  "financial-analysis-page",
   "quote-page",
   "saved-quotes-page",
-  "single-line-schema-page",
-  "report-page",
+  "schema-page",
+  "financial-data-page",
   "study-quote-page",
   "products-page",
   "crm-page",
@@ -2065,12 +2194,14 @@ const DP_MAIRIE_PAGE_IDS = ["dp-mairie-page"];
 const STUDY_QUOTE_NAV_PAGE_IDS = [
   "client-page",
   "layout-page-v11",
+  "client-profile-page",
   "production-study-page",
+  "consumption-analysis-page",
   "quote-page",
   "saved-quotes-page",
-  "single-line-schema-page",
+  "schema-page",
+  "financial-analysis-page",
   "financial-data-page",
-  "report-page",
   "study-quote-page"
 ];
 
@@ -2089,7 +2220,7 @@ function ensureSingleLineSchemaNavStepExistsV1() {
     stepButton.id = "single-line-schema-step-button";
     stepButton.type = "button";
     stepButton.setAttribute("data-step", "single-line-schema");
-    stepButton.setAttribute("data-page-target", "single-line-schema-page");
+    stepButton.setAttribute("data-page-target", "schema-page");
   }
 
   // L'etape schema suit obligatoirement le devis: les produits viennent du devis courant.
@@ -2101,10 +2232,10 @@ function ensureSingleLineSchemaNavStepExistsV1() {
     proxy.appendChild(stepButton);
   }
 
-  stepButton.innerHTML = '<span class="nav-icon">05</span>5. Schéma unifilaire';
+  stepButton.innerHTML = '<span class="nav-icon">08</span>8. Schéma unifilaire';
 
   if (quoteButton) {
-    quoteButton.innerHTML = '<span class="nav-icon">04</span>4. Devis';
+    quoteButton.innerHTML = '<span class="nav-icon">07</span>7. Devis';
   }
 
   const savedQuotesButtonNode = document.getElementById("saved-quotes-step-button");
@@ -2114,13 +2245,18 @@ function ensureSingleLineSchemaNavStepExistsV1() {
 
   const financialStepButtonNode = document.getElementById("financial-step-button");
   if (financialStepButtonNode) {
-    financialStepButtonNode.innerHTML = '<span class="nav-icon">06</span>6. Données financières';
+    financialStepButtonNode.innerHTML = '<span class="nav-icon">06</span>6. Rentabilité financière';
+  }
+
+  const reportStepButtonNode = document.getElementById("report-step-button");
+  if (reportStepButtonNode) {
+    reportStepButtonNode.innerHTML = '<span class="nav-icon">09</span>9. Données financières / génération PDF';
   }
 
   const moduleRoot = document.getElementById("cartography-module");
-  if (moduleRoot && !document.getElementById("single-line-schema-page")) {
+  if (moduleRoot && !document.getElementById("schema-page")) {
     const page = document.createElement("section");
-    page.id = "single-line-schema-page";
+    page.id = "schema-page";
     page.className = "application-step-view application-page is-hidden";
     page.setAttribute("aria-label", "Espace schéma unifilaire");
     page.setAttribute("aria-hidden", "true");
@@ -2134,7 +2270,8 @@ const STEP_PAGE_MAP = {
   client: "client-page",
   layout: "layout-page-v11",
   production: "production-study-page",
-  financial: "financial-data-page",
+  "consumption-analysis": "consumption-analysis-page",
+  financial: "financial-analysis-page",
   products: "products-page"
 };
 let workspaceMode = "client";
@@ -2240,6 +2377,8 @@ let savedQuotesWorkspace = null;
 let singleLineSchemaWorkspace = null;
 let crmWorkspace = null;
 let clientProfileWorkspace = null;
+let consumptionAnalysisWorkspace = null;
+let pdfGenerationPanelV1 = null;
 let pdfPreviewStateV1 = {
   url: "",
   pageCount: 0,
@@ -4052,6 +4191,7 @@ function ensureRendererLayoutStateV1() {
     projectSummary: currentOptions.projectSummary !== false,
     layout: currentOptions.layout !== false,
     production: currentOptions.production !== false,
+    consumption: currentOptions.consumption !== false,
     finance: currentOptions.finance !== false,
     quotation: currentOptions.quotation !== false,
     options: currentOptions.options !== false,
@@ -4782,6 +4922,7 @@ function getDefaultReportOptionsV1() {
     projectSummary: true,
     layout: true,
     production: true,
+    consumption: true,
     finance: true,
     quotation: true,
     options: true,
@@ -4819,6 +4960,7 @@ function getReportProfileOptionsV1(profile) {
       projectSummary: true,
       layout: true,
       production: true,
+      consumption: true,
       finance: true,
       quotation: true,
       electricalDiagram: false,
@@ -4839,6 +4981,7 @@ function getReportProfileOptionsV1(profile) {
       projectSummary: false,
       layout: true,
       production: true,
+      consumption: true,
       finance: false,
       quotation: false,
       electricalDiagram: true,
@@ -4903,7 +5046,7 @@ function syncReportOptionsInputsFromStateV1() {
         checkbox.disabled = !financeAllowed;
         checkbox.title = financeAllowed
           ? ""
-          : "La consommation annuelle client doit être renseignée (page 1) pour inclure l'analyse financière.";
+          : "La consommation annuelle client doit être renseignée (page Profil client) pour inclure l'analyse financière.";
       }
     }
   });
@@ -5152,7 +5295,15 @@ function buildPdfReportSourceContextV1(options = {}) {
   const annualConsumptionInput = document.getElementById("client-annual-consumption-kwh");
   const annualConsumptionRaw = String(annualConsumptionInput?.value ?? "").trim();
   const annualConsumptionValue = annualConsumptionRaw === "" ? null : Number(annualConsumptionRaw);
-  const annualConsumptionResolved = resolveAnnualConsumptionKwhV1();
+  const annualConsumptionResolved = getProjectAnnualConsumptionKWh();
+  propagateProjectAnnualConsumptionV1();
+  ensureConsumptionAnalysisV1();
+  console.info("[PDF_CONSUMPTION_PIPELINE]", {
+    clientProfile: Number(ensureClientProfileState()?.annualConsumptionKwh) || 0,
+    resolvedAnnualConsumption: annualConsumptionResolved,
+    consumptionAnalysis: Number(applicationState.consumptionAnalysisResult?.annualConsumptionKwh) || 0,
+    financialAnalysis: Number(applicationState.financialData?.clientConsumption?.annualConsumptionKwh) || 0
+  });
   const officialLogoUrl = (() => {
     const raw = String(getOfficialLogoUrl() || "").trim();
     if (!raw) {
@@ -5228,6 +5379,10 @@ function buildPdfReportSourceContextV1(options = {}) {
 
   return {
     applicationState,
+    clientProfileState: ensureClientProfileState(),
+    productionAnalysisResult: applicationState.productionAnalysisResult || production,
+    consumptionAnalysisResult: applicationState.consumptionAnalysisResult || null,
+    financialAnalysisResult: applicationState.financialAnalysisResult || applicationState.profitability || null,
     projectArtifacts: clonePdfTracePayloadV1(ensureProjectArtifactsState()),
     layoutState: ensureRendererLayoutStateV1(),
     financeAllowedByConsumption: canIncludeFinancialModuleInPdfV1(),
@@ -7068,7 +7223,7 @@ function bindProfessionalPdfControlsV1() {
   document.getElementById("quote-pdf-options-download-v1")?.addEventListener("click", async () => {
     syncQuotePdfOptionsStateFromInputsV1();
     closeQuotePdfOptionsModalV1();
-    showApplicationPage("report-page");
+    showApplicationPage("financial-analysis-page");
     renderStudyReportPage();
     await runAutonomousPdfDownloadV2({ quoteOnly: true });
   });
@@ -9556,7 +9711,10 @@ function normalizeSavedPageId(pageId) {
     "production-page": "production-study-page",
     "production-page-v10": "production-study-page",
     "devis-enregistres-page": "saved-quotes-page",
-    "schema-unifilaire-page": "single-line-schema-page"
+    "schema-unifilaire-page": "schema-page",
+    "single-line-schema-page": "schema-page",
+    "report-page": "financial-data-page",
+    "financial-data-page-v1": "financial-analysis-page"
   };
 
   const normalized = aliases[pageId] ?? pageId;
@@ -9578,6 +9736,44 @@ function getPageIdFromLocationHashV1() {
   return APPLICATION_PAGE_IDS.includes(normalizedPageId) ? normalizedPageId : "";
 }
 
+const STUDY_PAGE_IDS_V1 = Object.freeze([
+  "client-page",
+  "layout-page-v11",
+  "client-profile-page",
+  "production-study-page",
+  "consumption-analysis-page",
+  "financial-analysis-page",
+  "quote-page",
+  "schema-page",
+  "financial-data-page"
+]);
+
+function showStudyPage(pageId) {
+  const activePageId = normalizeSavedPageId(pageId);
+  const visiblePages = [];
+  STUDY_PAGE_IDS_V1.forEach((id) => {
+    const page = document.getElementById(id);
+    if (!page) {
+      return;
+    }
+    const active = id === activePageId;
+    page.hidden = !active;
+    page.style.display = active ? "" : "none";
+    page.classList.toggle("is-active", active);
+    page.classList.toggle("is-hidden", !active);
+    page.setAttribute("aria-hidden", String(!active));
+    if (active) {
+      visiblePages.push(id);
+    }
+  });
+  window.scrollTo(0, 0);
+  console.info("[STUDY_PAGE_VISIBLE]", {
+    active: activePageId,
+    visibleCount: visiblePages.length
+  });
+  return visiblePages.length === 1 && visiblePages[0] === activePageId;
+}
+
 function getStepFromPageId(pageId) {
   if (DP_MAIRIE_PAGE_IDS.includes(pageId)) {
     return "dp-mairie";
@@ -9591,6 +9787,9 @@ function getStepFromPageId(pageId) {
   if (pageId === "production-study-page") {
     return "production";
   }
+  if (pageId === "consumption-analysis-page") {
+    return "consumption-analysis";
+  }
   if (pageId === "study-quote-page" || pageId === "crm-page") {
     return "client";
   }
@@ -9600,10 +9799,10 @@ function getStepFromPageId(pageId) {
   if (pageId === "saved-quotes-page") {
     return "client";
   }
-  if (pageId === "single-line-schema-page") {
+  if (pageId === "schema-page") {
     return "client";
   }
-  if (pageId === "financial-data-page" || pageId === "quote-page" || pageId === "report-page") {
+  if (pageId === "financial-analysis-page" || pageId === "quote-page" || pageId === "financial-data-page") {
     return "financial";
   }
   return "client";
@@ -9682,18 +9881,9 @@ function showApplicationPage(pageId) {
     console.log("[PAGE CLOSE]", previousPageId);
   }
 
-  APPLICATION_PAGE_IDS.forEach((id) => {
-    const page = document.getElementById(id);
-    if (!page) {
-      return;
-    }
-
-    const active = id === normalizedPageId;
-    page.hidden = !active;
-    page.classList.toggle("is-active", active);
-    page.classList.toggle("is-hidden", !active);
-    page.setAttribute("aria-hidden", String(!active));
-  });
+  if (STUDY_PAGE_IDS_V1.includes(normalizedPageId)) {
+    showStudyPage(normalizedPageId);
+  }
 
   document
     .querySelectorAll("[data-page-target]")
@@ -9709,7 +9899,7 @@ function showApplicationPage(pageId) {
   if (window.location.hash !== expectedHash && typeof window.history?.replaceState === "function") {
     window.history.replaceState(null, "", expectedHash);
   }
-  if (["client-page", "layout-page-v11", "client-profile-page", "production-study-page", "financial-data-page", "quote-page", "saved-quotes-page", "single-line-schema-page", "report-page"].includes(normalizedPageId)) {
+  if (["client-page", "layout-page-v11", "client-profile-page", "production-study-page", "consumption-analysis-page", "financial-analysis-page", "quote-page", "saved-quotes-page", "schema-page", "financial-data-page"].includes(normalizedPageId)) {
     applicationState.studyQuoteLastPageId = normalizedPageId;
   }
   persistProjectState?.();
@@ -9727,7 +9917,7 @@ function showApplicationPage(pageId) {
     mountSavedQuotesWorkspaceV1();
   }
 
-  if (normalizedPageId === "single-line-schema-page") {
+  if (normalizedPageId === "schema-page") {
     title.textContent = "Schéma unifilaire";
     breadcrumb.textContent = "Schéma unifilaire";
     description.textContent = "Prévisualisation technique automatique depuis calepinage V41 + devis, avant intégration finale dans le PDF étude.";
@@ -9739,6 +9929,10 @@ function showApplicationPage(pageId) {
     }
   }
 
+  if (normalizedPageId === "financial-data-page") {
+    renderPdfGenerationPageV1();
+  }
+
   if (normalizedPageId === "crm-page") {
     title.textContent = "CRM SCTD INDUSTRIES";
     breadcrumb.textContent = "CRM";
@@ -9747,6 +9941,10 @@ function showApplicationPage(pageId) {
 
   if (normalizedPageId === "client-profile-page") {
     mountClientProfileWorkspaceV1();
+  }
+
+  if (normalizedPageId === "consumption-analysis-page") {
+    mountConsumptionAnalysisWorkspaceV1();
   }
 
   if (normalizedPageId === "layout-page-v11") {
@@ -16220,6 +16418,7 @@ function renderProductionResults() {
   const summaryPanels = document.getElementById("production-summary-total-panels");
   const summaryPower = document.getElementById("production-summary-installed-power");
   const summaryAnnual = document.getElementById("production-summary-annual");
+  const summarySpecificYield = document.getElementById("production-summary-specific-yield");
   const summarySavings = document.getElementById("production-summary-savings");
   const summaryRoi = document.getElementById("production-summary-roi");
   const chart = document.getElementById("production-monthly-chart");
@@ -16277,6 +16476,7 @@ function renderProductionResults() {
   };
 
   const production = applicationState.production;
+  applicationState.productionAnalysisResult = production || null;
   if (!production || !Array.isArray(production.roofs)) {
     if (tableBody) {
       tableBody.innerHTML = "<tr><td colspan=\"7\">Aucun calcul de production.</td></tr>";
@@ -16293,6 +16493,7 @@ function renderProductionResults() {
     if (summaryPanels) summaryPanels.textContent = "0";
     if (summaryPower) summaryPower.textContent = "0.00 kWc";
     if (summaryAnnual) summaryAnnual.textContent = "0 kWh/an";
+    if (summarySpecificYield) summarySpecificYield.textContent = "0 kWh/kWc/an";
     if (summarySavings) summarySavings.textContent = `${formatEuro(0)} / an`;
     if (summaryRoi) summaryRoi.textContent = "-";
     if (chart) chart.innerHTML = "";
@@ -16358,6 +16559,13 @@ function renderProductionResults() {
   }
   if (summaryAnnual) {
     summaryAnnual.textContent = `${Math.round(production.totals.annualProductionKwh || 0).toLocaleString("fr-FR")} kWh/an`;
+  }
+  if (summarySpecificYield) {
+    const installedPowerKwp = Number(production.totals.installedPowerKwp) || 0;
+    const specificYield = installedPowerKwp > 0
+      ? Number(production.totals.annualProductionKwh || 0) / installedPowerKwp
+      : 0;
+    summarySpecificYield.textContent = `${Math.round(specificYield).toLocaleString("fr-FR")} kWh/kWc/an`;
   }
 
   const annualKwh = Number(production.totals.annualProductionKwh) || 0;
@@ -17425,6 +17633,7 @@ function syncFinancialDataFromInputs() {
   financialData.assumptions.projectionYears = Math.max(1, Math.round(toNullableNumber(getValue("financial-projection-years")) ?? 20));
   financialData.assumptions.annualElectricityIncreasePercent = toNullableNumber(getValue("financial-electricity-increase-percent")) ?? 4;
   financialData.assumptions.annualPanelDegradationPercent = toNullableNumber(getValue("financial-panel-degradation-percent")) ?? 0.5;
+  financialData.assumptions.maintenanceAnnualEuro = Math.max(0, toNullableNumber(getValue("financial-maintenance-annual-euro")) ?? 0);
 
   handleBatteryCapacityChange();
 
@@ -17626,6 +17835,7 @@ function renderQuoteCostInFinancialPage() {
   const amount = document.getElementById("financial-installation-cost-ttc");
   const source = document.getElementById("financial-installation-cost-source");
   const calculateButton = document.getElementById("calculate-profitability-button");
+  const batteryInvestmentInput = document.getElementById("financial-battery-investment-ttc");
   const investment = getFinancialData().investment;
   const value = Number(investment.installationCostTtc);
 
@@ -17641,6 +17851,10 @@ function renderQuoteCostInFinancialPage() {
     source.textContent = Number.isFinite(value) && value > 0
       ? `Montant issu du devis ${investment.quoteReference || investment.quoteId || "SCTD"}`
       : "Créez ou validez le devis afin d’intégrer le coût réel de l’installation dans le calcul de rentabilité.";
+  }
+  if (batteryInvestmentInput) {
+    const batteryQuote = buildIndependentQuoteSetV1(ensureQuoteState()).batteryQuote;
+    batteryInvestmentInput.value = (Number(batteryQuote?.totals?.totalTtc) || 0).toFixed(2);
   }
   if (calculateButton) {
     calculateButton.disabled = !(Number.isFinite(value) && value > 0);
@@ -17674,30 +17888,41 @@ function showFinancialWarning(message) {
 }
 
 function validateConsumptionBeforeProfitability() {
-  const client = ensureClientState();
-  const value = Number(client.annualConsumptionKwh);
+  const value = propagateProjectAnnualConsumptionV1();
 
-  if (!Number.isFinite(value) || value <= 0) {
-    showFinancialWarning("Renseignez la consommation annuelle du client dans la fiche Client avant de calculer la rentabilité.");
+  if (value === null) {
+    showFinancialWarning("Renseignez la consommation annuelle du client dans la page Profil client avant de calculer la rentabilité.");
     return false;
   }
 
   return true;
 }
 
-function getExpectedSelfConsumptionBonusPercent(battery) {
-  if (!battery?.enabled) {
-    return 0;
+// Bilan energetique annee 1 issu de la simulation 8760 h (source unique).
+// Aucun multiplicateur: le gain financier decoule uniquement du reseau evite.
+function getEnergyBaselineForProfitabilityV1(annualConsumptionKwh) {
+  const analysis = ensureConsumptionAnalysisV1();
+  const scenario = analysis?.activeScenario;
+  const directSelfConsumptionKwh = Number(scenario?.directSelfConsumptionKwh);
+  const batteryDeliveredKwh = Number(scenario?.batteryDeliveredKwh);
+
+  if (!Number.isFinite(directSelfConsumptionKwh)) {
+    return null;
   }
 
-  const capacityKwh = Number(battery.capacityKwh) || 0;
-  if (capacityKwh >= 15) {
-    return 30;
-  }
-  if (capacityKwh >= 5) {
-    return 10;
-  }
-  return 0;
+  const solarEnergyUsedKwh = directSelfConsumptionKwh + (Number.isFinite(batteryDeliveredKwh) ? batteryDeliveredKwh : 0);
+  return {
+    directSelfConsumptionKwh,
+    batteryDeliveredKwh: Number.isFinite(batteryDeliveredKwh) ? batteryDeliveredKwh : 0,
+    solarEnergyUsedKwh,
+    gridEnergyPurchasedKwh: Math.max(0, annualConsumptionKwh - solarEnergyUsedKwh),
+    curtailedKwh: Number(scenario?.curtailedKwh) || 0,
+    selfConsumptionRatePercent: Number(scenario?.selfConsumptionPercent) || 0,
+    autonomyRatePercent: Number(scenario?.autonomyPercent) || 0,
+    batteryEnabled: scenario?.hasBattery === true,
+    batteryCapacityKwh: Number(scenario?.batteryCapacityKwh) || 0,
+    referenceProductionKwh: Number(analysis?.annualProductionKwh) || 0
+  };
 }
 
 function calculateProjectProfitability() {
@@ -17743,10 +17968,22 @@ function calculateProjectProfitability() {
   const projectionYears = Math.max(1, Math.round(assumptions.projectionYears || 20));
   const electricityIncrease = (assumptions.annualElectricityIncreasePercent || 0) / 100;
   const panelDegradation = (assumptions.annualPanelDegradationPercent || 0) / 100;
+  const maintenanceAnnualEuro = Math.max(0, Number(assumptions.maintenanceAnnualEuro) || 0);
   const installationCostTtc = Number(investment.installationCostTtc) || 0;
-  const baseSelfConsumptionRatePercent = 40;
-  const selfConsumptionBonusPercent = getExpectedSelfConsumptionBonusPercent(battery);
-  const expectedSelfConsumptionRatePercent = Math.min(100, baseSelfConsumptionRatePercent + selfConsumptionBonusPercent);
+  const energyBaseline = getEnergyBaselineForProfitabilityV1(annualConsumptionKwh);
+
+  if (!energyBaseline) {
+    if (status) {
+      status.textContent = "Analyse energetique annuelle indisponible. Renseignez le profil client (page 3).";
+      status.dataset.statusType = "warning";
+    }
+    return;
+  }
+
+  const referenceProductionKwh = energyBaseline.referenceProductionKwh > 0
+    ? energyBaseline.referenceProductionKwh
+    : productionAnnual;
+  const expectedSelfConsumptionRatePercent = energyBaseline.selfConsumptionRatePercent;
 
   const yearly = [];
   let cumulativeSavings = 0;
@@ -17756,14 +17993,16 @@ function calculateProjectProfitability() {
   for (let year = 1; year <= projectionYears; year += 1) {
     const priceEuroPerKwh = initialPrice * Math.pow(1 + electricityIncrease, year - 1);
     const productionKwh = Math.max(0, productionAnnual * Math.pow(1 - panelDegradation, year - 1));
-    const directSelfConsumptionKwh = productionKwh * (baseSelfConsumptionRatePercent / 100);
-    const batteryEnergyDeliveredKwh = productionKwh * (selfConsumptionBonusPercent / 100);
+    // Les flux annee 1 sont simules; les annees suivantes suivent la degradation PV.
+    const degradationRatio = referenceProductionKwh > 0 ? productionKwh / referenceProductionKwh : 0;
+    const directSelfConsumptionKwh = energyBaseline.directSelfConsumptionKwh * degradationRatio;
+    const batteryEnergyDeliveredKwh = energyBaseline.batteryDeliveredKwh * degradationRatio;
     const solarEnergyUsedKwh = Math.min(annualConsumptionKwh, directSelfConsumptionKwh + batteryEnergyDeliveredKwh);
     const gridEnergyPurchasedKwh = Math.max(0, annualConsumptionKwh - solarEnergyUsedKwh);
 
     const annualCostBeforePv = annualConsumptionKwh * priceEuroPerKwh;
     const annualCostAfterPv = gridEnergyPurchasedKwh * priceEuroPerKwh;
-    const annualSavingEuro = annualCostBeforePv - annualCostAfterPv;
+    const annualSavingEuro = Math.max(0, annualCostBeforePv - annualCostAfterPv - maintenanceAnnualEuro);
 
     cumulativeSavings += annualSavingEuro;
     cumulativeBalance += annualSavingEuro;
@@ -17782,6 +18021,7 @@ function calculateProjectProfitability() {
       annualCostBeforePv,
       annualCostAfterPv,
       annualSavingEuro,
+      maintenanceAnnualEuro,
       cumulativeSavings,
       cumulativeBalance
     });
@@ -17823,11 +18063,12 @@ function calculateProjectProfitability() {
     },
     yearly
   };
+  applicationState.financialAnalysisResult = applicationState.profitability;
 
   applicationState.profitabilityStale = false;
   persistProjectState();
   renderFinancialResults();
-  showApplicationPage("financial-data-page");
+  showApplicationPage("financial-analysis-page");
 }
 
 function renderFinancialResults() {
@@ -17893,6 +18134,27 @@ function renderFinancialResults() {
         <td>${formatEuro(row.cumulativeBalance)}</td>
       </tr>
     `).join("");
+  }
+
+  const savingsChart = document.getElementById("financial-cumulative-savings-chart");
+  if (savingsChart) {
+    const chartRows = [{ year: 0, cumulativeSavings: 0 }, ...result.yearly];
+    const maxValue = Math.max(summary.installationCostTtc || 0, ...chartRows.map((row) => Number(row.cumulativeSavings) || 0), 1);
+    const width = 980;
+    const height = 280;
+    const padLeft = 42;
+    const padRight = 24;
+    const padTop = 34;
+    const padBottom = 42;
+    const chartWidth = width - padLeft - padRight;
+    const chartHeight = height - padTop - padBottom;
+    const x = (index) => padLeft + (index * chartWidth / Math.max(1, chartRows.length - 1));
+    const y = (value) => padTop + chartHeight - ((Math.max(0, Number(value) || 0) / maxValue) * chartHeight);
+    const savingsPath = chartRows.map((row, index) => `${index ? "L" : "M"} ${x(index).toFixed(1)} ${y(row.cumulativeSavings).toFixed(1)}`).join(" ");
+    const investmentPath = chartRows.map((row, index) => `${index ? "L" : "M"} ${x(index).toFixed(1)} ${y(summary.installationCostTtc).toFixed(1)}`).join(" ");
+    const labels = chartRows.filter((row, index) => index === 0 || index === chartRows.length - 1 || index % 5 === 0)
+      .map((row) => { const index = chartRows.indexOf(row); return `<text x="${x(index).toFixed(1)}" y="${height - 14}" text-anchor="middle">${row.year}</text>`; }).join("");
+    savingsChart.innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Economies cumulées et investissement initial"><g font-size="12" fill="#556a70"><text x="${padLeft}" y="18">Économies cumulées</text><text x="${padLeft + 180}" y="18">Investissement initial</text></g><circle cx="${padLeft - 12}" cy="14" r="5" fill="#0f3f4c"/><circle cx="${padLeft + 168}" cy="14" r="5" fill="#f08c3a"/><path d="${savingsPath}" fill="none" stroke="#0f3f4c" stroke-width="3"/><path d="${investmentPath}" fill="none" stroke="#f08c3a" stroke-width="3" stroke-dasharray="7 5"/><line x1="${padLeft}" y1="${padTop + chartHeight}" x2="${padLeft + chartWidth}" y2="${padTop + chartHeight}" stroke="#cfdde1"/>${labels}</svg>`;
   }
 
   if (reportSummary) {
@@ -20796,7 +21058,8 @@ function ensureFinancialDataState() {
   Object.assign(applicationState.financialData.assumptions, {
     projectionYears: Number(applicationState.financialData.assumptions.projectionYears) || 20,
     annualElectricityIncreasePercent: Number(applicationState.financialData.assumptions.annualElectricityIncreasePercent) || 4,
-    annualPanelDegradationPercent: Number(applicationState.financialData.assumptions.annualPanelDegradationPercent) || 0.5
+    annualPanelDegradationPercent: Number(applicationState.financialData.assumptions.annualPanelDegradationPercent) || 0.5,
+    maintenanceAnnualEuro: Number(applicationState.financialData.assumptions.maintenanceAnnualEuro) || 0
   });
 
   return applicationState.financialData;
@@ -22266,13 +22529,13 @@ function calculateAnnualElectricityCost(annualConsumptionKwh, electricityPriceEu
 
 function refreshAnnualElectricityCost() {
   const financialData = getFinancialData();
-  const annualConsumptionKwh = Number(applicationState.client?.annualConsumptionKwh);
+  const annualConsumptionKwh = getProjectAnnualConsumptionKWh();
   const electricityPriceEuroPerKwh = Number(financialData.clientConsumption.electricityPriceEuroPerKwh);
-  const annualCost = calculateAnnualElectricityCost(annualConsumptionKwh, electricityPriceEuroPerKwh);
+  const annualCost = annualConsumptionKwh === null
+    ? null
+    : calculateAnnualElectricityCost(annualConsumptionKwh, electricityPriceEuroPerKwh);
 
-  financialData.clientConsumption.annualConsumptionKwh = Number.isFinite(annualConsumptionKwh)
-    ? annualConsumptionKwh
-    : null;
+  financialData.clientConsumption.annualConsumptionKwh = annualConsumptionKwh;
 
   financialData.clientConsumption.annualElectricityCostEuro = annualCost;
   renderAnnualElectricityCost();
@@ -22287,17 +22550,17 @@ function syncFinancialConsumptionFromClient() {
   }
 
   const financialData = ensureFinancialDataState();
-  const clientConsumptionKwh = Number(client.annualConsumptionKwh);
+  const clientConsumptionKwh = getProjectAnnualConsumptionKWh();
 
-  financialData.clientConsumption.annualConsumptionKwh = Number.isFinite(clientConsumptionKwh)
-    ? clientConsumptionKwh
-    : null;
+  financialData.clientConsumption.annualConsumptionKwh = clientConsumptionKwh;
 
-  financialData.clientConsumption.source = client.consumptionSource ?? "client-invoice";
+  financialData.clientConsumption.source = ensureClientProfileState()?.consumptionSource
+    || client.consumptionSource
+    || "client-invoice";
 
   const readonlyInput = document.getElementById("financial-client-consumption-kwh");
   if (readonlyInput) {
-    readonlyInput.value = Number.isFinite(clientConsumptionKwh) ? String(clientConsumptionKwh) : "";
+    readonlyInput.value = clientConsumptionKwh === null ? "" : String(clientConsumptionKwh);
   }
 
   const electricityPriceInput = document.getElementById("electricity-price-euro-per-kwh");
@@ -24742,10 +25005,10 @@ function setApplicationStep(step, pageIdOverride = null) {
   const productionStepButtonEl = document.querySelector("#production-step-button");
   const financialStepButtonEl = document.querySelector("#financial-step-button");
 
-  const normalizedStep = step === "layout" || step === "client-profile" || step === "production" || step === "financial" || step === "dp-mairie" || step === "products"
+  const normalizedStep = step === "layout" || step === "client-profile" || step === "production" || step === "consumption-analysis" || step === "financial" || step === "dp-mairie" || step === "products"
     ? step
     : "client";
-  if ((normalizedStep === "layout" || normalizedStep === "client-profile" || normalizedStep === "production" || normalizedStep === "financial") && !canOpenLocationAndLayoutStep()) {
+  if ((normalizedStep === "layout" || normalizedStep === "client-profile" || normalizedStep === "production" || normalizedStep === "consumption-analysis" || normalizedStep === "financial") && !canOpenLocationAndLayoutStep()) {
     const validation = validateClientContactData();
     setClientFormStatus(validation.message || "Complétez les coordonnées client.", "error");
     console.warn("[NAVIGATION] Validation incomplète, navigation maintenue en mode maintenance.", {
@@ -24760,6 +25023,7 @@ function setApplicationStep(step, pageIdOverride = null) {
   document.body.classList.toggle("workspace-mode-layout", workspaceMode === "layout");
   document.body.classList.toggle("workspace-mode-client-profile", workspaceMode === "client-profile");
   document.body.classList.toggle("workspace-mode-production", workspaceMode === "production");
+  document.body.classList.toggle("workspace-mode-consumption-analysis", workspaceMode === "consumption-analysis");
   document.body.classList.toggle("workspace-mode-financial", workspaceMode === "financial");
   document.body.classList.toggle("workspace-mode-dp-mairie", workspaceMode === "dp-mairie");
   document.body.classList.toggle("workspace-mode-products", workspaceMode === "products");
@@ -24767,15 +25031,18 @@ function setApplicationStep(step, pageIdOverride = null) {
   layoutStepButtonEl?.classList.toggle("is-active", workspaceMode === "layout");
   clientProfileStepButtonEl?.classList.toggle("is-active", workspaceMode === "client-profile");
   productionStepButtonEl?.classList.toggle("is-active", workspaceMode === "production");
+  consumptionAnalysisStepButton?.classList.toggle("is-active", workspaceMode === "consumption-analysis");
   financialStepButtonEl?.classList.toggle("is-active", workspaceMode === "financial");
   clientStepButtonEl?.setAttribute("aria-selected", workspaceMode === "client" ? "true" : "false");
   layoutStepButtonEl?.setAttribute("aria-selected", workspaceMode === "layout" ? "true" : "false");
   clientProfileStepButtonEl?.setAttribute("aria-selected", workspaceMode === "client-profile" ? "true" : "false");
   productionStepButtonEl?.setAttribute("aria-selected", workspaceMode === "production" ? "true" : "false");
+  consumptionAnalysisStepButton?.setAttribute("aria-selected", workspaceMode === "consumption-analysis" ? "true" : "false");
   financialStepButtonEl?.setAttribute("aria-selected", workspaceMode === "financial" ? "true" : "false");
   clientStepView?.classList.toggle("is-hidden", workspaceMode !== "client");
   layoutStepView?.classList.toggle("is-hidden", workspaceMode !== "layout");
   productionStepView?.classList.toggle("is-hidden", workspaceMode !== "production");
+  consumptionAnalysisStepView?.classList.toggle("is-hidden", workspaceMode !== "consumption-analysis");
   financialStepView?.classList.toggle("is-hidden", workspaceMode !== "financial");
   layoutTools?.classList.toggle("is-hidden", workspaceMode !== "layout");
   const dpMairiePage = document.getElementById("dp-mairie-page");
@@ -24801,9 +25068,13 @@ function setApplicationStep(step, pageIdOverride = null) {
     breadcrumb.textContent = "Profil client";
     description.textContent = "Choisissez la source de consommation (Enedis ou profil standard) et la configuration batterie.";
   } else if (normalizedStep === "production") {
-    title.textContent = "Étude de production";
-    breadcrumb.textContent = "Étude de production";
-    description.textContent = "Consultez la synthèse énergétique par toiture, les courbes mensuelles et la préparation de rapport PDF.";
+    title.textContent = "Production solaire";
+    breadcrumb.textContent = "Production solaire";
+    description.textContent = "Consultez uniquement la production photovoltaïque du projet, par toiture et par mois.";
+  } else if (normalizedStep === "consumption-analysis") {
+    title.textContent = "Consommation & autoconsommation";
+    breadcrumb.textContent = "Consommation & autoconsommation";
+    description.textContent = "Consultez les résultats énergétiques calculés depuis le profil client configuré à l'étape 03.";
   } else if (normalizedStep === "dp-mairie") {
     title.textContent = "DP Mairie";
     breadcrumb.textContent = "DP Mairie";
@@ -24821,13 +25092,13 @@ function setApplicationStep(step, pageIdOverride = null) {
       title.textContent = "Devis enregistrés";
       breadcrumb.textContent = "Devis enregistrés";
       description.textContent = "Retrouvez l'historique des devis, comparez les versions et rouvrez une version en un clic.";
-    } else if (activePageId === "report-page") {
-      title.textContent = "Étude client";
-      breadcrumb.textContent = "Étude client";
-      description.textContent = "Générez un dossier client professionnel avec schéma, synthèse énergétique et annexes.";
+    } else if (activePageId === "financial-data-page") {
+      title.textContent = "Données financières / génération PDF";
+      breadcrumb.textContent = "Données financières / génération PDF";
+      description.textContent = "Sélectionnez les pages et générez le dossier PDF à partir des résultats enregistrés du projet.";
     } else {
-      title.textContent = "Données financières";
-      breadcrumb.textContent = "Données financières";
+        title.textContent = "Rentabilité financière";
+        breadcrumb.textContent = "Rentabilité financière";
       description.textContent = "Renseignez la facture client, les coûts projet, la batterie et calculez la rentabilité sans TRI.";
     }
   } else {
@@ -25057,8 +25328,8 @@ async function handleApplicationStepButtonClick(event) {
     renderQuotePage?.();
   }
 
-  if (targetPageId === "report-page") {
-    renderStudyReportPage?.();
+  if (targetPageId === "financial-data-page") {
+    renderPdfGenerationPageV1?.();
   }
 
   if (targetPageId === "production-study-page") {
@@ -25110,11 +25381,11 @@ function installApplicationStepNavigation() {
 
   financialStepButton?.addEventListener("click", () => {
     setApplicationStep("financial");
-    showApplicationPage("financial-data-page");
+    showApplicationPage("financial-analysis-page");
   });
 
   singleLineSchemaStepButton?.addEventListener("click", () => {
-    showApplicationPage("single-line-schema-page");
+    showApplicationPage("schema-page");
   });
 
   const backToClientButton = document.getElementById("return-client-button") || document.getElementById("back-to-client-button");
@@ -25135,7 +25406,8 @@ function bindFinancialInputListeners() {
     "battery-capacity-kwh",
     "financial-projection-years",
     "financial-electricity-increase-percent",
-    "financial-panel-degradation-percent"
+    "financial-panel-degradation-percent",
+    "financial-maintenance-annual-euro"
   ];
 
   financialFieldIds.forEach((fieldId) => {
@@ -25144,6 +25416,21 @@ function bindFinancialInputListeners() {
       syncFinancialDataFromInputs();
     });
     field?.addEventListener("change", () => {
+      syncFinancialDataFromInputs();
+    });
+  });
+
+  const scenarioButtons = [
+    ["financial-scenario-solar-only", ""],
+    ["financial-scenario-solar-battery", "15.36"]
+  ];
+  scenarioButtons.forEach(([buttonId, batteryValue]) => {
+    document.getElementById(buttonId)?.addEventListener("click", () => {
+      const batterySelect = document.getElementById("battery-capacity-kwh");
+      if (batterySelect) {
+        batterySelect.value = batteryValue;
+      }
+      scenarioButtons.forEach(([otherId]) => document.getElementById(otherId)?.classList.toggle("is-active", otherId === buttonId));
       syncFinancialDataFromInputs();
     });
   });
@@ -26714,7 +27001,7 @@ function renderQuotePage() {
         <button id="quote-duplicate" class="secondary-action" type="button">Dupliquer</button>
         <button id="quote-history" class="secondary-action" type="button">Historique</button>
         <button id="quote-print" class="secondary-action" type="button">Télécharger le devis</button>
-        <button id="quote-next-step-button" class="primary-action" type="button" data-page-target="single-line-schema-page">Valider et passer à l'étape suivante</button>
+        <button id="quote-next-step-button" class="primary-action" type="button" data-page-target="schema-page">Valider et passer à l'étape suivante</button>
       </div>
       <p id="quote-save-error" class="client-address-status" aria-live="polite"></p>
     </section>`;
@@ -27432,13 +27719,37 @@ function renderStudyReportPage() {
   bindSingleLineDiagramActionsV1();
 }
 
+function renderPdfGenerationPageV1() {
+  const root = document.getElementById("financial-data-page");
+  if (!root) {
+    return;
+  }
+  if (!pdfGenerationPanelV1) {
+    pdfGenerationPanelV1 = document.querySelector('#financial-analysis-page [aria-label="Documents à inclure dans le rapport"]');
+  }
+  root.innerHTML = "";
+  const page = document.createElement("section");
+  page.className = "production-page pdf-generation-page";
+  page.innerHTML = `<header class="sctd-hero-banner"><div class="sctd-hero-brand"><div><p class="sctd-hero-kicker">SCTD Industries</p><h2>Données financières / génération PDF</h2></div></div></header>`;
+  if (pdfGenerationPanelV1) {
+    pdfGenerationPanelV1.hidden = false;
+    page.appendChild(pdfGenerationPanelV1);
+  } else {
+    const empty = document.createElement("p");
+    empty.className = "production-status";
+    empty.textContent = "Les options PDF seront disponibles après le chargement du projet.";
+    page.appendChild(empty);
+  }
+  root.appendChild(page);
+}
+
 async function printGlobalClientDossier() {
   await downloadProfessionalPdfReportV1();
 }
 
 function installSctdQuoteAndReportPages() {
   document.getElementById('quote-step-button')?.addEventListener('click',()=>setTimeout(renderQuotePage,0));
-  document.querySelector('[data-page-target="report-page"]')?.addEventListener('click',()=>setTimeout(renderStudyReportPage,0));
+  document.querySelector('[data-page-target="financial-data-page"]')?.addEventListener('click',()=>setTimeout(renderPdfGenerationPageV1,0));
 }
 
 function updateMainWorkspaceNavigationState() {
@@ -28513,7 +28824,7 @@ function mountStudyQuoteWorkspaceV1() {
         if (nextPage === "quote-page") {
           renderQuotePage();
         }
-        if (nextPage === "report-page") {
+        if (nextPage === "financial-data-page") {
           renderStudyReportPage();
         }
         showApplicationPage(nextPage);
@@ -28562,7 +28873,7 @@ function mountSavedQuotesWorkspaceV1() {
 }
 
 function mountSingleLineSchemaWorkspaceV1() {
-  const root = document.getElementById("single-line-schema-page");
+  const root = document.getElementById("schema-page");
   if (!root) {
     return;
   }
@@ -28667,10 +28978,11 @@ function mountCrmWorkspaceV1() {
 }
 
 function ensureClientProfileState() {
-  if (!applicationState.clientProfile || typeof applicationState.clientProfile !== "object") {
-    applicationState.clientProfile = {};
-  }
-  return applicationState.clientProfile;
+  const existing = applicationState.clientProfileState || applicationState.clientProfile;
+  const state = existing && typeof existing === "object" ? existing : {};
+  applicationState.clientProfileState = state;
+  applicationState.clientProfile = state;
+  return state;
 }
 
 function resolveSelectedBatteryProductForClientProfileV1() {
@@ -28690,8 +29002,21 @@ function buildClientProfileProjectContextV1() {
   const client = ensureClientState();
   const battery = applicationState?.financialData?.battery || {};
   const selectedBattery = resolveSelectedBatteryProductForClientProfileV1();
-  return {
+  const catalogOptions = getCatalogProductsForFamilyV1("battery").map((product) => ({
+    productId: product?.productId || "",
+    designation: product?.designation || product?.model || "Batterie",
+    capacityKwh: product?.capacityKwh || null,
+    capacityAh: product?.capacityAh || null,
+    nominalVoltage: product?.nominalVoltage || null,
+    depthOfDischarge: product?.depthOfDischarge || null,
+    cycles: product?.cycles || null,
+    maxChargeCurrent: product?.maxChargeCurrent || null,
+    maxDischargeCurrent: product?.maxDischargeCurrent || null
+  })).filter((option) => option.productId);  return {
     annualProductionKwh: Number(applicationState?.production?.totals?.annualProductionKwh) || 0,
+    monthlyProductionKwh: Array.isArray(applicationState?.production?.totals?.monthlyProductionKwh)
+      ? applicationState.production.totals.monthlyProductionKwh.map((value) => Number(value) || 0)
+      : null,
     client: {
       pdlPrm: client.pdlPrm || "",
       annualConsumptionKwh: Number(client.annualConsumptionKwh) || 0
@@ -28700,10 +29025,12 @@ function buildClientProfileProjectContextV1() {
       enabled: battery.enabled === true,
       capacityKwh: Number(battery.capacityKwh) || 0,
       capacityUsableKwh: Number.isFinite(Number(battery.capacityUsableKwh)) ? Number(battery.capacityUsableKwh) : null,
+      depthOfDischargePercent: Number.isFinite(Number(battery.maximumDepthOfDischargePercent)) ? Number(battery.maximumDepthOfDischargePercent) : null,
       chargePowerKw: Number.isFinite(Number(battery.maximumChargePowerKw)) ? Number(battery.maximumChargePowerKw) : null,
       dischargePowerKw: Number.isFinite(Number(battery.maximumDischargePowerKw)) ? Number(battery.maximumDischargePowerKw) : null,
       productId: selectedBattery.productId,
-      model: selectedBattery.model
+      model: selectedBattery.model,
+      catalogOptions
     },
     clientProfile: ensureClientProfileState()
   };
@@ -28715,14 +29042,24 @@ function mountClientProfileWorkspaceV1() {
     return;
   }
 
+  ensureQuoteDatasheetCatalogLoadedV1()
+    .then(() => { clientProfileWorkspace?.refresh?.(); })
+    .catch(() => {});
+
   if (!clientProfileWorkspace) {
     clientProfileWorkspace = createClientProfilePageV1({
       pageRoot: root,
+      renderMode: "inputs-only",
       getProjectContext: buildClientProfileProjectContextV1,
-      onProfileChange: (nextState) => {
+      onProfileChange: (nextState, result) => {
         const bucket = ensureClientProfileState();
         Object.assign(bucket, nextState);
+        propagateProjectAnnualConsumptionV1();
+        if (result) {
+          applicationState.consumptionAnalysisResult = result;
+        }
         persistProjectState();
+        consumptionAnalysisWorkspace?.refresh?.();
       }
     });
   }
@@ -28730,12 +29067,40 @@ function mountClientProfileWorkspaceV1() {
   clientProfileWorkspace.mount();
 }
 
+function mountConsumptionAnalysisWorkspaceV1() {
+  const root = document.getElementById("consumption-analysis-page");
+  if (!root) {
+    return;
+  }
+
+  ensureQuoteDatasheetCatalogLoadedV1()
+    .then(() => { consumptionAnalysisWorkspace?.refresh?.(); })
+    .catch(() => {});
+
+  if (!consumptionAnalysisWorkspace) {
+    consumptionAnalysisWorkspace = createClientProfilePageV1({
+      pageRoot: root,
+      renderMode: "results-only",
+      getProjectContext: buildClientProfileProjectContextV1,
+      onProfileChange: (nextState, result) => {
+        Object.assign(ensureClientProfileState(), nextState);
+        propagateProjectAnnualConsumptionV1();
+        console.info("[CONSUMPTION_ANALYSIS_INPUT] annualConsumptionKWh =", Number(nextState?.annualConsumptionKwh) || 0);
+        applicationState.consumptionAnalysisResult = result;
+        console.info("[CONSUMPTION_ANALYSIS_RESULT] annualConsumptionKWh =", Number(result?.annualConsumptionKwh) || 0);
+        persistProjectState();
+      }
+    });
+  }
+
+  consumptionAnalysisWorkspace.mount();
+}
+
 function mountDpMairieWorkspaceV1() {
   const root = document.getElementById("dp-mairie-page");
   if (!root) {
     return;
   }
-
   if (!dpMairieWorkspace) {
     dpMairieWorkspace = createDpMairieWorkspace({
       pageRoot: root,

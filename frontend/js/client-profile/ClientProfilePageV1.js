@@ -80,6 +80,80 @@ const EQUIPMENT_FIELDS_V1 = [
   { key: "airConditioning", label: "Climatisation" }
 ];
 
+// "15,36 kWh" -> 15.36. Renvoie null si non parsable (jamais de valeur inventee).
+function parseNumericFromCatalogText(value) {
+  const text = String(value ?? "").trim();
+  if (!text) {
+    return null;
+  }
+  const match = text.replace(",", ".").match(/-?\d+(\.\d+)?/);
+  if (!match) {
+    return null;
+  }
+  const parsed = Number(match[0]);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+// Ne renvoie que les informations reellement presentes dans le catalogue (rule 7).
+function buildBatteryInfoFromCatalogProduct(product) {
+  if (!product) {
+    return null;
+  }
+  const capacityKwh = parseNumericFromCatalogText(product.capacityKwh);
+  const nominalVoltage = parseNumericFromCatalogText(product.nominalVoltage);
+  const maxChargeCurrent = parseNumericFromCatalogText(product.maxChargeCurrent);
+  const maxDischargeCurrent = parseNumericFromCatalogText(product.maxDischargeCurrent);
+  const depthOfDischargePercent = parseNumericFromCatalogText(product.depthOfDischarge);
+  const powerFromCurrent = (current) => (
+    Number.isFinite(current) && Number.isFinite(nominalVoltage) && current > 0 && nominalVoltage > 0
+      ? (current * nominalVoltage) / 1000
+      : null
+  );
+  return {
+    productId: product.productId,
+    designation: product.designation || product.model || "Batterie",
+    capacityKwh,
+    capacityKwhLabel: product.capacityKwh || null,
+    capacityAhLabel: product.capacityAh || null,
+    nominalVoltageLabel: product.nominalVoltage || null,
+    depthOfDischargeLabel: product.depthOfDischarge || null,
+    cyclesLabel: product.cycles || null,
+    maxChargeCurrentLabel: product.maxChargeCurrent || null,
+    maxDischargeCurrentLabel: product.maxDischargeCurrent || null,
+    depthOfDischargePercent,
+    maxChargePowerKw: powerFromCurrent(maxChargeCurrent),
+    maxDischargePowerKw: powerFromCurrent(maxDischargeCurrent)
+  };
+}
+
+function resolveBatterySimulationInfo(context, productId) {
+  const catalogOptions = Array.isArray(context?.battery?.catalogOptions) ? context.battery.catalogOptions : [];
+  const targetId = String(productId || "").trim();
+  const product = targetId ? catalogOptions.find((item) => String(item?.productId || "") === targetId) : null;
+  if (product) {
+    return buildBatteryInfoFromCatalogProduct(product);
+  }
+  // Repli sur la batterie reellement presente dans le devis si aucune simulation choisie.
+  if (context?.battery?.capacityKwh) {
+    return {
+      productId: context.battery.productId || null,
+      designation: context.battery.model || "Batterie du devis",
+      capacityKwh: Number(context.battery.capacityKwh) || 0,
+      capacityKwhLabel: `${context.battery.capacityKwh} kWh`,
+      capacityAhLabel: null,
+      nominalVoltageLabel: null,
+      depthOfDischargeLabel: null,
+      cyclesLabel: null,
+      maxChargeCurrentLabel: null,
+      maxDischargeCurrentLabel: null,
+      depthOfDischargePercent: Number(context.battery.depthOfDischargePercent) || null,
+      maxChargePowerKw: Number(context.battery.chargePowerKw) || null,
+      maxDischargePowerKw: Number(context.battery.dischargePowerKw) || null
+    };
+  }
+  return null;
+}
+
 export function createClientProfilePageV1(options = {}) {
   const pageRoot = options.pageRoot;
   if (!pageRoot) {
@@ -87,12 +161,28 @@ export function createClientProfilePageV1(options = {}) {
   }
   const getProjectContext = typeof options.getProjectContext === "function" ? options.getProjectContext : () => ({});
   const onProfileChange = typeof options.onProfileChange === "function" ? options.onProfileChange : () => {};
+  const renderMode = options.renderMode === "results-only" ? "results-only" : "inputs-only";
 
   let debounceTimer = null;
   let state = null;
+  let currentContext = null;
+  let shellBuilt = false;
+
+  // Refs vers les conteneurs persistants (jamais recrees pendant la frappe).
+  const refs = {
+    shell: null,
+    sourceTogglePanel: null,
+    batteryPanel: null,
+    resultsContainer: null
+  };
 
   function defaultState(context) {
     const persisted = context?.clientProfile && typeof context.clientProfile === "object" ? context.clientProfile : {};
+    const defaultBatterySimEnabled = persisted.batterySimulationEnabled === true
+      || (persisted.batterySimulationEnabled === undefined && Boolean(context?.battery?.enabled));
+    const defaultBatterySimProductId = persisted.batterySimulationProductId
+      || context?.battery?.productId
+      || null;
     return {
       consumptionSource: persisted.consumptionSource || CONSUMPTION_SOURCE_V1.STANDARD_PROFILE,
       pdlPrm: persisted.pdlPrm || context?.client?.pdlPrm || "",
@@ -107,15 +197,19 @@ export function createClientProfilePageV1(options = {}) {
       electricVehicle: persisted.electricVehicle === true,
       pool: persisted.pool === true,
       airConditioning: persisted.airConditioning === true,
-      batteryEnabled: persisted.batteryEnabled === true || Boolean(context?.battery?.enabled),
-      batteryProductId: persisted.batteryProductId || context?.battery?.productId || null
+      // Simulation uniquement: n'ajoute jamais automatiquement la batterie au devis (rule 6).
+      batterySimulationEnabled: defaultBatterySimEnabled,
+      batterySimulationProductId: defaultBatterySimProductId
     };
   }
 
-  function computeAndRender(context) {
-    const battery = context?.battery || {};
+  function computeResult(context) {
+    const batteryInfo = state.batterySimulationEnabled
+      ? resolveBatterySimulationInfo(context, state.batterySimulationProductId)
+      : null;
     const result = runConsumptionProfileEngineV1({
       annualProductionKwh: Number(context?.annualProductionKwh) || 0,
+      monthlyProductionKwh: context?.monthlyProductionKwh || null,
       annualConsumptionKwh: state.annualConsumptionKwh,
       standardProfileType: state.standardProfileType,
       equipment: {
@@ -126,32 +220,56 @@ export function createClientProfilePageV1(options = {}) {
         airConditioning: state.airConditioning
       },
       enedisState: state.consumptionSource === CONSUMPTION_SOURCE_V1.ENEDIS_REAL ? state.enedisState : null,
-      batteryEnabled: state.batteryEnabled,
-      batteryCapacityKwh: state.batteryEnabled ? Number(battery.capacityKwh) || 0 : 0,
-      minimumSocPercent: 15
+      batteryEnabled: Boolean(batteryInfo?.capacityKwh),
+      batteryCapacityKwh: batteryInfo?.capacityKwh || 0,
+      batteryDepthOfDischargePercent: batteryInfo?.depthOfDischargePercent,
+      batteryMaxChargePowerKw: batteryInfo?.maxChargePowerKw,
+      batteryMaxDischargePowerKw: batteryInfo?.maxDischargePowerKw,
+      batteryProductId: batteryInfo?.productId,
+      batteryModel: batteryInfo?.designation
     });
-    render(context, result);
+    return {
+      ...result,
+      batteryModel: batteryInfo?.designation || "",
+      batteryCapacityKwhLabel: batteryInfo?.capacityKwhLabel || ""
+    };
+  }
+
+  // Recalcule et ne remplace QUE le conteneur de resultats (graphiques + synthese).
+  // Ne touche jamais aux champs de saisie (rule: le focus ne doit jamais etre perdu).
+  function updateResultsOnly() {
+    const result = computeResult(currentContext);
+    if (refs.resultsContainer) {
+      renderResults(refs.resultsContainer, result);
+    }
     onProfileChange({ ...state }, result);
   }
 
-  function scheduleRecompute(context) {
+  function scheduleResultsUpdate() {
     window.clearTimeout(debounceTimer);
-    debounceTimer = window.setTimeout(() => computeAndRender(context), 180);
+    debounceTimer = window.setTimeout(updateResultsOnly, 300);
   }
 
-  async function handleFetchEnedis(context) {
+  // Reconstruit la coquille (boutons/panneaux) suite a un choix discret
+  // (clic), jamais suite a une frappe clavier continue.
+  function rebuildShellAndResults() {
+    renderShell();
+    updateResultsOnly();
+  }
+
+  async function handleFetchEnedis() {
     state.enedisDataStatus = ENEDIS_DATA_STATUS_V1.FETCHING;
-    render(context, null);
+    rebuildShellAndResults();
     const result = await fetchEnedisConsumptionV1(state.pdlPrm);
     state.enedisDataStatus = result.status;
     state.enedisState = result.ok ? { status: "READY", hourlyKwh: result.curve?.hourlyKwh || [], meta: result.curve } : null;
     if (result.ok) {
       state.consumptionSource = CONSUMPTION_SOURCE_V1.ENEDIS_REAL;
     }
-    computeAndRender(context);
+    rebuildShellAndResults();
   }
 
-  function buildSourceButtons(context) {
+  function buildSourceButtons() {
     const wrap = document.createElement("div");
     wrap.className = "client-profile-source-toggle";
     const isEnedis = state.consumptionSource === CONSUMPTION_SOURCE_V1.ENEDIS_REAL;
@@ -162,7 +280,7 @@ export function createClientProfilePageV1(options = {}) {
     enedisBtn.textContent = "DONNÉES LINKY / ENEDIS";
     enedisBtn.addEventListener("click", () => {
       state.consumptionSource = CONSUMPTION_SOURCE_V1.ENEDIS_REAL;
-      scheduleRecompute(context);
+      rebuildShellAndResults();
     });
 
     const standardBtn = document.createElement("button");
@@ -171,7 +289,7 @@ export function createClientProfilePageV1(options = {}) {
     standardBtn.textContent = "PROFIL STANDARD";
     standardBtn.addEventListener("click", () => {
       state.consumptionSource = CONSUMPTION_SOURCE_V1.STANDARD_PROFILE;
-      scheduleRecompute(context);
+      rebuildShellAndResults();
     });
 
     wrap.appendChild(enedisBtn);
@@ -179,7 +297,7 @@ export function createClientProfilePageV1(options = {}) {
     return wrap;
   }
 
-  function buildEnedisPanel(context) {
+  function buildEnedisPanel() {
     const panel = document.createElement("div");
     panel.className = "client-profile-panel";
 
@@ -191,7 +309,7 @@ export function createClientProfilePageV1(options = {}) {
     input.value = state.pdlPrm || "";
     input.addEventListener("input", () => {
       state.pdlPrm = input.value.trim();
-      scheduleRecompute(context);
+      scheduleResultsUpdate();
     });
     field.appendChild(input);
     panel.appendChild(field);
@@ -201,7 +319,7 @@ export function createClientProfilePageV1(options = {}) {
     fetchBtn.className = "primary-action";
     fetchBtn.textContent = "RÉCUPÉRER MA CONSOMMATION ENEDIS";
     fetchBtn.disabled = state.enedisDataStatus === ENEDIS_DATA_STATUS_V1.FETCHING;
-    fetchBtn.addEventListener("click", () => handleFetchEnedis(context));
+    fetchBtn.addEventListener("click", () => handleFetchEnedis());
     panel.appendChild(fetchBtn);
 
     const statusBlock = document.createElement("div");
@@ -214,7 +332,7 @@ export function createClientProfilePageV1(options = {}) {
       fallbackBtn.textContent = "Utiliser un profil standard";
       fallbackBtn.addEventListener("click", () => {
         state.consumptionSource = CONSUMPTION_SOURCE_V1.STANDARD_PROFILE;
-        scheduleRecompute(context);
+        rebuildShellAndResults();
       });
       statusBlock.appendChild(fallbackBtn);
     } else if (state.enedisDataStatus === ENEDIS_DATA_STATUS_V1.FETCHING) {
@@ -235,7 +353,7 @@ export function createClientProfilePageV1(options = {}) {
     return panel;
   }
 
-  function buildStandardPanel(context) {
+  function buildStandardPanel() {
     const panel = document.createElement("div");
     panel.className = "client-profile-panel";
 
@@ -247,10 +365,12 @@ export function createClientProfilePageV1(options = {}) {
     annualInput.min = "0";
     annualInput.step = "100";
     annualInput.value = String(state.annualConsumptionKwh || 0);
+    // Frappe libre: on ne touche qu'a l'etat + un recalcul debounce des
+    // resultats, jamais a la reconstruction du champ lui-meme (bug focus).
     annualInput.addEventListener("input", () => {
       const value = Number(annualInput.value);
       state.annualConsumptionKwh = Number.isFinite(value) && value >= 0 ? value : state.annualConsumptionKwh;
-      scheduleRecompute(context);
+      scheduleResultsUpdate();
     });
     annualField.appendChild(annualInput);
     panel.appendChild(annualField);
@@ -267,7 +387,7 @@ export function createClientProfilePageV1(options = {}) {
       btn.textContent = option.label;
       btn.addEventListener("click", () => {
         state.standardProfileType = option.value;
-        scheduleRecompute(context);
+        rebuildShellAndResults();
       });
       grid.appendChild(btn);
     });
@@ -287,7 +407,7 @@ export function createClientProfilePageV1(options = {}) {
       checkbox.checked = state[key] === true;
       checkbox.addEventListener("change", () => {
         state[key] = checkbox.checked;
-        scheduleRecompute(context);
+        rebuildShellAndResults();
       });
       wrap.appendChild(checkbox);
       wrap.appendChild(document.createTextNode(` ${label}`));
@@ -299,53 +419,94 @@ export function createClientProfilePageV1(options = {}) {
     return panel;
   }
 
-  function buildBatteryPanel(context) {
+  function buildBatteryPanel() {
     const panel = document.createElement("div");
     panel.className = "client-profile-panel";
-    const battery = context?.battery || {};
+    const catalogOptions = Array.isArray(currentContext?.battery?.catalogOptions) ? currentContext.battery.catalogOptions : [];
 
     const toggle = document.createElement("div");
     toggle.className = "client-profile-source-toggle";
     const withoutBtn = document.createElement("button");
     withoutBtn.type = "button";
-    withoutBtn.className = `client-profile-toggle-btn${!state.batteryEnabled ? " is-active" : ""}`;
+    withoutBtn.className = `client-profile-toggle-btn${!state.batterySimulationEnabled ? " is-active" : ""}`;
     withoutBtn.textContent = "SANS BATTERIE";
     withoutBtn.addEventListener("click", () => {
-      state.batteryEnabled = false;
-      scheduleRecompute(context);
+      state.batterySimulationEnabled = false;
+      rebuildShellAndResults();
     });
     const withBtn = document.createElement("button");
     withBtn.type = "button";
-    withBtn.className = `client-profile-toggle-btn${state.batteryEnabled ? " is-active" : ""}`;
+    withBtn.className = `client-profile-toggle-btn${state.batterySimulationEnabled ? " is-active" : ""}`;
     withBtn.textContent = "AVEC BATTERIE";
-    withBtn.disabled = !battery.capacityKwh;
+    // Toujours cliquable: la page sert justement a SIMULER une batterie,
+    // meme si aucune n'est encore ajoutee au devis (rule 4).
     withBtn.addEventListener("click", () => {
-      if (!battery.capacityKwh) {
-        return;
+      state.batterySimulationEnabled = true;
+      if (!state.batterySimulationProductId) {
+        state.batterySimulationProductId = currentContext?.battery?.productId || catalogOptions[0]?.productId || null;
       }
-      state.batteryEnabled = true;
-      scheduleRecompute(context);
+      rebuildShellAndResults();
     });
     toggle.appendChild(withoutBtn);
     toggle.appendChild(withBtn);
     panel.appendChild(toggle);
 
-    if (state.batteryEnabled && battery.capacityKwh) {
-      const info = document.createElement("div");
-      info.className = "client-profile-battery-info";
-      info.innerHTML = `
-        <p><strong>${battery.model || "Batterie sélectionnée"}</strong></p>
-        <p>Capacité nominale : ${battery.capacityKwh ? `${battery.capacityKwh} kWh` : "-"}</p>
-        ${battery.capacityUsableKwh ? `<p>Capacité utile : ${battery.capacityUsableKwh} kWh</p>` : ""}
-        ${battery.chargePowerKw ? `<p>Puissance charge : ${battery.chargePowerKw} kW</p>` : ""}
-        ${battery.dischargePowerKw ? `<p>Puissance décharge : ${battery.dischargePowerKw} kW</p>` : ""}
-      `;
-      panel.appendChild(info);
-    } else if (!battery.capacityKwh) {
-      const empty = document.createElement("p");
-      empty.className = "crm-empty-state";
-      empty.textContent = "Aucune batterie sélectionnée dans le projet.";
-      panel.appendChild(empty);
+    if (state.batterySimulationEnabled) {
+      const selectField = document.createElement("div");
+      selectField.className = "client-profile-field";
+      selectField.innerHTML = `<label>BATTERIE À SIMULER</label>`;
+      const select = document.createElement("select");
+      select.className = "input";
+      if (!catalogOptions.length) {
+        const emptyOption = document.createElement("option");
+        emptyOption.value = "";
+        emptyOption.textContent = "Aucune batterie au catalogue";
+        select.appendChild(emptyOption);
+        select.disabled = true;
+      } else {
+        catalogOptions.forEach((option) => {
+          const optionEl = document.createElement("option");
+          optionEl.value = option.productId;
+          const capacityLabel = option.capacityKwh ? ` — ${option.capacityKwh}` : "";
+          optionEl.textContent = `${option.designation}${capacityLabel}`;
+          optionEl.selected = option.productId === state.batterySimulationProductId;
+          select.appendChild(optionEl);
+        });
+      }
+      select.addEventListener("change", () => {
+        state.batterySimulationProductId = select.value || null;
+        rebuildShellAndResults();
+      });
+      selectField.appendChild(select);
+      panel.appendChild(selectField);
+
+      const batteryInfo = resolveBatterySimulationInfo(currentContext, state.batterySimulationProductId);
+      if (batteryInfo) {
+        const info = document.createElement("div");
+        info.className = "client-profile-battery-info";
+        const lines = [
+          `<p><strong>${batteryInfo.designation}</strong></p>`,
+          batteryInfo.capacityKwhLabel ? `<p>Capacité nominale : ${batteryInfo.capacityKwhLabel}</p>` : "",
+          batteryInfo.capacityAhLabel ? `<p>Capacité : ${batteryInfo.capacityAhLabel}</p>` : "",
+          batteryInfo.nominalVoltageLabel ? `<p>Tension nominale : ${batteryInfo.nominalVoltageLabel}</p>` : "",
+          batteryInfo.depthOfDischargeLabel ? `<p>Profondeur de décharge : ${batteryInfo.depthOfDischargeLabel}</p>` : "",
+          batteryInfo.cyclesLabel ? `<p>Cycles : ${batteryInfo.cyclesLabel}</p>` : "",
+          batteryInfo.maxChargeCurrentLabel ? `<p>Courant charge max : ${batteryInfo.maxChargeCurrentLabel}</p>` : "",
+          batteryInfo.maxDischargeCurrentLabel ? `<p>Courant décharge max : ${batteryInfo.maxDischargeCurrentLabel}</p>` : ""
+        ].filter(Boolean).join("");
+        info.innerHTML = lines;
+        panel.appendChild(info);
+
+        const simulationNote = document.createElement("p");
+        simulationNote.className = "client-profile-source-label";
+        simulationNote.textContent = "Simulation uniquement — cette batterie n'est pas ajoutée au devis.";
+        panel.appendChild(simulationNote);
+      } else {
+        const empty = document.createElement("p");
+        empty.className = "crm-empty-state";
+        empty.textContent = "Sélectionnez une batterie à simuler.";
+        panel.appendChild(empty);
+      }
     }
 
     return panel;
@@ -360,8 +521,12 @@ export function createClientProfilePageV1(options = {}) {
       <div class="client-profile-kpi"><span>AUTONOMIE</span><strong>${formatPercent(scenario.autonomyPercent)} %</strong></div>
       <div class="client-profile-kpi"><span>ACHAT RÉSEAU</span><strong>${formatKwh(scenario.gridPurchaseKwh)} kWh/an</strong></div>
       <div class="client-profile-kpi"><span>ÉNERGIE SOLAIRE BRIDÉE</span><strong>${formatKwh(scenario.curtailedKwh)} kWh/an</strong></div>
-      ${state.batteryEnabled ? `
+      ${state.batterySimulationEnabled ? `
+      <div class="client-profile-kpi"><span>BATTERIE SÉLECTIONNÉE</span><strong>${result.batteryModel || "-"}</strong></div>
+      <div class="client-profile-kpi"><span>CAPACITÉ</span><strong>${result.batteryCapacityKwhLabel || `${result.batteryCapacityKwh || 0} kWh`}</strong></div>
+      <div class="client-profile-kpi"><span>ÉNERGIE CHARGÉE</span><strong>${formatKwh(result.batteryChargedKwh)} kWh/an</strong></div>
       <div class="client-profile-kpi"><span>ÉNERGIE RESTITUÉE PAR BATTERIE</span><strong>${formatKwh(scenario.batteryDeliveredKwh)} kWh/an</strong></div>
+      <div class="client-profile-kpi"><span>PERTES BATTERIE</span><strong>${formatKwh(result.batteryLossesKwh)} kWh/an</strong></div>
       <div class="client-profile-kpi"><span>CYCLES ÉQUIVALENTS</span><strong>${result.cyclesPerYear} /an</strong></div>` : ""}
     `;
 
@@ -381,74 +546,96 @@ export function createClientProfilePageV1(options = {}) {
     return wrap;
   }
 
-  function render(context, result) {
+  // Reconstruit uniquement graphiques + synthese, jamais les champs de saisie.
+  function renderResults(container, result) {
+    container.innerHTML = "";
+
+    const sourceLabelBlock = document.createElement("p");
+    sourceLabelBlock.className = "client-profile-source-label";
+    sourceLabelBlock.innerHTML = `Source consommation : <strong>${result.sourceLabel}</strong>`;
+    container.appendChild(sourceLabelBlock);
+
+    const synthesisBlock = document.createElement("section");
+    synthesisBlock.className = "client-profile-block";
+    synthesisBlock.innerHTML = `<h3>SYNTHÈSE</h3>`;
+    synthesisBlock.appendChild(buildSynthesis(result));
+    container.appendChild(synthesisBlock);
+
+    const chart1 = document.createElement("section");
+    chart1.className = "production-chart client-profile-chart";
+    chart1.innerHTML = `<h3>PROFIL DE CONSOMMATION — JOURNÉE TYPE</h3>${buildLineChartSvg({
+      series: [{ label: "Consommation", color: CHART_COLORS_V1.muted, values: result.consumptionCurveHours, kind: "power", filled: true }]
+    })}`;
+    container.appendChild(chart1);
+
+    const chart2 = document.createElement("section");
+    chart2.className = "production-chart client-profile-chart";
+    chart2.innerHTML = `<h3>PRODUCTION SOLAIRE / CONSOMMATION</h3>${buildLineChartSvg({
+      series: [
+        { label: "Production PV", color: CHART_COLORS_V1.accent, values: result.productionCurveHours, kind: "power", filled: true },
+        { label: "Consommation", color: CHART_COLORS_V1.muted, values: result.consumptionCurveHours, kind: "power" }
+      ]
+    })}`;
+    container.appendChild(chart2);
+
+    if (state.batterySimulationEnabled && result.socSeries.length) {
+      const chart3 = document.createElement("section");
+      chart3.className = "production-chart client-profile-chart";
+      chart3.innerHTML = `<h3>FONCTIONNEMENT DE LA BATTERIE</h3>${buildLineChartSvg({
+        series: [
+          { label: "Production PV", color: CHART_COLORS_V1.accent, values: result.productionCurveHours, kind: "power", filled: true },
+          { label: "Consommation", color: CHART_COLORS_V1.muted, values: result.consumptionCurveHours, kind: "power" },
+          { label: "SOC batterie", color: CHART_COLORS_V1.primary, values: result.socSeries.slice(0, 24), kind: "percent", dashed: true }
+        ],
+        showSoc: true
+      })}`;
+      container.appendChild(chart3);
+    }
+
+  }
+
+  // Construit (ou reconstruit) la coquille: header, panneaux de choix,
+  // conteneur de resultats. Appelee uniquement sur des actions discretes
+  // (clic bouton/case/select), jamais pendant la frappe clavier.
+  function renderShell() {
     pageRoot.innerHTML = "";
     const shell = document.createElement("section");
     shell.className = "client-profile-workspace";
+    shell.id = renderMode === "results-only" ? "consumption-analysis-content" : "client-profile-content";
+    refs.shell = shell;
 
     const header = document.createElement("header");
-    header.innerHTML = `<h2>PROFIL CLIENT</h2><p>Choisissez la source de consommation et la configuration batterie pour affiner l'analyse énergétique.</p>`;
+    header.innerHTML = renderMode === "results-only"
+      ? `<h2>CONSOMMATION & AUTOCONSOMMATION</h2><p>Résultats énergétiques calculés depuis le profil client configuré à l'étape 03.</p>`
+      : `<h2>PROFIL CLIENT</h2><p>Choisissez la source de consommation et la configuration batterie pour affiner l'analyse énergétique.</p>`;
     shell.appendChild(header);
 
-    const sourceBlock = document.createElement("section");
-    sourceBlock.className = "client-profile-block";
-    sourceBlock.innerHTML = `<h3>SOURCE DE CONSOMMATION</h3>`;
-    sourceBlock.appendChild(buildSourceButtons(context));
-    sourceBlock.appendChild(
-      state.consumptionSource === CONSUMPTION_SOURCE_V1.ENEDIS_REAL
-        ? buildEnedisPanel(context)
-        : buildStandardPanel(context)
-    );
-    shell.appendChild(sourceBlock);
+    if (renderMode === "inputs-only") {
+      const sourceBlock = document.createElement("section");
+      sourceBlock.className = "client-profile-block";
+      sourceBlock.innerHTML = `<h3>SOURCE DE CONSOMMATION</h3>`;
+      sourceBlock.appendChild(buildSourceButtons());
+      sourceBlock.appendChild(
+        state.consumptionSource === CONSUMPTION_SOURCE_V1.ENEDIS_REAL
+          ? buildEnedisPanel()
+          : buildStandardPanel()
+      );
+      shell.appendChild(sourceBlock);
 
-    const batteryBlock = document.createElement("section");
-    batteryBlock.className = "client-profile-block";
-    batteryBlock.innerHTML = `<h3>STOCKAGE</h3>`;
-    batteryBlock.appendChild(buildBatteryPanel(context));
-    shell.appendChild(batteryBlock);
+      const batteryBlock = document.createElement("section");
+      batteryBlock.className = "client-profile-block";
+      batteryBlock.innerHTML = `<h3>STOCKAGE À SIMULER</h3>`;
+      batteryBlock.appendChild(buildBatteryPanel());
+      shell.appendChild(batteryBlock);
+    }
 
-    if (result) {
-      const sourceLabelBlock = document.createElement("p");
-      sourceLabelBlock.className = "client-profile-source-label";
-      sourceLabelBlock.innerHTML = `Source consommation : <strong>${result.sourceLabel}</strong>`;
-      shell.appendChild(sourceLabelBlock);
-
-      const chart1 = document.createElement("section");
-      chart1.className = "production-chart client-profile-chart";
-      chart1.innerHTML = `<h3>PROFIL DE CONSOMMATION — JOURNÉE TYPE</h3>${buildLineChartSvg({
-        series: [{ label: "Consommation", color: CHART_COLORS_V1.muted, values: result.consumptionCurveHours, kind: "power", filled: true }]
-      })}`;
-      shell.appendChild(chart1);
-
-      const chart2 = document.createElement("section");
-      chart2.className = "production-chart client-profile-chart";
-      chart2.innerHTML = `<h3>PRODUCTION SOLAIRE / CONSOMMATION</h3>${buildLineChartSvg({
-        series: [
-          { label: "Production PV", color: CHART_COLORS_V1.accent, values: result.productionCurveHours, kind: "power", filled: true },
-          { label: "Consommation", color: CHART_COLORS_V1.muted, values: result.consumptionCurveHours, kind: "power" }
-        ]
-      })}`;
-      shell.appendChild(chart2);
-
-      if (state.batteryEnabled && result.socSeries.length) {
-        const chart3 = document.createElement("section");
-        chart3.className = "production-chart client-profile-chart";
-        chart3.innerHTML = `<h3>FONCTIONNEMENT DE LA BATTERIE</h3>${buildLineChartSvg({
-          series: [
-            { label: "Production PV", color: CHART_COLORS_V1.accent, values: result.productionCurveHours, kind: "power", filled: true },
-            { label: "Consommation", color: CHART_COLORS_V1.muted, values: result.consumptionCurveHours, kind: "power" },
-            { label: "SOC batterie", color: CHART_COLORS_V1.primary, values: result.socSeries.slice(0, 24), kind: "percent", dashed: true }
-          ],
-          showSoc: true
-        })}`;
-        shell.appendChild(chart3);
-      }
-
-      const synthesisBlock = document.createElement("section");
-      synthesisBlock.className = "client-profile-block";
-      synthesisBlock.innerHTML = `<h3>SYNTHÈSE</h3>`;
-      synthesisBlock.appendChild(buildSynthesis(result));
-      shell.appendChild(synthesisBlock);
+    if (renderMode === "results-only") {
+      const resultsContainer = document.createElement("div");
+      resultsContainer.className = "client-profile-results";
+      shell.appendChild(resultsContainer);
+      refs.resultsContainer = resultsContainer;
+    } else {
+      refs.resultsContainer = null;
     }
 
     const nextActions = document.createElement("div");
@@ -456,18 +643,23 @@ export function createClientProfilePageV1(options = {}) {
     const nextButton = document.createElement("button");
     nextButton.type = "button";
     nextButton.className = "primary-action";
-    nextButton.dataset.pageTarget = "production-study-page";
-    nextButton.textContent = "Valider et passer à l'étape suivante";
+    nextButton.dataset.pageTarget = renderMode === "results-only" ? "financial-data-page" : "production-study-page";
+    nextButton.textContent = renderMode === "results-only" ? "Passer à la rentabilité" : "Valider et passer à l'étape suivante";
     nextActions.appendChild(nextButton);
     shell.appendChild(nextActions);
 
     pageRoot.appendChild(shell);
+    shellBuilt = true;
   }
 
   function mount() {
-    const context = getProjectContext();
-    state = defaultState(context);
-    computeAndRender(context);
+    currentContext = getProjectContext();
+    state = defaultState(currentContext);
+    shellBuilt = false;
+    renderShell();
+    if (renderMode === "results-only") {
+      updateResultsOnly();
+    }
   }
 
   function refresh() {
@@ -476,3 +668,4 @@ export function createClientProfilePageV1(options = {}) {
 
   return { mount, refresh };
 }
+

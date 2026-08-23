@@ -1,14 +1,13 @@
 // Orchestrateur central: resout la courbe de consommation source de verite
-// (Enedis reel > profil standard, jamais de melange) puis lance la
-// simulation zero-export (sans batterie ET avec batterie).
+// (Enedis reel > profil standard, jamais de melange) puis lance la simulation
+// chronologique annuelle 8760 h ZERO EXPORT (source unique de verite pour
+// l'autoconsommation, l'autonomie, le reseau, le bridage et la batterie).
 
 import { buildStandardDailyProfileV1, STANDARD_PROFILE_TYPES_V1 } from "./StandardConsumptionProfilesV1.js";
 import {
-  buildRepresentativeDailyProductionV1,
-  simulateDailyZeroExportV1,
-  computeBatteryComparisonV1,
-  estimateAnnualCyclesV1
-} from "./BatterySelfConsumptionEngineV1.js";
+  runAnnualEnergyScenariosV1,
+  SIMULATION_RESOLUTION_V1
+} from "./AnnualEnergySimulationV1.js";
 
 export const CONSUMPTION_SOURCE_V1 = Object.freeze({
   ENEDIS_REAL: "ENEDIS_REAL",
@@ -49,43 +48,116 @@ export function resolveConsumptionCurveV1(input = {}) {
   };
 }
 
+// Vue "scenario" retro-compatible avec les adaptateurs page 05 / page 06 / PDF.
+function toScenarioViewV1(simulation) {
+  return {
+    hasBattery: simulation.battery.enabled,
+    batteryCapacityKwh: simulation.battery.capacityKwh,
+    batteryUsableCapacityKwh: simulation.battery.usableCapacityKwh,
+    directSelfConsumptionKwh: simulation.directSelfConsumptionKwh,
+    batteryDeliveredKwh: simulation.batteryDischargeOutputKwh,
+    batteryChargeInputKwh: simulation.batteryChargeInputKwh,
+    batteryStoredKwh: simulation.batteryStoredKwh,
+    batteryLossesKwh: simulation.batteryLossesKwh,
+    usedSolarKwh: simulation.usedSolarKwh,
+    pvSurplusKwh: simulation.pvSurplusKwh,
+    selfConsumptionPercent: simulation.selfConsumptionRate,
+    autonomyPercent: simulation.autonomyRate,
+    gridPurchaseKwh: simulation.gridImportKwh,
+    curtailedKwh: simulation.curtailedKwh,
+    gridExportKwh: 0,
+    batteryCyclesEquivalent: simulation.batteryCyclesEquivalent,
+    socAveragePercent: simulation.socAveragePercent,
+    socMinPercent: simulation.socMinPercent,
+    socMaxPercent: simulation.socMaxPercent,
+    batteryFullHours: simulation.batteryFullHours,
+    batteryEmptyHours: simulation.batteryEmptyHours,
+    maxObservedChargeKw: simulation.maxObservedChargeKw,
+    maxObservedDischargeKw: simulation.maxObservedDischargeKw
+  };
+}
+
 export function runConsumptionProfileEngineV1(input = {}) {
   const resolvedCurve = resolveConsumptionCurveV1(input);
   const annualProductionKwh = Math.max(0, Number(input.annualProductionKwh) || 0);
   const annualConsumptionKwh = Math.max(0, Number(input.annualConsumptionKwh) || 0);
   const batteryEnabled = input.batteryEnabled === true;
-  const batteryCapacityKwh = batteryEnabled ? Math.max(0, Number(input.batteryCapacityKwh) || 0) : 0;
-  const minimumSocPercent = Number.isFinite(Number(input.minimumSocPercent)) ? Number(input.minimumSocPercent) : 15;
+  const batterySpec = batteryEnabled
+    ? {
+      capacityKwh: Math.max(0, Number(input.batteryCapacityKwh) || 0),
+      depthOfDischargePercent: input.batteryDepthOfDischargePercent,
+      socMinPercent: input.batterySocMinPercent,
+      socMaxPercent: input.batterySocMaxPercent,
+      maxChargePowerKw: input.batteryMaxChargePowerKw,
+      maxDischargePowerKw: input.batteryMaxDischargePowerKw,
+      chargeEfficiency: input.batteryChargeEfficiency,
+      dischargeEfficiency: input.batteryDischargeEfficiency,
+      roundTripEfficiency: input.batteryRoundTripEfficiency,
+      productId: input.batteryProductId,
+      designation: input.batteryModel
+    }
+    : {};
 
-  const productionHours = buildRepresentativeDailyProductionV1(annualProductionKwh);
-  const daily = simulateDailyZeroExportV1({
-    productionHours,
-    consumptionHours: resolvedCurve.hours,
-    batteryCapacityKwh,
-    minimumSocPercent
-  });
-
-  const comparison = computeBatteryComparisonV1({
+  const scenarios = runAnnualEnergyScenariosV1({
     annualProductionKwh,
+    monthlyProductionKwh: input.monthlyProductionKwh || null,
     annualConsumptionKwh,
-    batteryCapacityKwh
+    dailyProfileHours: resolvedCurve.hours,
+    battery: batterySpec,
+    stepsPerDay: input.stepsPerDay || SIMULATION_RESOLUTION_V1.HOURLY
   });
 
-  const activeScenario = batteryEnabled ? comparison.withBattery : comparison.withoutBattery;
-  const cyclesPerYear = batteryEnabled ? estimateAnnualCyclesV1(daily.chargedKwh, batteryCapacityKwh) : 0;
+  const active = batteryEnabled && scenarios.withBattery.battery.enabled
+    ? scenarios.withBattery
+    : scenarios.withoutBattery;
+  const representative = active.capturedDay || scenarios.withoutBattery.capturedDay;
 
   return {
     consumptionSource: resolvedCurve.consumptionSource,
     sourceLabel: resolvedCurve.sourceLabel,
     profileLabel: resolvedCurve.profileLabel,
-    consumptionCurveHours: resolvedCurve.hours,
-    productionCurveHours: productionHours,
-    socSeries: daily.soc,
-    batteryEnabled,
-    batteryCapacityKwh,
-    activeScenario,
-    comparison,
-    cyclesPerYear,
-    gridExportKwh: 0
+
+    // Indicateurs annuels issus de la simulation 8760 h (source unique).
+    annualProductionKwh: active.annualProductionKwh,
+    annualConsumptionKwh: active.annualConsumptionKwh,
+    directSelfConsumptionKwh: active.directSelfConsumptionKwh,
+    pvSurplusKwh: active.pvSurplusKwh,
+    batteryChargeInputKwh: active.batteryChargeInputKwh,
+    batteryStoredKwh: active.batteryStoredKwh,
+    batteryDischargeOutputKwh: active.batteryDischargeOutputKwh,
+    batteryLossesKwh: active.batteryLossesKwh,
+    curtailedKwh: active.curtailedKwh,
+    gridImportKwh: active.gridImportKwh,
+    gridExportKwh: 0,
+    selfConsumptionRate: active.selfConsumptionRate,
+    autonomyRate: active.autonomyRate,
+    batteryCyclesEquivalent: active.batteryCyclesEquivalent,
+    socAveragePercent: active.socAveragePercent,
+    socMinPercent: active.socMinPercent,
+    socMaxPercent: active.socMaxPercent,
+    batteryFullHours: active.batteryFullHours,
+    batteryEmptyHours: active.batteryEmptyHours,
+    maxObservedChargeKw: active.maxObservedChargeKw,
+    maxObservedDischargeKw: active.maxObservedDischargeKw,
+    theoreticalAutonomyCeiling: scenarios.theoreticalAutonomyCeiling,
+    simulationResolution: `${active.stepCount} pas de ${active.stepHours} h`,
+
+    // Courbes d'illustration: journee representative extraite de la simulation.
+    representativeDayIndex: scenarios.representativeDayIndex,
+    consumptionCurveHours: representative?.consumptionKwh || [],
+    productionCurveHours: representative?.productionKwh || [],
+    socSeries: active.capturedDay?.socPercent || [],
+
+    // Champs conserves pour les adaptateurs page 05 / page 06 / PDF.
+    batteryEnabled: active.battery.enabled,
+    batteryCapacityKwh: active.battery.capacityKwh,
+    batteryUsableCapacityKwh: active.battery.usableCapacityKwh,
+    batteryChargedKwh: active.batteryChargeInputKwh,
+    cyclesPerYear: Math.round(active.batteryCyclesEquivalent),
+    activeScenario: toScenarioViewV1(active),
+    comparison: {
+      withoutBattery: toScenarioViewV1(scenarios.withoutBattery),
+      withBattery: toScenarioViewV1(scenarios.withBattery)
+    }
   };
 }

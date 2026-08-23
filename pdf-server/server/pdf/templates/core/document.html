@@ -41,6 +41,12 @@
       <!-- PDF_SECTION_END:production -->
     {% endif %}
 
+    {% if modules.consumption and consumption.available %}
+      <!-- PDF_SECTION_START:consumption -->
+      {% include "partials/consumption.html" %}
+      <!-- PDF_SECTION_END:consumption -->
+    {% endif %}
+
     {% if modules.electricalDiagram and electricalDiagram.enabled %}
       <!-- PDF_SECTION_START:electrical_diagram -->
       {% include "partials/electrical-diagram.html" %}
