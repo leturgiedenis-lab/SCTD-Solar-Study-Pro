@@ -68,8 +68,8 @@ import {
 } from "./diagrams/SingleLineDiagramExportV1.js";
 import { createSingleLineTwinViewerV1 } from "./diagrams/single-line-v2/index.js";
 import { fetchDigitalTwinDeliverablesIntegrationV1 } from "./diagrams/single-line-v2/SingleLineTwinApiV1.js";
-import { createElectricalSchemaWorkspaceV1 } from "./diagrams/unifilar-v1/ElectricalSchemaWorkspaceV1.js?v=20260817-phase-fix";
-import { buildSctdPdfViewModel, resolveQuotePanelMetricsV1, validateElectricalPhaseCompatibility } from "./pdf-html/SctdPdfViewModel.js?cb=20260823-production-consumption-finance-v1";
+import { createElectricalSchemaWorkspaceV1 } from "./diagrams/unifilar-v1/ElectricalSchemaWorkspaceV1.js?v=20260824-schema-finish-v12";
+import { buildSctdPdfViewModel, resolveQuotePanelMetricsV1, validateElectricalPhaseCompatibility } from "./pdf-html/SctdPdfViewModel.js?cb=20260824-battery-pdf-gate-v1";
 import { buildIndependentQuoteSetV1, isBatteryQuoteLineV1, normalizeBatteryQuoteLineV1 } from "./study-quote/QuoteSectionRoutingV1.js";
 import { getSctdPdfModuleRegistry, normalizeSctdPdfModuleRegistry } from "./pdf-html/SctdPdfModuleRegistry.js?cb=20260820-storage-quote-v1";
 import { buildSctdPdfManifestFromRegistry } from "./pdf-html/SctdPdfManifest.js?cb=20260820-storage-quote-v1";
@@ -93,7 +93,7 @@ import { buildPdfFileName, triggerPdfDownload } from "./pdf-v2/PdfAssets.js";
 import { createPdfEngineV2 } from "./pdf-v2/PdfEngine.js?cb=20260820-storage-quote-v1";
 import { createPdfRenderer } from "./pdf-v2/PdfRenderer.js?cb=20260820-storage-quote-v1";
 import { createStudyQuoteWorkspace } from "./study-quote/StudyQuoteWorkspace.js?cb=20260729-study-quote-v1";
-import { createSavedQuotesWorkspace } from "./study-quote/SavedQuotesWorkspace.js?cb=20260822-saved-quotes-archive-final-v1";
+import { createSavedQuotesWorkspace } from "./study-quote/SavedQuotesWorkspace.js?cb=20260824-direct-quotes-v3";
 import { createCrmWorkspace } from "./crm/CrmWorkspace.js?cb=20260823-pdl-enedis-v1";
 import { createDpMairieWorkspace } from "./dp-mairie/DpMairieWorkspace.js?cb=20260811-photomontage-reset-btn-visible-v28";
 import { createClientProfilePageV1 } from "./client-profile/ClientProfilePageV1.js?cb=20260823-study-flow-nav-v1";
@@ -528,7 +528,18 @@ async function generateProjectPdf(options = {}) {
       || ""
     ).trim();
     if (generatedProjectId) {
-      apiRequestJson(`/api/internal/projects/${encodeURIComponent(generatedProjectId)}/pdf-generated?actor=study-quote-ui`, {
+      const generatedQuote = ensureQuoteState();
+      const generatedPersistence = ensureCrmPersistenceState();
+      const generatedQuoteReference = String(generatedPersistence?.quoteNumber || generatedQuote?.reference || "").trim();
+      const generatedQuoteVersion = Number(generatedPersistence?.quoteVersion || generatedQuote?.version || 1);
+      const generatedQuoteId = String(generatedQuote?.id || generatedQuote?.quoteId || generatedPersistence?.quoteId || "").trim();
+      const generatedParams = new URLSearchParams({
+        actor: "study-quote-ui",
+        quote_id: generatedQuoteId,
+        quote_reference: generatedQuoteReference,
+        quote_version: String(Number.isFinite(generatedQuoteVersion) && generatedQuoteVersion > 0 ? generatedQuoteVersion : 1)
+      });
+      apiRequestJson(`/api/internal/projects/${encodeURIComponent(generatedProjectId)}/pdf-generated?${generatedParams.toString()}`, {
         method: "POST"
       }).catch((markError) => {
         console.warn("[PDF_GENERATE_ERROR] marquage pdf-generated non essentiel echoue", markError);
@@ -4929,6 +4940,33 @@ function getDefaultReportOptionsV1() {
   };
 }
 
+function hasProjectBatteryV1() {
+  return getSelectedProjectBatteryV1().present === true;
+}
+
+function syncProjectBatteryPdfOptionV1({ persist = true } = {}) {
+  const layoutState = ensureRendererLayoutStateV1();
+  const hasBattery = hasProjectBatteryV1();
+  const checkbox = document.getElementById(getReportOptionInputIdV1("consumption"));
+  if (!hasBattery) {
+    layoutState.reportOptions.consumption = false;
+    if (checkbox) {
+      checkbox.checked = false;
+      checkbox.disabled = true;
+      checkbox.title = "Option disponible uniquement lorsqu'une batterie est réellement retenue au devis.";
+    }
+  } else if (checkbox) {
+    checkbox.disabled = false;
+    checkbox.title = "";
+  }
+  if (persist) {
+    layoutState.pdfExportSelectionV1 = normalizeExportSelection(reportOptionsToExportSelection(layoutState.reportOptions));
+    persistExportSelection(getCurrentProjectId(), layoutState.pdfExportSelectionV1);
+    persistProjectState();
+  }
+  return hasBattery;
+}
+
 const QUOTE_PDF_OPTION_GROUPS_V1 = {
   companyPresentation: ["cover", "coverWithHeroImage", "coverShowCompanyPresentation", "coverShowBenefits", "coverShowSoftwareDesignStatement", "companyPresentation"],
   study: ["projectSummary", "production", "options", "recap"],
@@ -5043,16 +5081,22 @@ function syncReportOptionsInputsFromStateV1() {
       }
     }
   });
+  syncProjectBatteryPdfOptionV1();
 }
 
 function syncReportOptionsStateFromInputsV1() {
   const layoutState = ensureRendererLayoutStateV1();
   const financeAllowed = canIncludeFinancialModuleInPdfV1();
+  const projectBattery = hasProjectBatteryV1();
   const next = {};
   Object.keys(getDefaultReportOptionsV1()).forEach((key) => {
     const checkbox = document.getElementById(getReportOptionInputIdV1(key));
     const checked = checkbox ? checkbox.checked === true : layoutState.reportOptions?.[key] === true;
-    next[key] = key === "finance" && !financeAllowed ? false : checked;
+    next[key] = key === "finance" && !financeAllowed
+      ? false
+      : key === "consumption" && !projectBattery
+        ? false
+        : checked;
   });
   layoutState.reportOptions = next;
   layoutState.pdfExportSelectionV1 = normalizeExportSelection(reportOptionsToExportSelection(next));
@@ -9872,12 +9916,14 @@ function showApplicationPage(pageId) {
     return false;
   }
 
-  const step = getStepFromPageId(normalizedPageId);
   let updated = true;
-  try {
-    updated = setApplicationStep(step, normalizedPageId);
-  } catch (error) {
-    console.error(error);
+  if (normalizedPageId !== "crm-page") {
+    const step = getStepFromPageId(normalizedPageId);
+    try {
+      updated = setApplicationStep(step, normalizedPageId);
+    } catch (error) {
+      console.error(error);
+    }
   }
   if (updated === false) {
     endPerfMeasure("v40.navigation.page", perfToken, { ok: false, reason: "step-update-failed", pageId: normalizedPageId });
@@ -9888,8 +9934,39 @@ function showApplicationPage(pageId) {
     console.log("[PAGE CLOSE]", previousPageId);
   }
 
+  const visibleRootPages = [];
+  APPLICATION_PAGE_IDS.forEach((id) => {
+    const page = document.getElementById(id);
+    if (!page) {
+      return;
+    }
+    const active = id === normalizedPageId;
+    page.hidden = !active;
+    page.style.display = active ? "" : "none";
+    page.classList.toggle("is-active", active);
+    page.classList.toggle("is-hidden", !active);
+    page.setAttribute("aria-hidden", String(!active));
+    if (active) {
+      visibleRootPages.push(id);
+    }
+  });
+
   if (STUDY_PAGE_IDS_V1.includes(normalizedPageId)) {
     showStudyPage(normalizedPageId);
+  }
+
+  if (normalizedPageId === "crm-page") {
+    const diagnostic = {
+      route: `#/${normalizedPageId}`,
+      activePageId: normalizedPageId,
+      visiblePageIds: visibleRootPages,
+      crmRootId: document.getElementById("crm-page")?.id || null,
+      clientPageDisplay: document.getElementById("client-page")?.style.display || "",
+      crmPageDisplay: document.getElementById("crm-page")?.style.display || "",
+      mountedWorkspace: Boolean(crmWorkspace)
+    };
+    window.__CRM_NAV_DIAGNOSTIC__ = diagnostic;
+    console.info("[CRM_NAV_DIAGNOSTIC]", diagnostic);
   }
 
   document
@@ -15891,7 +15968,9 @@ function getSchemaLayoutRuntimeDataV1() {
 
   const layoutState = layoutV41State?.state && typeof layoutV41State.state === "object"
     ? layoutV41State.state
-    : null;
+    : (applicationState?.layoutState && typeof applicationState.layoutState === "object"
+      ? applicationState.layoutState
+      : null);
   const layoutRoofsState = Array.isArray(layoutState?.roofs) ? layoutState.roofs : [];
   const layoutPanelsState = Array.isArray(layoutState?.panels) ? layoutState.panels : [];
 
@@ -18024,7 +18103,7 @@ function calculateProjectProfitability() {
 
     cumulativeSavings += annualSavingEuro;
     cumulativeBalance += annualSavingEuro;
-    if (dynamicPaybackYear === null && cumulativeBalance > 0) {
+    if (dynamicPaybackYear === null && cumulativeBalance >= 0) {
       dynamicPaybackYear = year;
     }
 
@@ -18049,6 +18128,10 @@ function calculateProjectProfitability() {
   const simplePaybackYears = firstYear && firstYear.annualSavingEuro > 0
     ? installationCostTtc / firstYear.annualSavingEuro
     : null;
+  // Repere unique ecran/PDF: premiere annee ou le solde repasse positif.
+  yearly.forEach((row) => {
+    row.isPaybackYear = dynamicPaybackYear !== null && row.year === dynamicPaybackYear;
+  });
 
   applicationState.profitability = {
     calculatedAt: new Date().toISOString(),
@@ -18069,6 +18152,10 @@ function calculateProjectProfitability() {
       installationCostTtc,
       simplePaybackYears,
       dynamicPaybackYears: dynamicPaybackYear,
+      paybackYear: dynamicPaybackYear,
+      batteryScenarioIncluded: investment.batteryIncluded === true,
+      solarCostTtc: Number(investment.solarCostTtc) || null,
+      batteryCostTtc: Number(investment.batteryCostTtc) || null,
       cumulativeSavings: yearly[yearly.length - 1]?.cumulativeSavings || 0,
       netGain: yearly[yearly.length - 1]?.cumulativeBalance || 0,
       projectionYears,
@@ -18119,6 +18206,14 @@ function renderFinancialResults() {
   const selfConsumptionRatePercent = toFiniteNumber(summary.selfConsumptionRatePercent, 0);
   const autonomyRatePercent = toFiniteNumber(summary.autonomyRatePercent, 0);
   const showFinancialProductionRates = ensureRendererLayoutStateV1().reportOptions?.finance === true;
+  const paybackYear = Number.isFinite(Number(summary.paybackYear)) ? Number(summary.paybackYear) : null;
+  const paybackLabel = Number.isFinite(summary.simplePaybackYears)
+    ? `${summary.simplePaybackYears.toFixed(1)} ans`
+    : null;
+  const scenarioLabel = summary.batteryScenarioIncluded === true ? "solaire + batterie" : "solaire seul";
+  const paybackSummaryLine = paybackYear !== null
+    ? `Temps de retour : <strong>${paybackLabel || `${paybackYear} ans`}</strong> — rentabilité atteinte en année <strong>${paybackYear}</strong> (${scenarioLabel})`
+    : `Temps de retour : <strong>supérieur à ${summary.projectionYears} ans</strong> (${scenarioLabel})`;
 
   if (kpis) {
     kpis.innerHTML = [
@@ -18130,15 +18225,21 @@ function renderFinancialResults() {
         `Autonomie : <strong>${autonomyRatePercent.toFixed(1)} %</strong>`
       ] : []),
       `Économie première année : <strong>${formatEuro(summary.firstYearSavingEuro)}</strong>`,
-      `Retour simple : <strong>${Number.isFinite(summary.simplePaybackYears) ? `${summary.simplePaybackYears.toFixed(1)} ans` : "-"}</strong>`,
-      `Retour dynamique : <strong>${Number.isFinite(summary.dynamicPaybackYears) ? `${summary.dynamicPaybackYears} ans` : "-"}</strong>`,
+      paybackSummaryLine,
       `Coût installation (devis) : <strong>${formatEuro(summary.installationCostTtc)} TTC</strong>`
     ].map((line) => `<p>${line}</p>`).join("");
   }
 
   if (tableBody) {
-    tableBody.innerHTML = result.yearly.map((row) => `
-      <tr class="${Number(row.cumulativeBalance) >= 0 ? "financial-year-row--profitable" : "financial-year-row--not-profitable"}">
+    tableBody.innerHTML = result.yearly.map((row) => {
+      const isPayback = row.isPaybackYear === true;
+      const rowClass = [
+        Number(row.cumulativeBalance) >= 0 ? "financial-year-row--profitable" : "financial-year-row--not-profitable",
+        isPayback ? "financial-year-row--payback" : ""
+      ].filter(Boolean).join(" ");
+      const badge = isPayback ? ' <span class="financial-payback-badge">✓ RENTABILITÉ ATTEINTE</span>' : "";
+      return `
+      <tr class="${rowClass}">
         <td>${row.year}</td>
         <td>${Math.round(row.productionKwh).toLocaleString("fr-FR")}</td>
         <td>${Math.round(row.directSelfConsumptionKwh).toLocaleString("fr-FR")}</td>
@@ -18149,9 +18250,10 @@ function renderFinancialResults() {
         <td>${formatEuro(row.annualCostAfterPv)}</td>
         <td>${formatEuro(row.annualSavingEuro)}</td>
         <td>${formatEuro(row.cumulativeSavings)}</td>
-        <td>${formatEuro(row.cumulativeBalance)}</td>
+        <td>${formatEuro(row.cumulativeBalance)}${badge}</td>
       </tr>
-    `).join("");
+    `;
+    }).join("");
   }
 
   const savingsChart = document.getElementById("financial-cumulative-savings-chart");
@@ -18172,7 +18274,18 @@ function renderFinancialResults() {
     const investmentPath = chartRows.map((row, index) => `${index ? "L" : "M"} ${x(index).toFixed(1)} ${y(summary.installationCostTtc).toFixed(1)}`).join(" ");
     const labels = chartRows.filter((row, index) => index === 0 || index === chartRows.length - 1 || index % 5 === 0)
       .map((row) => { const index = chartRows.indexOf(row); return `<text x="${x(index).toFixed(1)}" y="${height - 14}" text-anchor="middle">${row.year}</text>`; }).join("");
-    savingsChart.innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Economies cumulées et investissement initial"><g font-size="12" fill="#556a70"><text x="${padLeft}" y="18">Économies cumulées</text><text x="${padLeft + 180}" y="18">Investissement initial</text></g><circle cx="${padLeft - 12}" cy="14" r="5" fill="#0f3f4c"/><circle cx="${padLeft + 168}" cy="14" r="5" fill="#f08c3a"/><path d="${savingsPath}" fill="none" stroke="#0f3f4c" stroke-width="3"/><path d="${investmentPath}" fill="none" stroke="#f08c3a" stroke-width="3" stroke-dasharray="7 5"/><line x1="${padLeft}" y1="${padTop + chartHeight}" x2="${padLeft + chartWidth}" y2="${padTop + chartHeight}" stroke="#cfdde1"/>${labels}</svg>`;
+    // Marqueur au point de croisement economies cumulees / investissement.
+    const crossingYears = Number.isFinite(summary.simplePaybackYears) && paybackYear !== null
+      ? Math.min(summary.simplePaybackYears, chartRows.length - 1)
+      : null;
+    const crossingMarker = crossingYears === null ? "" : (() => {
+      const cx = padLeft + (crossingYears * chartWidth / Math.max(1, chartRows.length - 1));
+      const cy = y(summary.installationCostTtc);
+      const labelAnchor = cx > padLeft + (chartWidth * 0.75) ? "end" : "start";
+      const labelX = labelAnchor === "end" ? cx - 10 : cx + 10;
+      return `<line x1="${cx.toFixed(1)}" y1="${padTop}" x2="${cx.toFixed(1)}" y2="${(padTop + chartHeight).toFixed(1)}" stroke="#1e6f43" stroke-width="1.5" stroke-dasharray="4 4"/><circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="6" fill="#1e6f43" stroke="#ffffff" stroke-width="2"/><text x="${labelX.toFixed(1)}" y="${(cy - 12).toFixed(1)}" text-anchor="${labelAnchor}" font-size="13" font-weight="800" fill="#1e6f43">Retour : ${crossingYears.toFixed(1)} ans</text>`;
+    })();
+    savingsChart.innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Economies cumulées et investissement initial"><g font-size="12" fill="#556a70"><text x="${padLeft}" y="18">Économies cumulées</text><text x="${padLeft + 180}" y="18">Investissement initial</text></g><circle cx="${padLeft - 12}" cy="14" r="5" fill="#0f3f4c"/><circle cx="${padLeft + 168}" cy="14" r="5" fill="#f08c3a"/><path d="${savingsPath}" fill="none" stroke="#0f3f4c" stroke-width="3"/><path d="${investmentPath}" fill="none" stroke="#f08c3a" stroke-width="3" stroke-dasharray="7 5"/>${crossingMarker}<line x1="${padLeft}" y1="${padTop + chartHeight}" x2="${padLeft + chartWidth}" y2="${padTop + chartHeight}" stroke="#cfdde1"/>${labels}</svg>`;
   }
 
   if (reportSummary) {
@@ -18197,8 +18310,7 @@ function renderFinancialResults() {
       <p>Référence devis : ${summary.quoteReference || "Aucune"}</p>
       <p>Projection : ${summary.projectionYears} ans | Hausse énergie: ${getFinancialData().assumptions.annualElectricityIncreasePercent}% | Dégradation panneaux: ${getFinancialData().assumptions.annualPanelDegradationPercent}%</p>
       <p>Gain cumulé : ${formatEuro(summary.netGain)} sur ${summary.projectionYears} ans</p>
-      <p>Retour simple : ${Number.isFinite(summary.simplePaybackYears) ? `${summary.simplePaybackYears.toFixed(1)} ans` : "-"}</p>
-      <p>Retour dynamique : ${Number.isFinite(summary.dynamicPaybackYears) ? `${summary.dynamicPaybackYears} ans` : "-"}</p>
+      <p>${paybackSummaryLine}</p>
     `;
   }
 
@@ -21020,7 +21132,7 @@ function restoreClientAnnualConsumption() {
   }
 
   const value = Number(client.annualConsumptionKwh);
-  input.value = Number.isFinite(value) && value > 0 ? String(value) : "";
+  input.value = Number.isFinite(value) && value >= 0 ? String(value) : "";
 }
 
 function getFinancialData() {
@@ -23181,24 +23293,27 @@ async function reverseGeocodeCoordinates(latitude, longitude) {
     return null;
   }
 
-  const reverseEndpoint = GEOCODING_ENDPOINT.replace(/\/search$/, "/reverse");
   const params = new URLSearchParams({
-    lon: String(lon),
-    lat: String(lat),
-    index: "address",
-    limit: "1"
+    latitude: String(lat),
+    longitude: String(lon)
   });
 
-  const response = await fetch(`${reverseEndpoint}?${params.toString()}`, {
+  const response = await fetch(`/api/geocoding/reverse?${params.toString()}`, {
     headers: { Accept: "application/json" }
   });
   if (!response.ok) {
     throw new Error("Service de geocodage inverse indisponible");
   }
   const payload = await response.json();
-  const features = Array.isArray(payload?.features) ? payload.features : [];
-  const [best] = normalizeAddressResults(features);
-  return best || null;
+  return {
+    postcode: String(payload?.postalCode || "").trim(),
+    city: String(payload?.city || "").trim(),
+    label: String(payload?.label || payload?.address || "").trim(),
+    latitude: Number(payload?.latitude),
+    longitude: Number(payload?.longitude),
+    score: payload?.score,
+    distance: payload?.distance
+  };
 }
 
 function showOrthophotoIgnLayer() {
@@ -27035,7 +27150,7 @@ function renderQuotePage() {
         <div class="quote-client-box"><strong>${clientName}</strong><br>${clientAddress}<br>${client.phone || ''}<br>${client.email || ''}</div>
         <div class="quote-title-box"><h2>Devis</h2><label>N° <input id="quote-reference" value="${quote.reference}"></label><label>En date du : <input id="quote-date" type="date" value="${quote.date}"></label><p>Valable jusqu'au : ${getQuoteValidityDate(quote)}</p></div>
       </section>
-      <section class="quote-panel-summary"><strong>${quote.panelCount} panneaux ${escapeHtml(getQuotePanelDisplayLabelV1(quote))}</strong><span>Puissance totale : ${quote.powerKwc.toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2})} kWc</span><span>Mise à jour automatique depuis le calepinage et le catalogue produits</span></section>
+      <section class="quote-panel-summary"><strong>${Number(quote.panelCount || 0)} panneaux ${escapeHtml(getQuotePanelDisplayLabelV1(quote))}</strong><span>Puissance totale : ${Number(quote.powerKwc || 0).toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2})} kWc</span><span>Mise à jour automatique depuis le calepinage et le catalogue produits</span></section>
       <section class="quote-vat-toolbar quote-storage-toolbar" aria-label="BATTERIE / STOCKAGE">
         <strong>BATTERIE / STOCKAGE</strong>
         <span>Ajouter une solution de stockage</span>
@@ -28133,6 +28248,13 @@ async function hydrateProjectStateFromBackendV1(projectId) {
   client.postcode = crm?.client?.postalCode || client.postcode || "";
   client.city = crm?.client?.city || client.city || "";
   client.confirmedAddress = project.siteAddress?.formattedAddress || client.confirmedAddress || "";
+  console.info("[PROSPECT_ADDRESS_STAGE_4_STATE]", {
+    address: client.street,
+    postalCode: client.postcode,
+    city: client.city,
+    latitude: client.latitude || gps?.latitude || null,
+    longitude: client.longitude || gps?.longitude || null
+  });
   if (Number.isFinite(hydratedRoofLatitude) && Number.isFinite(hydratedRoofLongitude)) {
     client.latitude = hydratedRoofLatitude;
     client.longitude = hydratedRoofLongitude;
@@ -28146,18 +28268,16 @@ async function hydrateProjectStateFromBackendV1(projectId) {
   }
 
   const annualConsumptionKwh = Number(study?.annualConsumptionKwh || crm?.annualConsumptionKwh || 0);
-  if (annualConsumptionKwh > 0) {
-    client.annualConsumptionKwh = annualConsumptionKwh;
-    client.consumptionSource = "project-state";
-  }
+  client.annualConsumptionKwh = Number.isFinite(annualConsumptionKwh) && annualConsumptionKwh >= 0
+    ? annualConsumptionKwh
+    : 0;
+  client.consumptionSource = "project-state";
 
   applicationState.financialData = applicationState.financialData || {};
   applicationState.financialData.clientConsumption = {
     ...(applicationState.financialData.clientConsumption || {}),
-    annualConsumptionKwh: annualConsumptionKwh > 0
-      ? annualConsumptionKwh
-      : (applicationState.financialData.clientConsumption?.annualConsumptionKwh ?? client.annualConsumptionKwh ?? null),
-    source: annualConsumptionKwh > 0 ? "project-state" : (applicationState.financialData.clientConsumption?.source || "client-invoice")
+    annualConsumptionKwh: client.annualConsumptionKwh,
+    source: "project-state"
   };
   applicationState.financialData.investment = {
     ...(applicationState.financialData.investment || {}),
@@ -28408,11 +28528,24 @@ async function openExistingStudyFromProspectV1(projectId, prospectPrefill = null
       throw new Error("Etat projet introuvable pour ce projectId.");
     }
 
+    const hydratedClient = ensureClientState();
+    if ((!String(hydratedClient.postcode || hydratedClient.postalCode || "").trim() || !String(hydratedClient.city || "").trim()) && prospectPrefill) {
+      await applyProspectPrefillToClientPageV1(prospectPrefill);
+      await saveClientDossierToBackend({ silent: true });
+    }
+
     // Etude existante restauree avec succes: ne jamais reappliquer le prefill
     // prospect par-dessus (il ecraserait client/adresse/toiture reels).
     showApplicationPage("study-quote-page");
     mountStudyQuoteWorkspaceV1();
     studyQuoteWorkspace?.refresh?.();
+    console.info("[PROSPECT_ADDRESS_STAGE_5_DOM]", {
+      address: document.getElementById("client-street-input")?.value || "",
+      postalCode: document.getElementById("client-postcode-input")?.value || "",
+      city: document.getElementById("client-city-input")?.value || "",
+      latitude: ensureClientState().latitude || null,
+      longitude: ensureClientState().longitude || null
+    });
     updateMainWorkspaceNavigationState();
     return true;
   } catch (error) {
@@ -28529,6 +28662,17 @@ function normalizeProspectPrefillPayloadV1(raw) {
 }
 
 async function applyProspectPrefillToClientPageV1(raw) {
+  console.info("[PROSPECT_ADDRESS_RAW]", {
+    firstName: raw?.firstName || raw?.first_name || raw?.prenom || "",
+    lastName: raw?.lastName || raw?.last_name || raw?.nom || "",
+    address: raw?.address || raw?.street || raw?.adresse || "",
+    postalCode: raw?.postalCode || raw?.postcode || raw?.postal_code || "",
+    city: raw?.city || raw?.ville || "",
+    latitude: raw?.roofLatitude ?? raw?.latitude ?? null,
+    longitude: raw?.roofLongitude ?? raw?.longitude ?? null,
+    projectId: raw?.projectId || null,
+    prospectId: raw?.sourceProspectId || raw?.prospectId || raw?.clientId || null
+  });
   console.info("[PROSPECT_ADDRESS_INPUT]", {
     rawAddress: raw?.street ?? raw?.address ?? raw?.adresse ?? "",
     address: raw?.address ?? "",
@@ -28542,6 +28686,8 @@ async function applyProspectPrefillToClientPageV1(raw) {
   if (!prefill) {
     return false;
   }
+  console.info("[PROSPECT_ADDRESS_STAGE_1_RAW]", { address: prefill.street, postalCode: prefill.postcode, city: prefill.city, latitude: prefill.roofLatitude ?? prefill.addressLatitude, longitude: prefill.roofLongitude ?? prefill.addressLongitude });
+  console.info("[PROSPECT_ADDRESS_STAGE_2_NORMALIZED]", { address: prefill.street, postalCode: prefill.postcode, city: prefill.city, latitude: prefill.roofLatitude ?? prefill.addressLatitude, longitude: prefill.roofLongitude ?? prefill.addressLongitude });
 
   // Priorite 3: si code postal et/ou ville manquent encore et qu'un GPS est
   // disponible (toiture en priorite, sinon adresse), on complete via le
@@ -28557,6 +28703,7 @@ async function applyProspectPrefillToClientPageV1(raw) {
           if (!prefill.postcode && reverseResult.postcode) {
             prefill.postcode = reverseResult.postcode;
           }
+          console.info("[PROSPECT_ADDRESS_STAGE_3_GEOCODE]", { address: prefill.street, postalCode: prefill.postcode, city: prefill.city, latitude: fallbackLatitude, longitude: fallbackLongitude, score: reverseResult.score, distance: reverseResult.distance });
           if (!prefill.city && reverseResult.city) {
             prefill.city = reverseResult.city;
           }
@@ -28591,6 +28738,7 @@ async function applyProspectPrefillToClientPageV1(raw) {
   client.city = prefill.city || "";
   client.pdlPrm = prefill.pdlPrm || "";
   client.enedisConsent = prefill.enedisConsent === true;
+  console.info("[PROSPECT_ADDRESS_STAGE_4_STATE]", { address: client.street, postalCode: client.postcode, city: client.city, latitude: client.latitude || prefill.roofLatitude || prefill.addressLatitude || null, longitude: client.longitude || prefill.roofLongitude || prefill.addressLongitude || null });
 
   if (Number.isFinite(prefill.annualConsumptionKwh) && prefill.annualConsumptionKwh > 0) {
     client.annualConsumptionKwh = prefill.annualConsumptionKwh;
@@ -28598,6 +28746,13 @@ async function applyProspectPrefillToClientPageV1(raw) {
   }
 
   const project = ensureProjectState();
+  project.siteAddress = normalizeProjectSiteAddress({
+    ...(project.siteAddress || {}),
+    street: client.street,
+    postalCode: client.postcode,
+    city: client.city,
+    country: project.siteAddress?.country || "France"
+  });
   if (prefill.electricalPhaseNormalized) {
     project.electricalPhase = prefill.electricalPhaseNormalized;
   }
@@ -28641,6 +28796,7 @@ async function applyProspectPrefillToClientPageV1(raw) {
     postalCode: document.getElementById("client-postcode-input")?.value || "",
     city: document.getElementById("client-city-input")?.value || ""
   });
+  console.info("[PROSPECT_ADDRESS_STAGE_5_DOM]", { address: document.getElementById("client-street-input")?.value || "", postalCode: document.getElementById("client-postcode-input")?.value || "", city: document.getElementById("client-city-input")?.value || "", latitude: client.latitude || null, longitude: client.longitude || null });
 
   // Priorité stricte au GPS toiture transmis par le client simulateur.
   // Le GPS d'adresse ne sert qu'en fallback historique.
@@ -28961,6 +29117,51 @@ function mountSavedQuotesWorkspaceV1() {
   savedQuotesWorkspace.mount();
 }
 
+// Batterie REELLEMENT retenue au projet (devis batterie / materiel selectionne).
+// Ne jamais confondre avec batterySimulationProductId (simulation pages 03/05).
+function getSelectedProjectBatteryV1() {
+  const quote = ensureQuoteState();
+  const items = Array.isArray(quote?.items) ? quote.items : [];
+  const isBatterySection = (item) => String(item?.quoteSection || item?.catalogProductMeta?.quoteSection || "").toUpperCase() === "BATTERY";
+  const isBatteryFamily = (item) => ["battery", "batterie"].includes(
+    String(item?.productFamily || item?.catalogProductMeta?.family || "").toLowerCase()
+  );
+  const isActive = (item) => item?.active !== false && Number(item?.quantity || 0) > 0;
+  const batteryLines = items.filter((item) => isActive(item) && (isBatterySection(item) || isBatteryFamily(item)));
+
+  if (batteryLines.length === 0) {
+    return { present: false };
+  }
+
+  const isProtection = (item) => /coffret|protection|disjoncteur|fusible|c[aâ]ble/i.test(String(item?.designation || ""));
+  const isService = (item) => /pose|mise en service|forfait|raccordement/i.test(String(item?.designation || ""));
+  const unitLine = batteryLines.find((item) => !isProtection(item) && !isService(item)) || null;
+  if (!unitLine) {
+    return { present: false };
+  }
+
+  const catalogProduct = getCatalogProductsForFamilyV1("battery")
+    .find((product) => String(product?.productId || "") === String(unitLine.selectedProductId || "")) || null;
+  const capacityKwh = parseCatalogNumberV1(catalogProduct?.capacityKwh)
+    ?? parseCatalogNumberV1(unitLine?.catalogProductMeta?.capacityKwh)
+    ?? parseCatalogNumberV1(applicationState?.financialData?.battery?.capacityKwh);
+  const protectionLine = batteryLines.find((item) => isProtection(item)) || null;
+
+  return {
+    present: true,
+    productId: String(unitLine.selectedProductId || unitLine.productId || "").trim(),
+    model: String(unitLine.designation || catalogProduct?.designation || "Batterie").trim(),
+    capacityKwh: Number.isFinite(capacityKwh) ? capacityKwh : null,
+    capacityLabel: Number.isFinite(capacityKwh)
+      ? `${capacityKwh.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} kWh`
+      : "",
+    nominalVoltageLabel: String(catalogProduct?.nominalVoltage || unitLine?.catalogProductMeta?.nominalVoltage || "51,2 V").trim(),
+    hasProtection: Boolean(protectionLine),
+    protectionLabel: String(protectionLine?.designation || "").trim(),
+    quoteReference: String(quote?.reference || "").trim()
+  };
+}
+
 function mountSingleLineSchemaWorkspaceV1() {
   const root = document.getElementById("schema-page");
   if (!root) {
@@ -28984,6 +29185,7 @@ function mountSingleLineSchemaWorkspaceV1() {
           layoutRoofs: layoutRuntime.layoutRoofs,
           electricalStrings: layoutRuntime.electricalStrings,
           layoutSourceDiagnostics: layoutRuntime.layoutSourceDiagnostics,
+          projectBattery: getSelectedProjectBatteryV1(),
           quote,
           catalogItems
         };
@@ -29064,6 +29266,16 @@ function mountCrmWorkspaceV1() {
   }
 
   crmWorkspace.mount();
+  const diagnostic = window.__CRM_NAV_DIAGNOSTIC__;
+  if (diagnostic && diagnostic.activePageId === "crm-page") {
+    const finalDiagnostic = {
+      ...diagnostic,
+      route: "#/crm-page",
+      mountedWorkspace: true
+    };
+    window.__CRM_NAV_DIAGNOSTIC__ = finalDiagnostic;
+    console.info("[CRM_NAV_DIAGNOSTIC]", finalDiagnostic);
+  }
 }
 
 function ensureClientProfileState() {
@@ -31107,8 +31319,12 @@ function initializeApplicationNavigation() {
   showApplicationPage(initialPage || "client-page");
   runBootstrapStepSafely("mountStudyQuoteWorkspaceV1", () => mountStudyQuoteWorkspaceV1());
   runBootstrapStepSafely("mountProductsWorkspaceV1", () => mountProductsWorkspaceV1());
-  runBootstrapStepSafely("mountCrmWorkspaceV1", () => mountCrmWorkspaceV1());
-  runBootstrapStepSafely("mountDpMairieWorkspaceV1", () => mountDpMairieWorkspaceV1());
+  if (initialPage === "crm-page") {
+    runBootstrapStepSafely("mountCrmWorkspaceV1", () => mountCrmWorkspaceV1());
+  }
+  if (initialPage === "dp-mairie-page") {
+    runBootstrapStepSafely("mountDpMairieWorkspaceV1", () => mountDpMairieWorkspaceV1());
+  }
   updateMainWorkspaceNavigationState();
   updateContinueToLayoutButton();
   updateProjectSummary();

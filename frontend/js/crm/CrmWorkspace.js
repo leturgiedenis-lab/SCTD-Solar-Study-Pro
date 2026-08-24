@@ -1,6 +1,6 @@
 import { renderWattuneedIntegrationV1 } from "./integrations/WattuneedIntegrationV1.js";
 import { createCrmClientsPageV1 } from "./clients/CrmClientsPageV1.js?cb=20260731-crm-pipeline-v3";
-import { createCrmProspectsPageV1 } from "./prospects/CrmProspectsPageV1.js?cb=20260823-pdl-enedis-v1";
+import { createCrmProspectsPageV1 } from "./prospects/CrmProspectsPageV1.js?cb=20260824-zero-consumption-v1";
 import { createCrmEditionPageV1 } from "./edition/CrmEditionPageV1.js?cb=20260811-crm-edition-v1";
 import { createCrmDirectSendPageV1 } from "./direct/CrmDirectSendPageV1.js?cb=20260813-direct-send-v2";
 

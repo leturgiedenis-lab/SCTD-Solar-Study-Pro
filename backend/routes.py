@@ -46,6 +46,7 @@ from backend.crm.clients_service_v1 import (
     generate_installer_dossier_v2,
     get_crm_client_folder_v1,
     get_crm_clients_table_v1,
+    get_saved_quotes_table_v1,
     list_installer_dossier_history_v2,
     queue_installer_dossier_offline_sync_v2,
     update_installer_dossier_checklist_v2,
@@ -1048,6 +1049,32 @@ def read_crm_clients_v1(
     return CrmClientsTableResponseV1(**payload)
 
 
+@router.get("/geocoding/reverse", tags=["geocoding"])
+async def reverse_geocoding_route(
+    latitude: float = Query(...),
+    longitude: float = Query(...),
+) -> dict[str, Any]:
+    """Proxy IGN reverse geocoding so browser CORS cannot drop postal/city data."""
+    url = "https://data.geopf.fr/geocodage/reverse"
+    params = {"lon": longitude, "lat": latitude, "index": "address", "limit": 1}
+    async with httpx.AsyncClient(timeout=12) as client:
+        response = await client.get(url, params=params, headers={"Accept": "application/json"})
+        response.raise_for_status()
+    features = response.json().get("features") or []
+    properties = features[0].get("properties") if features and isinstance(features[0], dict) else {}
+    properties = properties if isinstance(properties, dict) else {}
+    return {
+        "address": properties.get("street") or properties.get("name") or properties.get("label") or "",
+        "postalCode": properties.get("postcode") or "",
+        "city": properties.get("city") or properties.get("postal_town") or properties.get("administrative_area_level_3") or "",
+        "latitude": latitude,
+        "longitude": longitude,
+        "label": properties.get("label") or "",
+        "score": properties.get("score"),
+        "distance": properties.get("distance"),
+    }
+
+
 @router.get("/crm/clients/v1/{client_id}", response_model=CrmClientFolderResponseV1, tags=["crm-clients"])
 def read_crm_client_folder_v1(
     client_id: str,
@@ -1060,6 +1087,27 @@ def read_crm_client_folder_v1(
         return CrmClientFolderResponseV1(**payload)
     except LookupError as error:
         raise HTTPException(status_code=404, detail=str(error)) from None
+
+
+@router.get("/quotes", tags=["saved-quotes"])
+def read_saved_quotes_v1(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=30, ge=1, le=200),
+    search: str = Query(default=""),
+    archived: bool = Query(default=False),
+    sort_dir: str = Query(default="desc"),
+    x_sctd_permissions: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _require_permission("crm.clients.read", x_sctd_permissions)
+    return get_saved_quotes_table_v1(
+        db,
+        page=page,
+        page_size=page_size,
+        search=search,
+        archived=archived,
+        sort_dir=sort_dir,
+    )
 
 
 @router.get("/crm/edition", response_model=CrmEditionLeadListResponse, tags=["crm-edition"])
@@ -1592,6 +1640,7 @@ async def simulator_prospects_list_route(
             "postal_code": sim_data.get("postalCode", ""),
             "city": sim_data.get("city", ""),
             "annual_consumption_kwh": sim_data.get("annualConsumptionKwh"),
+            "monthly_electricity_bill_euro": sim_data.get("monthlyElectricityBillEuro", 0),
             "roof_type": sim_data.get("roofType", ""),
             "electrical_phase": "Monophasee" if sim_data.get("phasing") == "mono" else "Triphasee" if sim_data.get("phasing") == "tri" else "",
             "comment": profile.notes or "",
@@ -2011,7 +2060,8 @@ async def simulator_prospect_route(
         "roofOrientation": body.get("roofOrientation") or body.get("roofOrientationLabel") or body.get("azimuthLabel"),
         "roofPitchDegrees": body.get("roofPitchDegrees"),
         "roofSurface": body.get("roofSurface"),
-        "annualConsumptionKwh": body.get("annualConsumptionKwh"),
+        "annualConsumptionKwh": 0 if body.get("annualConsumptionKwh") in (None, "") else body.get("annualConsumptionKwh"),
+        "monthlyElectricityBillEuro": 0 if body.get("monthlyElectricityBillEuro") in (None, "") else body.get("monthlyElectricityBillEuro"),
         "phasing": body.get("phasing"),
         "roofType": body.get("roofType"),
         "batteryEnabled": body.get("batteryEnabled"),
@@ -2123,6 +2173,8 @@ async def simulator_prospect_route(
                 or duplicate_client_id
             )
             existing_json.update({k: v for k, v in simulation_snapshot.items() if k != "simulations"})
+            annual_consumption = simulation_snapshot.get("annualConsumptionKwh")
+            profile.annual_consumption_kwh = 0 if annual_consumption in (None, "") else int(annual_consumption)
             # Un commentaire prospect deja stocke ne doit jamais etre efface par une soumission sans commentaire.
             if not client_comment and previous_comment:
                 existing_json["clientComment"] = previous_comment
@@ -2205,7 +2257,8 @@ async def simulator_prospect_route(
             if profile is None:
                 profile = CrmClientProfile(client_id=client_id)
                 db.add(profile)
-            profile.annual_consumption_kwh = int(simulation_snapshot.get("annualConsumptionKwh") or 0) or None
+            annual_consumption = simulation_snapshot.get("annualConsumptionKwh")
+            profile.annual_consumption_kwh = 0 if annual_consumption in (None, "") else int(annual_consumption)
             profile.housing_type = str(simulation_snapshot.get("roofType") or "").capitalize() or None
             profile.meter_type = "Monophasee" if simulation_snapshot.get("phasing") == "mono" else "Triphasee" if simulation_snapshot.get("phasing") == "tri" else None
             profile.notes = sim_notes
@@ -2600,6 +2653,9 @@ def internal_project_patch_route(
 def internal_project_pdf_generated_route(
     project_id: str,
     actor: str = Query(default="system"),
+    quote_id: str = Query(default=""),
+    quote_reference: str = Query(default=""),
+    quote_version: int = Query(default=1, ge=1),
     x_sctd_permissions: str | None = Header(default=None),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
@@ -2616,7 +2672,11 @@ def internal_project_pdf_generated_route(
         event_type="pdf.generated",
         source_module="pdf-engine",
         actor=actor,
-        payload_json="{}",
+        payload_json=json.dumps({
+            "quoteId": str(quote_id or "").strip(),
+            "quoteReference": str(quote_reference or "").strip(),
+            "quoteVersion": int(quote_version),
+        }),
         state_version=0,
     )
     db.add(event)

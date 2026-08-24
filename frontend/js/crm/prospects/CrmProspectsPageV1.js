@@ -126,7 +126,7 @@ function statusLabel(status) {
 
 function formatConsumption(value) {
   const num = Number(value);
-  if (!Number.isFinite(num) || num <= 0) return "-";
+  if (!Number.isFinite(num) || num < 0) return "-";
   return `${Math.round(num)} kWh`;
 }
 
@@ -1197,7 +1197,7 @@ export function createCrmProspectsPageV1(options = {}) {
       `<p>Telephone: <strong>${safeText(selected.phone, "-")}</strong></p>`,
       `<p>Adresse: <strong>${safeText(buildDisplayAddress(isSimulator ? {...selected, address: sim.address, city: sim.city} : selected), "-")}</strong></p>`,
       `<p>Soumis le: <strong>${formatDateFr(selected.created_at || selected.createdAt)}</strong></p>`,
-      `<p>Consommation: <strong>${formatConsumption(selected.annual_consumption_kwh || sim.annualConsumptionKwh)}</strong></p>`,
+          `<p>Consommation annuelle: <strong>${formatConsumption(selected.annual_consumption_kwh ?? sim.annualConsumptionKwh ?? 0)}</strong></p><p>Facture mensuelle: <strong>${Number(selected.monthly_electricity_bill_euro ?? sim.monthlyElectricityBillEuro ?? 0).toLocaleString("fr-FR")} EUR</strong></p>`,
       !isSimulator ? `<p>Toiture: <strong>${safeText(selected.roof_type, "-")}</strong></p>` : "",
       !isSimulator ? `<p>Phase: <strong>${safeText(selected.electrical_phase, "-")}</strong></p>` : "",
       !isSimulator ? `<p>Commentaire: <strong>${safeText(selected.comment, "-")}</strong></p>` : "",

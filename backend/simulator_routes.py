@@ -371,7 +371,8 @@ async def simulator_prospect_route(request: Request, db: Session = Depends(get_d
         "roofOrientation": body.get("roofOrientation") or body.get("roofOrientationLabel") or body.get("azimuthLabel"),
         "roofPitchDegrees": body.get("roofPitchDegrees"),
         "roofSurface": body.get("roofSurface"),
-        "annualConsumptionKwh": body.get("annualConsumptionKwh"),
+        "annualConsumptionKwh": 0 if body.get("annualConsumptionKwh") in (None, "") else body.get("annualConsumptionKwh"),
+        "monthlyElectricityBillEuro": 0 if body.get("monthlyElectricityBillEuro") in (None, "") else body.get("monthlyElectricityBillEuro"),
         "phasing": body.get("phasing"),
         "roofType": body.get("roofType"),
         "batteryEnabled": body.get("batteryEnabled"),
@@ -482,7 +483,8 @@ async def simulator_prospect_route(request: Request, db: Session = Depends(get_d
             if profile is None:
                 profile = CrmClientProfile(client_id=client_id)
                 db.add(profile)
-            profile.annual_consumption_kwh = int(simulation_snapshot.get("annualConsumptionKwh") or 0) or None
+            annual_consumption = simulation_snapshot.get("annualConsumptionKwh")
+            profile.annual_consumption_kwh = 0 if annual_consumption in (None, "") else int(annual_consumption)
             profile.housing_type = str(simulation_snapshot.get("roofType") or "").capitalize() or None
             profile.meter_type = ("Monophasee" if simulation_snapshot.get("phasing") == "mono"
                                   else "Triphasee" if simulation_snapshot.get("phasing") == "tri" else None)

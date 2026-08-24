@@ -427,12 +427,12 @@ body {
 
       <div class="field">
         <label class="label" for="annual-consumption-input">Consommation annuelle</label>
-        <input id="annual-consumption-input" class="input" type="number" min="0" step="100" value="10000" placeholder="Ex : 10000">
+        <input id="annual-consumption-input" class="input" type="number" min="0" step="100" value="0" placeholder="Ex : 10000">
       </div>
 
       <div class="field">
         <label class="label" for="monthly-bill-input">Facture mensuelle</label>
-        <input id="monthly-bill-input" class="input" type="number" min="0" step="10" value="250" placeholder="Ex : 250">
+        <input id="monthly-bill-input" class="input" type="number" min="0" step="10" value="0" placeholder="Ex : 250">
       </div>
 
       <div class="field">
@@ -510,7 +510,7 @@ const S = {
   roofType: "tuile",
   phasing: "unknown",
   consumptionMode: "kwh",
-  consumptionValue: 10000,
+  consumptionValue: 0,
   analyticsSessionId: null,
   analyticsSent: new Set(),
   comment: "",
@@ -582,12 +582,9 @@ function syncConsumptionUi() {
   const bill = document.getElementById("monthly-bill-input");
   if (!annual || !bill) return;
 
-  if (!annual.value) annual.value = "10000";
-  if (!bill.value) bill.value = "250";
-
   S.consumptionMode = "annual-kwh";
-  S.annualConsumptionKwh = Number(annual.value || 0);
-  S.monthlyElectricityBillEuro = Number(bill.value || 0);
+  S.annualConsumptionKwh = annual.value === "" ? 0 : Number(annual.value);
+  S.monthlyElectricityBillEuro = bill.value === "" ? 0 : Number(bill.value);
 }
 
 window.addEventListener("DOMContentLoaded", () => {
@@ -766,8 +763,8 @@ window.submitProspect = async function() {
   const annualInput = document.getElementById("annual-consumption-input");
   const billInput = document.getElementById("monthly-bill-input");
   const commentInput = document.getElementById("project-comment-input");
-  S.annualConsumptionKwh = Number(annualInput?.value || 0);
-  S.monthlyElectricityBillEuro = Number(billInput?.value || 0);
+  S.annualConsumptionKwh = annualInput?.value === "" ? 0 : Number(annualInput?.value);
+  S.monthlyElectricityBillEuro = billInput?.value === "" ? 0 : Number(billInput?.value);
   S.comment = String(commentInput?.value || "").trim();
   S.consumptionValue = S.annualConsumptionKwh || S.monthlyElectricityBillEuro || 0;
 
@@ -786,8 +783,8 @@ window.submitProspect = async function() {
     roofType: S.roofType,
     phasing: S.phasing,
     electricalPhase: S.phasing,
-    annualConsumptionKwh: S.annualConsumptionKwh || 0,
-    monthlyElectricityBillEuro: S.monthlyElectricityBillEuro || 0,
+    annualConsumptionKwh: Number.isFinite(S.annualConsumptionKwh) ? S.annualConsumptionKwh : 0,
+    monthlyElectricityBillEuro: Number.isFinite(S.monthlyElectricityBillEuro) ? S.monthlyElectricityBillEuro : 0,
     comment: S.comment,
     pdlPrm: String(document.getElementById("pdl-prm-input")?.value || "").trim() || null,
     enedisConsent: Boolean(document.getElementById("enedis-consent-input")?.checked),
