@@ -4,6 +4,8 @@ import json as _json
 import hashlib as _hashlib
 import re as _re
 import time as _time
+import logging
+from uuid import uuid4
 from hmac import compare_digest
 from datetime import datetime, timezone
 from typing import Any
@@ -15,6 +17,37 @@ from sqlalchemy.orm import Session
 from backend.database import get_db
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
+
+
+def _mask_phone_v1(phone: str) -> str:
+    digits = _re.sub(r"\D", "", str(phone or ""))
+    if digits.startswith("33") and len(digits) >= 10:
+        return f"+33{digits[2:6]}****{digits[-4:]}"
+    if digits.startswith("0") and len(digits) >= 10:
+        return f"+33{digits[1:5]}****{digits[-4:]}"
+    return "[redacted]"
+
+
+def _trigger_simulator_sms_v1(*, submission_id: str, phone: str, first_name: str) -> dict[str, Any]:
+    from backend.integrations.brevo_transactional_service import BrevoServiceError, get_brevo_transactional_service
+
+    service = get_brevo_transactional_service()
+    if not phone:
+        logger.warning("[SMS_TRIGGER] %s triggered=false reason=phone_missing", submission_id)
+        return {"status": "skipped", "reason": "phone_missing"}
+    logger.info("[SMS_TRIGGER] %s triggered=true provider=Brevo phone=%s", submission_id, _mask_phone_v1(phone))
+    content = f"Bonjour {first_name}, votre demande SCTD a bien ete recue. Notre equipe vous recontactera prochainement."
+    try:
+        result = service.send_transactional_sms(to_phone=phone, content=content)
+        logger.info("[SMS_PROVIDER_RESPONSE] %s provider=Brevo httpStatus=%s providerMessageId=%s providerStatus=%s errorCode=%s", submission_id, result.get("providerHttpStatus"), result.get("messageId") or "", result.get("providerStatus") or result.get("status") or "", result.get("errorCode") or "")
+        return result
+    except BrevoServiceError as error:
+        logger.error("[SMS_PROVIDER_RESPONSE] %s provider=Brevo httpStatus=%s providerMessageId= providerStatus=failed errorCode=%s errorMessage=%s", submission_id, error.status_code, error.code, str(error))
+        return {"status": "failed", "provider": "Brevo", "providerHttpStatus": error.status_code, "errorCode": error.code, "errorMessage": str(error)}
+    except Exception as error:
+        logger.exception("[SMS_PROVIDER_RESPONSE] %s provider=Brevo providerStatus=failed errorCode=UNEXPECTED_SMS_ERROR errorMessage=%s", submission_id, str(error))
+        return {"status": "failed", "provider": "Brevo", "errorCode": "UNEXPECTED_SMS_ERROR", "errorMessage": str(error)}
 
 _ALLOWED_FUNNEL_EVENTS = {
     "landing_view",
@@ -317,6 +350,7 @@ async def internal_simulator_prospects_route(
 
 @router.post("/simulator/prospect", tags=["simulator"], status_code=201)
 async def simulator_prospect_route(request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+    submission_id = f"SIM-{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}-{uuid4().hex[:10]}"
     client_ip = request.client.host if request.client else "unknown"
     if _check_rate_limit(client_ip):
         raise HTTPException(status_code=429, detail="Trop de soumissions. Réessayez dans quelques minutes.")
@@ -502,6 +536,8 @@ async def simulator_prospect_route(request: Request, db: Session = Depends(get_d
         except Exception:
             pass
 
+    sms_result = _trigger_simulator_sms_v1(submission_id=submission_id, phone=phone, first_name=first_name)
+    logger.info("[SIMULATOR_SUBMISSION] submissionId=%s created=true phonePresent=%s phoneNormalized=%s crmSync=true smsRequested=%s", submission_id, bool(phone), _mask_phone_v1(phone), sms_result.get("status") != "skipped")
     return {
         "ok": True,
         "clientId": client_id,
@@ -509,6 +545,8 @@ async def simulator_prospect_route(request: Request, db: Session = Depends(get_d
         "isDuplicate": bool(possible_duplicate),
         "possibleDuplicate": bool(possible_duplicate),
         "duplicateClientId": duplicate_client_id,
+        "submissionId": submission_id,
+        "sms": sms_result,
         "message": f"Prospect {first_name} {last_name} enregistré avec succès.",
         "simulationData": {
             "powerKwc": simulation_snapshot.get("powerKwc"),

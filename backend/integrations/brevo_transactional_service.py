@@ -155,6 +155,7 @@ class BrevoTransactionalService:
         self.communication_mode = str(settings.outbound_communication_mode or "test").strip().lower() or "test"
         self.test_email = _clean_email(settings.outbound_test_email)
         self.test_phone = _normalize_phone(settings.outbound_test_phone)
+        self.last_response_status: int | None = None
 
     def config_status(self) -> BrevoConfigStatus:
         return BrevoConfigStatus(
@@ -263,6 +264,7 @@ class BrevoTransactionalService:
                 )
             raise BrevoServiceError(f"{response.status_code} {message}", code, response.status_code)
 
+        self.last_response_status = response.status_code
         return body
 
     def verify_sender(self) -> dict[str, Any]:
@@ -543,6 +545,9 @@ class BrevoTransactionalService:
             "messageId": str(response.get("messageId") or response.get("reference") or ""),
             "originalRecipient": original_phone,
             "actualRecipient": actual_phone,
+            "provider": "Brevo",
+            "providerHttpStatus": self.last_response_status,
+            "providerStatus": "accepted",
             "metrics": metrics,
         }
 
