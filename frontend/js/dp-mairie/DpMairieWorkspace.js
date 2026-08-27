@@ -1,4 +1,11 @@
 import { isQuoteVisibleInMainLists } from "../shared/quoteStatus.js";
+import {
+  auditDpStorageV1,
+  deleteProjectMedia,
+  primeDpMediaCacheV1,
+  readDpStateV1,
+  writeDpStateV1
+} from "./DpMediaStoreV1.js?cb=20260826-dp-media-store-v1";
 
 const DP_STORAGE_PREFIX = "dp-mairie-v1";
 const DP_LAST_KEY = `${DP_STORAGE_PREFIX}:last`;
@@ -128,8 +135,20 @@ function getMissingCodePriority(code) {
   return index >= 0 ? index : 999;
 }
 
+// Donnee absente ou invalide: la generation reste interdite.
 function isBlockingDpStatus(status) {
-  return [DP_ITEM_STATUS.NOT_AVAILABLE, DP_ITEM_STATUS.OUTDATED, DP_ITEM_STATUS.BLOCKED].includes(status);
+  return [DP_ITEM_STATUS.NOT_AVAILABLE, DP_ITEM_STATUS.BLOCKED].includes(status);
+}
+
+// Document existant mais perime: la generation est justement l'action attendue.
+function isRegenerableDpStatus(status) {
+  return status === DP_ITEM_STATUS.OUTDATED;
+}
+
+const DP_REGENERABLE_PIECE_STATUSES = new Set(["A_REGENERER", "OUTDATED", "STALE"]);
+
+function isRegenerablePieceStatus(status) {
+  return DP_REGENERABLE_PIECE_STATUSES.has(String(status || "").toUpperCase());
 }
 
 function isChecklistOkStatus(status) {
@@ -496,11 +515,7 @@ function getPreviewStatusFromTechnicalStatus(technicalStatus) {
 function getLocalPhotoForPiece(dossier, piece) {
   const pieceUpper = String(piece).toUpperCase();
   // Lire d'abord depuis la clé dédiée SV (jamais écrasée par refreshDossierInputs).
-  const svKey = dossier?.projectId ? `dp-mairie-v1:${dossier.projectId}:sv-captures` : null;
-  let svCaptures = null;
-  if (svKey && typeof window !== "undefined" && window.localStorage) {
-    try { svCaptures = JSON.parse(window.localStorage.getItem(svKey) || "{}"); } catch {}
-  }
+  const svCaptures = readSvCapturesV1(dossier?.projectId);
   if (pieceUpper === "DP7") {
     if (svCaptures?.near?.dataUrl) return svCaptures.near;
     const photos = Array.isArray(dossier?.photos) ? dossier.photos : [];
@@ -561,12 +576,14 @@ function getPreviewPieceStatus(dossier, piece) {
 function renderDossierSummaryCompact(dossier) {
   const checklist = evaluateDossierInputChecklist(dossier, "summary");
   const calepinageItem = checklist.items.find((item) => item.key === "calepinage");
+  const panels = checklist.panels || getCanonicalDpPanelCountV1(dossier);
   const fields = [
     ["Client", safeText(dossier?.clientSnapshot?.fullName || dossier?.clientSnapshot?.name, "Non renseigne")],
     ["Adresse chantier", safeText(dossier?.quoteSnapshot?.address || dossier?.clientSnapshot?.address, "Non renseigne")],
     ["Devis", `${safeText(dossier?.quoteSnapshot?.reference, "Non renseigne")} - V${safeText(dossier?.quoteVersion || dossier?.quoteSnapshot?.quoteVersion || 1, "1")}`],
     ["Puissance", dossier?.quoteSnapshot?.powerKwc ? formatKwcFr2(dossier.quoteSnapshot.powerKwc) : "Recherche automatique en cours"],
-    ["Panneaux", dossier?.quoteSnapshot?.panelCount ? formatPanelCount(dossier.quoteSnapshot.panelCount) : "Recherche automatique en cours"],
+    ["Panneaux (devis)", panels.panelCount ? formatPanelCount(panels.panelCount) : "Recherche automatique en cours"],
+    ["Panneaux positionnés", panels.panelCountLayout ? formatPanelCount(panels.panelCountLayout) : "-"],
     ["Calepinage", getChecklistStatusLabel(calepinageItem?.status)],
     ["Version DP", getStatusLabel(dossier?.status || "BROUILLON")]
   ];
@@ -576,6 +593,13 @@ function renderDossierSummaryCompact(dossier) {
   const title = document.createElement("h4");
   title.textContent = "DOSSIER EN COURS";
   box.appendChild(title);
+  if (panels.layoutIncomplete) {
+    const warn = document.createElement("p");
+    warn.className = "dp-panel-count-warning";
+    warn.style.cssText = "margin:4px 0 8px;padding:6px 10px;border-radius:6px;background:#fff8e1;border:1px solid #f0ad4e;color:#7a4100;font-size:12px;font-weight:600;";
+    warn.textContent = `⚠ ${panels.warning}. Quantité contractuelle retenue : ${panels.panelCountQuoted} (devis).`;
+    box.appendChild(warn);
+  }
   const grid = document.createElement("div");
   grid.className = "dp-dossier-summary-grid";
   fields.forEach(([label, value]) => {
@@ -1011,6 +1035,37 @@ function toOuiNon(value) {
   return value ? "OUI" : "NON";
 }
 
+/**
+ * Regle metier DP: la quantite contractuelle de panneaux vient exclusivement du devis.
+ * Le calepinage ne fournit que la geometrie (positions, toitures, orientation).
+ */
+export function getCanonicalDpPanelCountV1(dossier = {}) {
+  const quote = dossier?.quoteSnapshot || {};
+  const layoutSnapshot = dossier?.layoutSnapshot || {};
+  const geo = dossier?.dpGeoContext || {};
+
+  const panelCountQuoted = Math.max(
+    safeNumber(quote?.panelCount),
+    safeNumber(quote?.summary?.panelCount)
+  );
+  const panelCountLayout = Math.max(
+    Array.isArray(geo?.panelGeometries) ? geo.panelGeometries.length : 0,
+    safeNumber(layoutSnapshot?.panelCount)
+  );
+
+  const layoutIncomplete = panelCountQuoted > 0 && panelCountLayout > 0 && panelCountLayout !== panelCountQuoted;
+  return {
+    panelCount: panelCountQuoted || panelCountLayout,
+    panelCountQuoted,
+    panelCountLayout,
+    source: panelCountQuoted > 0 ? "DEVIS" : "CALEPINAGE",
+    layoutIncomplete,
+    warning: layoutIncomplete
+      ? `Calepinage incomplet : ${panelCountQuoted} panneaux au devis, ${panelCountLayout} panneaux positionnés`
+      : ""
+  };
+}
+
 function computeDpUnifiedBusinessState(dossier, consumer = "unknown") {
   const geo = dossier?.dpGeoContext || {};
   const validation = geo?.validation || {};
@@ -1059,7 +1114,8 @@ function computeDpUnifiedBusinessState(dossier, consumer = "unknown") {
   }
 
   const panelCountFromLayout = Number(layoutSnapshot?.panelCount || 0);
-  const panelCount = Math.max(Number(quote?.panelCount || 0), panelGeometries.length, panelCountFromLayout);
+  const canonicalPanels = getCanonicalDpPanelCountV1(dossier);
+  const panelCount = canonicalPanels.panelCount;
   const panelWidth = Number(
     resolvedPanelDimensions?.panelWidthM
     || resolvedPanelDimensions?.panelWidth
@@ -1291,21 +1347,29 @@ function projectStorageKey(projectId) {
   return `${DP_STORAGE_PREFIX}:${projectId}`;
 }
 
+function svCapturesStorageKey(projectId) {
+  return `${DP_STORAGE_PREFIX}:${projectId}:sv-captures`;
+}
+
+function readSvCapturesV1(projectId) {
+  if (!projectId) return {};
+  return readDpStateV1(svCapturesStorageKey(projectId)) || {};
+}
+
+function writeSvCapturesV1(projectId, captures) {
+  if (!projectId) return;
+  writeDpStateV1(svCapturesStorageKey(projectId), captures || {}, projectId);
+}
+
 function loadStoredProjects() {
   if (!window?.localStorage) return [];
   const rows = [];
   for (let index = 0; index < window.localStorage.length; index += 1) {
     const key = window.localStorage.key(index);
     if (!key || !key.startsWith(`${DP_STORAGE_PREFIX}:`) || key === DP_LAST_KEY) continue;
-    try {
-      const raw = window.localStorage.getItem(key);
-      if (!raw) continue;
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === "object") {
-        rows.push(parsed);
-      }
-    } catch {
-      // ignore corrupted payloads
+    const parsed = readDpStateV1(key);
+    if (parsed && typeof parsed === "object") {
+      rows.push(parsed);
     }
   }
   return rows;
@@ -1318,18 +1382,15 @@ function saveStoredProject(payload) {
     updatedAt: new Date().toISOString(),
     version: Number(payload.version || 1)
   };
-  window.localStorage.setItem(projectStorageKey(snapshot.projectId), JSON.stringify(snapshot));
-  window.localStorage.setItem(DP_LAST_KEY, projectStorageKey(snapshot.projectId));
+  const storageKey = projectStorageKey(snapshot.projectId);
+  writeDpStateV1(storageKey, snapshot, snapshot.projectId);
+  window.localStorage.setItem(DP_LAST_KEY, storageKey);
+  auditDpStorageV1(snapshot.projectId, storageKey);
 }
 
 function getStoredProject(projectId) {
   if (!window?.localStorage || !projectId) return null;
-  try {
-    const raw = window.localStorage.getItem(projectStorageKey(projectId));
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
+  return readDpStateV1(projectStorageKey(projectId));
 }
 
 async function apiJson(path, options = {}) {
@@ -1835,12 +1896,7 @@ export function createDpMairieWorkspace(options = {}) {
 
   function readQuickMontage(projectId = "") {
     if (!window?.localStorage) return null;
-    try {
-      const raw = window.localStorage.getItem(getQuickMontageStorageKey(projectId));
-      return raw ? JSON.parse(raw) : null;
-    } catch {
-      return null;
-    }
+    return readDpStateV1(getQuickMontageStorageKey(projectId));
   }
 
   function saveQuickMontage(payload, projectId = "") {
@@ -1850,7 +1906,7 @@ export function createDpMairieWorkspace(options = {}) {
       updatedAt: new Date().toISOString(),
       linkedProjectId: String(projectId || payload?.linkedProjectId || "")
     };
-    window.localStorage.setItem(getQuickMontageStorageKey(projectId), JSON.stringify(snapshot));
+    writeDpStateV1(getQuickMontageStorageKey(projectId), snapshot, snapshot.linkedProjectId);
   }
 
   function copyQuickMontageToDossier(projectId) {
@@ -1945,6 +2001,12 @@ export function createDpMairieWorkspace(options = {}) {
 
   function saveAndRefreshDossiers(dossier) {
     if (!dossier) return;
+    // Quantite contractuelle (devis) et quantite reellement positionnee restent distinctes.
+    const panels = getCanonicalDpPanelCountV1(dossier);
+    dossier.contractualPanelCount = panels.panelCountQuoted;
+    dossier.renderedPanelCount = panels.panelCountLayout;
+    dossier.panelCountSource = panels.source;
+    dossier.layoutPanelCountIncomplete = panels.layoutIncomplete;
     saveStoredProject(dossier);
     markAutoSaved();
     state.dossiers = loadStoredProjects();
@@ -2908,7 +2970,8 @@ export function createDpMairieWorkspace(options = {}) {
   function deleteDossier(projectId) {
     if (!window?.localStorage || !projectId) return;
     window.localStorage.removeItem(projectStorageKey(projectId));
-    window.localStorage.removeItem(`${DP_STORAGE_PREFIX}:${projectId}:sv-captures`);
+    window.localStorage.removeItem(svCapturesStorageKey(projectId));
+    deleteProjectMedia(projectId).catch(() => {});
   }
 
   /** Remet le dossier à zéro (conserve identifiants client/projet) sans le supprimer. */
@@ -2925,7 +2988,8 @@ export function createDpMairieWorkspace(options = {}) {
     );
     // Effacer aussi les captures SV dédiées.
     if (window?.localStorage && dossier.projectId) {
-      window.localStorage.removeItem(`${DP_STORAGE_PREFIX}:${dossier.projectId}:sv-captures`);
+      window.localStorage.removeItem(svCapturesStorageKey(dossier.projectId));
+      deleteProjectMedia(dossier.projectId).catch(() => {});
     }
     Object.assign(dossier, blank, { id: dossier.id || dossier.projectId, projectId: dossier.projectId, clientId: dossier.clientId });
     saveAndRefreshDossiers(dossier);
@@ -2953,8 +3017,10 @@ export function createDpMairieWorkspace(options = {}) {
       render();
       return;
     }
-    const { mimeType, base64, hasPayload } = parseDownloadDataUrl(payload);
-    if (!hasPayload || !base64) {
+    const match = payload.match(/^data:([^;]+);base64,(.+)$/i);
+    const mimeType = match?.[1] || "image/jpeg";
+    const base64 = match?.[2] || "";
+    if (!base64) {
       setError("Format d'image invalide pour le téléchargement.");
       render();
       return;
@@ -3252,6 +3318,133 @@ export function createDpMairieWorkspace(options = {}) {
     if (!clientId) return null;
     const payload = await apiJson(`/api/crm/clients/v1/${encodeURIComponent(clientId)}`);
     return payload;
+  }
+
+  /** Verifie l'existence reelle du projet cote backend sans masquer le code HTTP. */
+  async function probeProjectStateV1(projectId) {
+    const id = String(projectId || "").trim();
+    if (!id) return { projectId: "", httpStatus: 0, found: false, state: null };
+    try {
+      const response = await fetch(`/api/internal/projects/${encodeURIComponent(id)}/state`, {
+        headers: {
+          "X-SCTD-User-Id": "dp-mairie-ui",
+          "X-SCTD-Permissions": "crm.clients.read,crm.clients.update"
+        }
+      });
+      const body = await response.json().catch(() => ({}));
+      return {
+        projectId: String(body?.projectId || (response.ok ? id : "")),
+        httpStatus: response.status,
+        found: response.ok,
+        state: response.ok ? (body?.state || null) : null,
+        detail: response.ok ? "" : String(body?.detail || "")
+      };
+    } catch (error) {
+      return { projectId: "", httpStatus: 0, found: false, state: null, detail: error instanceof Error ? error.message : "NETWORK_ERROR" };
+    }
+  }
+
+  /**
+   * Resolution officielle devis -> projet.
+   * Ordre: quote.projectId, snapshot, dossier client backend, dossier DP existant, etude locale.
+   * Aucune recherche par nom client.
+   */
+  async function resolveProjectForQuoteV1(quote, client = {}, folder = null) {
+    const quoteId = String(quote?.quoteId || quote?.id || "").trim();
+    const quoteNumber = String(quote?.quoteNumber || quote?.reference || "").trim();
+    const quoteVersion = Number(quote?.quoteVersion || quote?.version || 1);
+    const clientId = String(client?.clientId || "").trim();
+    const trace = [];
+
+    const candidates = [];
+    const consider = (source, value, confidence) => {
+      const projectId = String(value || "").trim();
+      trace.push({ source, projectId, kept: Boolean(projectId) });
+      if (projectId && !candidates.some((entry) => entry.projectId === projectId)) {
+        candidates.push({ projectId, source, confidence });
+      }
+    };
+
+    consider("quote.projectId", quote?.projectId, 1);
+    consider("quote._projectId", quote?._projectId, 1);
+    consider("quote.summary.projectId", quote?.summary?.projectId, 0.95);
+    consider("folder.projectId", folder?.projectId, 0.9);
+    consider("client.projectId", client?.projectId, 0.85);
+
+    if (!candidates.length && quoteId) {
+      const dpMatch = loadStoredProjects().find((row) => String(row?.quoteId || "").trim() === quoteId
+        && Number(row?.quoteVersion || 1) === quoteVersion
+        && String(row?.projectId || "").trim());
+      consider("dp-dossier.quote", dpMatch?.projectId, 0.75);
+    }
+
+    if (!candidates.length && window?.localStorage) {
+      const prefix = "sctd-solar-study-pro-v10:";
+      for (let index = 0; index < window.localStorage.length; index += 1) {
+        const key = window.localStorage.key(index);
+        if (!key?.startsWith(prefix) || key.includes(":last") || key.includes("template")) continue;
+        try {
+          const applicationState = JSON.parse(window.localStorage.getItem(key) || "{}")?.applicationState;
+          const persistence = applicationState?.crmPersistence || {};
+          const matchesQuote = (quoteId && String(persistence.quoteId || "").trim() === quoteId)
+            || (quoteNumber && String(persistence.quoteNumber || "").trim() === quoteNumber);
+          if (matchesQuote && persistence.projectId) {
+            consider("local-study.quote", persistence.projectId, 0.7);
+            break;
+          }
+        } catch {
+          // payload local illisible: ignore
+        }
+      }
+    }
+
+    const ambiguous = candidates.length > 1 && new Set(candidates.map((entry) => entry.projectId)).size > 1;
+    const resolved = candidates[0] || null;
+    const probe = resolved ? await probeProjectStateV1(resolved.projectId) : { httpStatus: 0, found: false, projectId: "" };
+
+    const diagnosis = resolved
+      ? (probe.found ? "OK" : (probe.httpStatus === 404 ? "PROJECT_STATE_NOT_FOUND" : `PROJECT_STATE_HTTP_${probe.httpStatus}`))
+      : "NO_PROJECT_LINK_ON_QUOTE";
+
+    const payload = {
+      quoteId,
+      quoteNumber,
+      quoteVersion,
+      clientId,
+      projectIdFromQuote: String(quote?.projectId || quote?._projectId || "").trim(),
+      projectReference: String(folder?.projectReference || client?.projectReference || "").trim(),
+      backendProjectId: probe.projectId || "",
+      projectFound: Boolean(probe.found),
+      resolvedProjectId: resolved?.projectId || "",
+      resolutionSource: resolved?.source || "none",
+      confidence: resolved?.confidence || 0,
+      httpStatus: probe.httpStatus,
+      ambiguous,
+      diagnosis,
+      candidates,
+      trace
+    };
+    console.info("[DP_PROJECT_RESOLUTION]", payload);
+    if (typeof window !== "undefined") {
+      window.__DP_PROJECT_RESOLUTION_LOGS__ = Array.isArray(window.__DP_PROJECT_RESOLUTION_LOGS__)
+        ? window.__DP_PROJECT_RESOLUTION_LOGS__
+        : [];
+      window.__DP_PROJECT_RESOLUTION_LOGS__.push(payload);
+    }
+    return payload;
+  }
+
+  function buildProjectResolutionErrorV1(resolution) {
+    if (resolution.ambiguous) {
+      return `Plusieurs projets correspondent a ce devis (${resolution.candidates.map((entry) => entry.projectId).join(", ")}). Selection manuelle requise.`;
+    }
+    if (!resolution.resolvedProjectId) {
+      return `Ce devis ${resolution.quoteNumber || ""} n'est relie a aucun projet (quoteId=${resolution.quoteId || "-"}). Ouvrez l'etude et enregistrez-la pour creer la liaison.`;
+    }
+    if (resolution.httpStatus === 404) {
+      return `Projet ${resolution.resolvedProjectId} introuvable cote backend (HTTP 404) pour le devis ${resolution.quoteNumber || "-"}. Le projet a ete supprime ou jamais persiste.`;
+    }
+    return `Projet ${resolution.resolvedProjectId} inaccessible (HTTP ${resolution.httpStatus}). ${resolution.diagnosis}`;
   }
 
   function normalizeParcelCandidates(payload) {
@@ -3816,6 +4009,23 @@ export function createDpMairieWorkspace(options = {}) {
 
   async function autoAttachPanelDatasheet(dossier, folder) {
     if (!dossier?.projectId) return false;
+
+    // Hydratation en memoire d'abord : si l'etat deja persiste est complet, ne rien
+    // patcher (une simple ouverture de dossier ne doit jamais creer de version inutile).
+    const persistedResolution = folder?.projectState?.dpMairieV1?.panelResolution || null;
+    const alreadyResolved = Boolean(
+      persistedResolution
+      && persistedResolution.dimensionsStatus === "resolved"
+      && persistedResolution.datasheetStatus === "resolved"
+    );
+    if (alreadyResolved) {
+      dossier.quoteSnapshot = {
+        ...(dossier.quoteSnapshot || {}),
+        dpPanelResolution: persistedResolution
+      };
+      return false;
+    }
+
     const quotation = folder?.projectState?.quotation || {};
     const summary = quotation?.summary || {};
     const quoteSnapshot = dossier?.quoteSnapshot || {};
@@ -3928,7 +4138,12 @@ export function createDpMairieWorkspace(options = {}) {
     dossier.quoteSnapshot = nextQuoteSnapshot;
     dossier.technicalDocuments = docs;
 
-    if (!changed && quoteSnapshot?.dpPanelResolution?.dimensionsStatus === panelResolution.dimensionsStatus && quoteSnapshot?.dpPanelResolution?.datasheetStatus === panelResolution.datasheetStatus) {
+    // hydrationChanged : diff reel entre l'etat backend persiste et l'etat hydrate.
+    // Si aucune donnee nouvelle n'est réellement necessaire, aucun PATCH n'est envoye.
+    const hydrationChanged = changed
+      || persistedResolution?.dimensionsStatus !== panelResolution.dimensionsStatus
+      || persistedResolution?.datasheetStatus !== panelResolution.datasheetStatus;
+    if (!hydrationChanged) {
       return false;
     }
 
@@ -4629,23 +4844,23 @@ export function createDpMairieWorkspace(options = {}) {
 
     // Génération client-side immédiate : DP1, DP2, DP4, DP7, DP8, DP11.
     if (dpSvModule?.buildAllDpDocumentsClientSide) {
-      const svKey = dossier.projectId ? `dp-mairie-v1:${dossier.projectId}:sv-captures` : null;
-      let svCaptures = {};
-      if (svKey && window.localStorage) {
-        try { svCaptures = JSON.parse(window.localStorage.getItem(svKey) || "{}"); } catch {}
-      }
-      dpSvModule.buildAllDpDocumentsClientSide(dossier, svCaptures);
+      dpSvModule.buildAllDpDocumentsClientSide(dossier, readSvCapturesV1(dossier.projectId));
       applyAutoVisualValidationFromGeneratedPieces(dossier, "dp-mairie-client-build");
     }
 
     try {
       const payload = await apiJson(`/api/extensions/dp-mairie-v1/projects/${encodeURIComponent(dossier.projectId)}/generate?actor=dp-mairie-ui`, { method: "POST" });
       // Fusionner : les données backend enrichissent sans écraser les artefacts client déjà générés.
-      const clientPiecesStatus = dossier.generated?.dpPiecesStatus || {};
+      // Un statut local "a regenerer" ne doit jamais survivre a une regeneration reussie.
+      const clientPiecesStatus = Object.fromEntries(
+        Object.entries(dossier.generated?.dpPiecesStatus || {})
+          .filter(([, value]) => !isRegenerablePieceStatus(value?.status))
+      );
       dossier.generated = { ...(payload.documents || {}), dpPiecesStatus: { ...(payload.documents?.dpPiecesStatus || {}), ...clientPiecesStatus } };
       dossier.depositReadiness = payload.depositReadiness || dossier.depositReadiness;
       dossier.dpPiecesStatus = { ...(payload.dpPiecesStatus || {}), ...clientPiecesStatus };
       dossier.dpVisualReadiness = payload.dpVisualReadiness || {};
+      dossier.toRegeneratePieces = [];
       applyAutoVisualValidationFromGeneratedPieces(dossier, "dp-mairie-auto-generate");
     } catch (backendErr) {
       // Le backend peut ne pas avoir la route — les documents client-side sont déjà présents.
@@ -4800,12 +5015,13 @@ export function createDpMairieWorkspace(options = {}) {
               // quoteId composite = clientId:quoteNumber:version (stable même si quoteNumber est dupliqué)
               state.selectedQuoteId = `${client.clientId || client.projectId || ''}:${quote.quoteId || quote.reference || ''}:v${quote.quoteVersion || quote.version || 1}`;
               state.selectedClientId = client.clientId;
-              state.selectedFolder = await loadClientFolder(client.clientId).catch(() => null);
-              const resolvedProjectId = state.selectedFolder?.projectId || client.projectId || "";
-              const resolvedProjectReference = state.selectedFolder?.projectReference || client.projectReference || "-";
-              if (!resolvedProjectId) {
-                throw new Error("Projet introuvable pour ce client. Enregistrez le dossier client/projet puis réessayez.");
+              state.selectedFolder = client.clientId ? await loadClientFolder(client.clientId).catch(() => null) : null;
+              const resolution = await resolveProjectForQuoteV1(quote, client, state.selectedFolder);
+              if (!resolution.projectFound) {
+                throw new Error(buildProjectResolutionErrorV1(resolution));
               }
+              const resolvedProjectId = resolution.resolvedProjectId;
+              const resolvedProjectReference = state.selectedFolder?.projectReference || client.projectReference || "-";
               state.selectedProjectId = resolvedProjectId;
               const selectedClient = {
                 ...client,
@@ -5345,9 +5561,7 @@ export function createDpMairieWorkspace(options = {}) {
             if (dossier.installationSnapshot) dossier.installationSnapshot.photos = dossier.photos;
             // Clé SV dédiée — ne sera jamais écrasée par refreshDossierInputs.
             if (dossier.projectId && window.localStorage) {
-              const svKey = `dp-mairie-v1:${dossier.projectId}:sv-captures`;
-              const existing = JSON.parse(window.localStorage.getItem(svKey) || "{}");
-              window.localStorage.setItem(svKey, JSON.stringify({ ...existing, near: photoObj }));
+              writeSvCapturesV1(dossier.projectId, { ...readSvCapturesV1(dossier.projectId), near: photoObj });
             }
             saveAndRefreshDossiers(dossier);
             setError("Vue proche capturée → DP7 / base DP6.");
@@ -5362,9 +5576,7 @@ export function createDpMairieWorkspace(options = {}) {
             if (dossier.installationSnapshot) dossier.installationSnapshot.photos = dossier.photos;
             // Clé SV dédiée.
             if (dossier.projectId && window.localStorage) {
-              const svKey = `dp-mairie-v1:${dossier.projectId}:sv-captures`;
-              const existing = JSON.parse(window.localStorage.getItem(svKey) || "{}");
-              window.localStorage.setItem(svKey, JSON.stringify({ ...existing, far: photoObj }));
+              writeSvCapturesV1(dossier.projectId, { ...readSvCapturesV1(dossier.projectId), far: photoObj });
             }
             saveAndRefreshDossiers(dossier);
             setError("Vue lointaine capturée → DP8.");
@@ -5394,10 +5606,12 @@ export function createDpMairieWorkspace(options = {}) {
             else dossier.photos.push(photoEntry);
             if (dossier.installationSnapshot) dossier.installationSnapshot.photos = dossier.photos;
             if (dossier.projectId && window.localStorage) {
-              const svKey = `dp-mairie-v1:${dossier.projectId}:sv-captures`;
-              const existing = JSON.parse(window.localStorage.getItem(svKey) || "{}");
               const dp6Key = dp6Data.montageIndex ? `dp6_${dp6Data.montageIndex}` : "dp6";
-              window.localStorage.setItem(svKey, JSON.stringify({ ...existing, [dp6Key]: photoEntry, dp6: dossier.dp6Montages[0] || photoEntry }));
+              writeSvCapturesV1(dossier.projectId, {
+                ...readSvCapturesV1(dossier.projectId),
+                [dp6Key]: photoEntry,
+                dp6: dossier.dp6Montages[0] || photoEntry
+              });
             }
             saveAndRefreshDossiers(dossier);
             setError(`✅ Photomontage DP6 enregistré (${dossier.dp6Montages.length} vue(s)) — carte conservée.`);
@@ -5475,7 +5689,13 @@ export function createDpMairieWorkspace(options = {}) {
     if (hasBlocked) reasons.push("Certaines pieces sont bloquees.");
 
     // canTriggerGenerate : entrées prêtes → active le bouton "Générer la DP".
-    const inputBlockers = reasons.filter(r => !r.includes("pas encore generee") && !r.includes("non conforme"));
+    // Un element a regenerer (pieces non generees, calepinage a mettre a jour) n'est pas un blocage:
+    // c'est justement ce que la generation doit produire.
+    const inputBlockers = reasons.filter((reason) =>
+      !reason.includes("pas encore generee")
+      && !reason.includes("non conforme")
+      && !reason.includes("mis a jour")
+    );
     const canTriggerGenerate = inputBlockers.length === 0;
     // canGenerate : tout est prêt y compris les pièces → active "Finaliser".
     const canGenerate = reasons.length === 0;
@@ -5557,10 +5777,14 @@ export function createDpMairieWorkspace(options = {}) {
     const generateDp = document.createElement("button");
     generateDp.type = "button";
     generateDp.className = "primary-action";
-    generateDp.textContent = "⚡ Generer la DP";
+    const hasRegenerablePieces = Object.values(currentDossier?.generated?.dpPiecesStatus || {})
+      .some((piece) => isRegenerablePieceStatus(piece?.status));
+    generateDp.textContent = hasRegenerablePieces ? "⚡ Regenerer les pieces" : "⚡ Generer la DP";
     // Actif dès que les entrées sont prêtes (pas besoin que les pièces soient déjà générées).
     generateDp.disabled = !canTriggerGenerate;
-    generateDp.title = canTriggerGenerate ? "Lancer la génération du dossier DP" : inputBlockers.join("; ");
+    generateDp.title = canTriggerGenerate
+      ? (hasRegenerablePieces ? "Relancer la generation des pieces a regenerer" : "Lancer la génération du dossier DP")
+      : inputBlockers.join("; ");
     generateDp.addEventListener("click", async () => {
       await generateSelectedDossier();
     });
@@ -7871,7 +8095,13 @@ export function createDpMairieWorkspace(options = {}) {
 
   return {
     mount() {
-      loadClients();
+      // Les medias vivent en IndexedDB: le cache doit etre pret avant toute lecture d'etat DP.
+      primeDpMediaCacheV1()
+        .catch(() => {})
+        .finally(() => {
+          state.dossiers = loadStoredProjects();
+          loadClients();
+        });
     },
     refresh() {
       loadClients();

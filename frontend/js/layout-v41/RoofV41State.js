@@ -130,6 +130,8 @@ function normalizeRoofShape(roof) {
       ? Math.max(0, Math.min(89.9, Number(roof.slopeDegrees)))
       : 30,
     azimuthDeg: toNullableFiniteNumber(roof?.azimuthDeg),
+    // Mode explicite persiste : "manual" ne doit jamais etre ecrase par le recalcul auto V41.
+    orientationSource: roof?.orientationSource === "manual" ? "manual" : "auto",
     orientationMethod: typeof roof?.orientationMethod === "string" ? roof.orientationMethod : null,
     orientationSegmentSource: roof?.orientationSegmentSource && typeof roof.orientationSegmentSource === "object"
       ? {
@@ -306,6 +308,7 @@ export class RoofV41State {
         locked: roof.locked === true,
         slopePercent: toFiniteNumber(roof.slopePercent, 0),
         azimuthDeg: toNullableFiniteNumber(roof.azimuthDeg),
+        orientationSource: roof.orientationSource === "manual" ? "manual" : "auto",
         orientationMethod: typeof roof.orientationMethod === "string" ? roof.orientationMethod : null,
         orientationSegmentSource: roof.orientationSegmentSource && typeof roof.orientationSegmentSource === "object"
           ? {

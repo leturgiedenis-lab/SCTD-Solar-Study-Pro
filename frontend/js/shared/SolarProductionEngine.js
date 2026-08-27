@@ -6,7 +6,6 @@
 
 // === Constantes officielles SCTD ===
 export const SCTD_PVGIS_ENDPOINT = "/api/production/pvgis-v1/calc";
-export const SCTD_PVGIS_UPLIFT_FACTOR = 1.10;           // +10% uplift officiel SCTD
 export const SCTD_SYSTEM_LOSS_PERCENT = 5;              // 5% pertes système
 export const SCTD_DEFAULT_PANEL_WP = 500;               // Jinko Solar 500 Wc
 export const SCTD_DEFAULT_PANEL_BRAND = "Jinko Solar";
@@ -163,19 +162,15 @@ export async function calculateSolarProduction(input) {
     const normalizedAnnual = (Number.isFinite(annualRaw) && annualRaw > 0) ? annualRaw : monthlySum;
     if (!(normalizedAnnual > 0)) throw new Error("PVGIS annual production manquante");
 
-    // Uplift officiel SCTD +10%
-    const annual = normalizedAnnual * SCTD_PVGIS_UPLIFT_FACTOR;
-    const monthly = monthlyRawKwh.map(v => v * SCTD_PVGIS_UPLIFT_FACTOR);
-
+    // Regle metier definitive : source PVGIS = production PVGIS brute, sans majoration.
     return {
-      annualProductionKwh: annual,
-      monthlyProductionKwh: monthly,
-      specificYieldKwhPerKwp: Number(input.installedPowerKwp) > 0 ? annual / Number(input.installedPowerKwp) : 0,
+      annualProductionKwh: normalizedAnnual,
+      monthlyProductionKwh: monthlyRawKwh,
+      specificYieldKwhPerKwp: Number(input.installedPowerKwp) > 0 ? normalizedAnnual / Number(input.installedPowerKwp) : 0,
       losses: { systemLossPercent: loss },
       source: `pvgis-sarah2`,
       isEstimate: false,
       pvgisRequest: params,
-      pvgisAdjustments: { upliftFactor: SCTD_PVGIS_UPLIFT_FACTOR },
     };
   } catch (err) {
     // PVGIS indisponible — on remonte l’erreur sans fallback pour garantir une donnée officielle
