@@ -1337,12 +1337,20 @@ export function buildSctdPdfViewModel(sourceContext = {}, options = {}) {
   const coherentAnnualKwh = safeNumber(coherent.annualKwh?.value);
   const coherentBattery = coherence?.resolved?.batteryIncluded?.value === true;
   const consumptionAnalysisResult = sourceContext.consumptionAnalysisResult || {};
+  const energyAnalysis = sourceContext.energyAnalysis || consumptionAnalysisResult.energyAnalysis || {};
+  const energyScenario = energyAnalysis.battery?.enabled === true
+    ? energyAnalysis.withBattery
+    : energyAnalysis.withoutBattery;
   const clientProfileState = sourceContext.clientProfileState || sourceContext.applicationState?.clientProfileState || {};
-  const consumptionBatteryEnabled = consumptionAnalysisResult.batteryEnabled === true || clientProfileState.batterySimulationEnabled === true;
+  const projectBatteryIncluded = hasProjectBatteryV1(sourceContext);
+  const consumptionBatteryEnabled = projectBatteryIncluded;
   const consumptionSourceLabel = (() => {
     const rawSource = String(consumptionAnalysisResult.consumptionSource || clientProfileState.consumptionSource || "").trim();
     if (rawSource === "ENEDIS_REAL") {
       return "Données Linky / Enedis réelles";
+    }
+    if (rawSource === "MONTHLY_ACTUAL") {
+      return "Consommations mensuelles réelles — données client réelles";
     }
     const profileLabel = String(consumptionAnalysisResult.profileLabel || "").trim();
     return profileLabel ? `Profil standard — ${profileLabel}` : "Profil standard";
@@ -1354,7 +1362,8 @@ export function buildSctdPdfViewModel(sourceContext = {}, options = {}) {
   const annualFromMonthlyRaw = monthlyRawProduction.reduce((sum, value) => sum + (Number.isFinite(value) ? value : 0), 0);
   const annualProductionForPdf = safeNumber(coherentAnnualKwh ?? annualFromMonthlyRaw ?? annualKwh) || 0;
   const monthlyRoundedForDisplay = distributeRoundedMonthlyToAnnual(monthlyRawProduction, annualProductionForPdf);
-  const annualConsumptionForPdf = safeNumber(client.annualConsumptionKwh)
+  const annualConsumptionForPdf = safeNumber(energyAnalysis.consumption?.annualKwh)
+    ?? safeNumber(client.annualConsumptionKwh)
     ?? safeNumber(clientProfileState.annualConsumptionKwh)
     ?? safeNumber(consumptionAnalysisResult.annualConsumptionKwh)
     ?? 0;
@@ -1367,10 +1376,12 @@ export function buildSctdPdfViewModel(sourceContext = {}, options = {}) {
     ?? 0;
   const electricityPriceForPdf = configuredElectricityPriceForPdf > 0 ? configuredElectricityPriceForPdf : 0.24;
   const firstProjectionRow = Array.isArray(financeProjection) && financeProjection.length ? financeProjection[0] : null;
-  const directSelfKwh = safeNumber(profitability.directSelfConsumptionKwh)
+  const directSelfKwh = safeNumber(energyScenario?.directSelfConsumptionKwh)
+    ?? safeNumber(profitability.directSelfConsumptionKwh)
     ?? safeNumber(firstProjectionRow?.directSelfConsumptionKwh)
     ?? (annualProductionForPdf > 0 && annualConsumptionForPdf > 0 ? Math.min(annualProductionForPdf, annualConsumptionForPdf) : 0);
-  const batterySelfKwh = safeNumber(profitability.batteryEnergyDeliveredKwh)
+  const batterySelfKwh = safeNumber(energyScenario?.batteryDeliveredKwh)
+    ?? safeNumber(profitability.batteryEnergyDeliveredKwh)
     ?? safeNumber(firstProjectionRow?.batteryEnergyDeliveredKwh)
     ?? safeNumber(consumptionAnalysisResult.activeScenario?.batteryDeliveredKwh)
     ?? 0;
@@ -1478,6 +1489,21 @@ function resolveElectricalDiagramSelection(sourceContext = {}) {
     || isModuleEnabledByAnyKey(sourceContext?.layoutState?.reportOptions, aliases)
   );
 }
+
+function hasProjectBatteryV1(sourceContext = {}) {
+  const quoteItems = Array.isArray(sourceContext?.quote?.items) ? sourceContext.quote.items : [];
+  const batteryItems = quoteItems.filter((item) => {
+    const section = String(item?.quoteSection || item?.catalogProductMeta?.quoteSection || "").toUpperCase();
+    const family = String(item?.productFamily || item?.catalogProductMeta?.family || "").toLowerCase();
+    const quantity = Number(item?.quantity ?? item?.qty ?? 0);
+    return item?.active !== false
+      && quantity > 0
+      && (section === "BATTERY" || family === "battery" || family === "batterie");
+  });
+  const isProtection = (item) => /coffret|protection|disjoncteur|fusible|c[aâ]ble/i.test(String(item?.designation || ""));
+  const isService = (item) => /pose|mise en service|forfait|raccordement/i.test(String(item?.designation || ""));
+  return batteryItems.some((item) => !isProtection(item) && !isService(item));
+}
   const sourceAnnexes = Array.isArray(sourceContext?.annexes) ? sourceContext.annexes : [];
   const annexes = sourceAnnexes
     .map((item, index) => ({
@@ -1531,7 +1557,13 @@ function resolveElectricalDiagramSelection(sourceContext = {}) {
   // comparatif sans/avec batterie (uniquement si une batterie est reellement
   // incluse au devis) et journee type. Aucun impact sur les calculs metier,
   // uniquement une lecture des valeurs deja resolues ci-dessus.
-  const monthlyConsumptionForPdf = distributeAnnualConsumptionByMonthV1(annualConsumptionForPdf);
+  const monthlyConsumptionForPdf = Array.isArray(energyAnalysis.consumption?.monthlyKwh)
+    && energyAnalysis.consumption.monthlyKwh.length === 12
+    ? energyAnalysis.consumption.monthlyKwh.map((value) => Math.max(0, Number(value) || 0))
+    : Array.isArray(consumptionAnalysisResult.monthly?.consumptionKwh)
+      && consumptionAnalysisResult.monthly.consumptionKwh.length === 12
+      ? consumptionAnalysisResult.monthly.consumptionKwh.map((value) => Math.max(0, Number(value) || 0))
+      : distributeAnnualConsumptionByMonthV1(annualConsumptionForPdf);
   const monthlyCommercialChart = buildMonthlyProductionConsumptionChartV1(monthlyRoundedForDisplay, monthlyConsumptionForPdf);
 
   const withoutBatterySelfConsumptionPercent = annualProductionForPdf > 0 ? (directSelfKwh / annualProductionForPdf) * 100 : 0;
@@ -1588,7 +1620,9 @@ function resolveElectricalDiagramSelection(sourceContext = {}) {
         dailyProductionKwh: annualProductionForPdf / 365,
         dailyConsumptionKwh: annualConsumptionForPdf / 365,
         batteryCapacityKwh: batteryComparisonChart ? batteryCapacityKwhForChart : 0,
-        minimumSocPercent: 15
+          minimumSocPercent: 15,
+          chargeKw: consumptionAnalysisResult.batteryChargeCurveHours || [],
+          dischargeKw: consumptionAnalysisResult.batteryDischargeCurveHours || []
       })
     : null;
 
@@ -1716,6 +1750,11 @@ function resolveElectricalDiagramSelection(sourceContext = {}) {
       batteryEnergyDeliveredKwh: formatEnergyKwh(consumptionBatteryDeliveredKwh),
       batteryLossesKwh: formatEnergyKwh(consumptionAnalysisResult.batteryLossesKwh),
       cyclesPerYear: safeNumber(consumptionAnalysisResult.cyclesPerYear) ?? 0,
+      batterySocAveragePercent: formatNumberFr(consumptionAnalysisResult.socAveragePercent, 1),
+      batterySocMinPercent: formatNumberFr(consumptionAnalysisResult.socMinPercent, 1),
+      batterySocMaxPercent: formatNumberFr(consumptionAnalysisResult.socMaxPercent, 1),
+      batteryFullHours: formatNumberFr(consumptionAnalysisResult.batteryFullHours, 0),
+      batteryEmptyHours: formatNumberFr(consumptionAnalysisResult.batteryEmptyHours, 0),
       charts: pdfCommercialCharts,
       comparison: consumptionComparison
     },
@@ -1726,12 +1765,17 @@ function resolveElectricalDiagramSelection(sourceContext = {}) {
       monthlyPayment: safeNumber(annualSavingEuro) ? formatCurrencyFr(Number(annualSavingEuro) / 12) : "",
       remainingMonthlyCost: formatCurrencyFr(profitability.netMonthlyBalanceEuro),
       paybackYears: safeNumber(simplePaybackYears) === null ? "" : `${formatNumberFr(simplePaybackYears, 1)} ans`,
+      // Repere ROI: valeur produite par le moteur financier, jamais recalculee ici.
+      paybackYear: safeNumber(profitability.paybackYear),
+      projectionYears: safeNumber(profitability.projectionYears),
       projection: financeProjection.map((row) => ({
         year: row.year,
         annualCostBeforePv: formatCurrencyFr(row.annualCostBeforePv),
         annualCostAfterPv: formatCurrencyFr(row.annualCostAfterPv),
         annualSavingEuro: formatCurrencyFr(row.annualSavingEuro),
-        cumulativeSavings: formatCurrencyFr(row.cumulativeSavings)
+        cumulativeSavings: formatCurrencyFr(row.cumulativeSavings),
+        cumulativeBalance: formatCurrencyFr(row.cumulativeBalance),
+        isPaybackYear: row.isPaybackYear === true
       }))
     },
     quote: {
@@ -1742,6 +1786,8 @@ function resolveElectricalDiagramSelection(sourceContext = {}) {
       subtotalExcludingTax: formatCurrencyFr(mainQuoteTotals.totalHt),
       taxAmount: formatCurrencyFr(mainQuoteTotals.totalVat),
       totalIncludingTax: formatCurrencyFr(mainQuoteTotals.totalTtc),
+      globalDiscountAmount: formatCurrencyFr(mainQuoteTotals.discountAmount),
+      globalDiscountLabel: mainQuoteTotals.discountAmount > 0 ? (mainQuoteTotals.discountType === "amount" ? "Remise globale" : `Remise globale ${formatNumberFr(mainQuoteTotals.discountValue, 2)} %`) : "",
       paymentSchedule: buildPaymentScheduleFromTermsV1(mainQuoteTotals.totalTtc, resolveSharedQuotePaymentTermsV1(quote)),
       paymentTerms: resolveSharedQuotePaymentTermsV1(quote),
       notes: [],
@@ -1771,6 +1817,8 @@ function resolveElectricalDiagramSelection(sourceContext = {}) {
       subtotalExcludingTax: formatCurrencyFr(storageQuoteTotals?.totalHt || 0),
       taxAmount: formatCurrencyFr(storageQuoteTotals?.totalVat || 0),
       totalIncludingTax: formatCurrencyFr(storageQuoteTotals?.totalTtc || 0),
+      globalDiscountAmount: formatCurrencyFr(storageQuoteTotals?.discountAmount || 0),
+      globalDiscountLabel: storageQuoteTotals?.discountAmount > 0 ? (storageQuoteTotals.discountType === "amount" ? "Remise globale" : `Remise globale ${formatNumberFr(storageQuoteTotals.discountValue, 2)} %`) : "",
       paymentSchedule: buildPaymentScheduleFromTermsV1(storageQuoteTotals?.totalTtc || 0, resolveSharedQuotePaymentTermsV1(quote)),
       paymentTerms: resolveSharedQuotePaymentTermsV1(quote),
       vatRate: 20,
@@ -1787,11 +1835,13 @@ function resolveElectricalDiagramSelection(sourceContext = {}) {
       summary: !isBatteryQuoteDocument && !isSolarQuoteDocument && Boolean(client.firstName || client.lastName || annualKwh || quoteLines.length),
       layout: !isBatteryQuoteDocument && !isSolarQuoteDocument && panelLayout.enabled,
       production: !isBatteryQuoteDocument && !isSolarQuoteDocument && (annualKwh > 0 || hasMonthlyValues(production.monthlyProductionKwh)),
-      // TEMP: schéma unifilaire neutralisé dans le PDF client (rendu non validé) — cf. mission rescue 20260814. Onglet Schéma unifilaire non affecté.
-      electricalDiagram: false,
+      electricalDiagram: includeElectricalDiagramModule && Boolean(electricalDiagram.imageUrl),
       equipment: !isBatteryQuoteDocument && !isSolarQuoteDocument && equipment.length > 0,
       finance: !isBatteryQuoteDocument && !isSolarQuoteDocument && includeFinancialStudy,
-      consumption: !isBatteryQuoteDocument && !isSolarQuoteDocument && (annualConsumptionForPdf > 0 || pdfCommercialCharts.length > 0),
+      consumption: projectBatteryIncluded
+        && !isBatteryQuoteDocument
+        && !isSolarQuoteDocument
+        && (annualConsumptionForPdf > 0 || pdfCommercialCharts.length > 0),
       quote: !isBatteryQuoteDocument && quoteLines.length > 0,
       storageQuote: (isBatteryQuoteDocument || includeStorageQuoteAfterSolar) && storageQuoteLines.length > 0,
       annexes: !isBatteryQuoteDocument && !isSolarQuoteDocument && annexes.length > 0

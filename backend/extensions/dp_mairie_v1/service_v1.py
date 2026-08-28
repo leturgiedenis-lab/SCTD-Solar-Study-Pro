@@ -51,6 +51,7 @@ DP_CADASTRAL_PARCEL_NOT_VALIDATED = "DP_CADASTRAL_PARCEL_NOT_VALIDATED"
 DP_ROOF_OUTSIDE_PARCEL = "DP_ROOF_OUTSIDE_PARCEL"
 DP_LAYOUT_MISSING = "DP_LAYOUT_MISSING"
 DP_PANEL_COUNT_MISMATCH = "DP_PANEL_COUNT_MISMATCH"
+DP4_LAYOUT_PANEL_COUNT_INCOMPLETE = "DP4_LAYOUT_PANEL_COUNT_INCOMPLETE"
 DP1_MAP_RENDER_FAILED = "DP1_MAP_RENDER_FAILED"
 DP1_ARROW_POSITION_FAILED = "DP1_ARROW_POSITION_FAILED"
 DP2_CADASTRAL_RENDER_FAILED = "DP2_CADASTRAL_RENDER_FAILED"
@@ -391,6 +392,27 @@ def _distance(a: tuple[float, float], b: tuple[float, float]) -> float:
     return ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5
 
 
+def _layout_has_geometry(candidate: Any) -> bool:
+    if not isinstance(candidate, dict):
+        return False
+    roofs = candidate.get("roofs") or candidate.get("roofPolygons") or _get_nested(candidate, "layout", "roofs")
+    panels = candidate.get("panels") or _get_nested(candidate, "layout", "panels")
+    return bool(isinstance(roofs, list) and roofs) or bool(isinstance(panels, list) and panels)
+
+
+def extract_dp_layout_from_project_state_v1(state: dict[str, Any]) -> dict[str, Any]:
+    """Calepinage canonique du ProjectState, avec repli sur les formats historiques."""
+    for key in ("layout", "layoutV41", "calepinageV41"):
+        candidate = _get_nested(state, key)
+        if _layout_has_geometry(candidate):
+            return candidate
+    for key in ("layout", "layoutV41", "calepinageV41"):
+        candidate = _get_nested(state, key)
+        if isinstance(candidate, dict) and candidate:
+            return candidate
+    return {}
+
+
 def _extract_panel_records(calepinage: dict[str, Any]) -> list[dict[str, Any]]:
     candidates = [
         calepinage.get("panels"),
@@ -399,7 +421,22 @@ def _extract_panel_records(calepinage: dict[str, Any]) -> list[dict[str, Any]]:
     ]
     for candidate in candidates:
         if isinstance(candidate, list):
-            return [row for row in candidate if isinstance(row, dict)]
+            rows = [row for row in candidate if isinstance(row, dict)]
+            if rows:
+                return rows
+    # Repli: panneaux portes par chaque toiture.
+    roofs = calepinage.get("roofs")
+    if isinstance(roofs, list):
+        rows = []
+        for roof in roofs:
+            if not isinstance(roof, dict):
+                continue
+            roof_id = roof.get("id")
+            for panel in roof.get("panels") or []:
+                if isinstance(panel, dict):
+                    rows.append({"roofId": roof_id, **panel})
+        if rows:
+            return rows
     return []
 
 
@@ -416,6 +453,14 @@ def _extract_panel_centers_from_records(panels: list[dict[str, Any]]) -> list[tu
             lng = _as_float(panel.get("lng"))
             if lat is not None and lng is not None:
                 centers.append((lat, lng))
+                continue
+            # Panneau V41: seule l'empreinte polygonale est stockee.
+            for key in ("points", "pointsLatLng", "corners", "polygon"):
+                polygon = _polygon_from_any(panel.get(key))
+                center = _polygon_center(polygon)
+                if center is not None:
+                    centers.append(center)
+                    break
     return centers
 
 
@@ -435,11 +480,18 @@ def _extract_roof_polygons(calepinage: dict[str, Any]) -> list[list[tuple[float,
                     roof.get("polygon")
                     or roof.get("points")
                     or roof.get("vertices")
+                    or roof.get("pointsLatLng")
+                    or roof.get("latLngs")
+                    or roof.get("coordinates")
+                    or _get_nested(roof, "geometry", "polygon")
+                    or _get_nested(roof, "geometry", "coordinates")
                 )
             else:
                 polygon = _polygon_from_any(roof)
             if polygon:
                 roofs.append(polygon)
+        if roofs:
+            break
     return roofs
 
 
@@ -751,9 +803,8 @@ def _build_geographic_blockers(geo_context: dict[str, Any], calepinage: dict[str
     if roof_center is not None and selected_parcel_geometry and not _point_in_polygon(roof_center, selected_parcel_geometry):
         blockers.append(DP_ROOF_OUTSIDE_PARCEL)
 
-    expected_count = _as_int(_get_nested(bundle, "chantier", "nombrePanneaux"))
-    if expected_count is not None and expected_count != len(panels):
-        blockers.append(DP_PANEL_COUNT_MISMATCH)
+    # Regle metier: la quantite contractuelle vient du devis. Un calepinage incomplet
+    # produit un avertissement (parity report), jamais un blocage de depot.
 
     panel_dimensions = _pick_first_non_empty(
         _get_nested(bundle, "devis", "panelDimensions"),
@@ -860,8 +911,11 @@ def _build_dp2_piece(bundle: dict[str, Any], calepinage: dict[str, Any], geo_con
     cadastre = bundle.get("cadastre") if isinstance(bundle.get("cadastre"), dict) else {}
     site = bundle.get("site") if isinstance(bundle.get("site"), dict) else {}
 
+    # La geometrie parcellaire canonique est celle de la parcelle retenue dans le contexte geo.
     parcel_polygon = _polygon_from_any(
-        _get_nested(cadastre, "geometry", "polygon")
+        (geo_context or {}).get("selectedParcelGeometry")
+        or _get_nested(cadastre, "selectedParcel", "geometry")
+        or _get_nested(cadastre, "geometry", "polygon")
         or cadastre.get("polygon")
         or _get_nested(cadastre, "parcel", "polygon")
     )
@@ -982,11 +1036,14 @@ def _build_dp4_piece(bundle: dict[str, Any], calepinage: dict[str, Any]) -> tupl
     blockers: list[str] = []
     warnings: list[str] = []
     if expected_count is not None and panels and expected_count != len(panels):
-        blockers.append(DP4_PANEL_COUNT_MISMATCH)
-        blockers.append(DP_PANEL_COUNT_MISMATCH)
+        # Quantite contractuelle = devis; le calepinage partiel reste un avertissement.
+        warnings.append(DP4_LAYOUT_PANEL_COUNT_INCOMPLETE)
+        warnings.append(
+            f"Calepinage incomplet: {expected_count} panneaux au devis, {len(panels)} panneaux positionnes"
+        )
 
     if not panels:
-        blockers.append(DP4_PANEL_COUNT_MISMATCH)
+        # Absence de geometrie: c'est un calepinage manquant, pas un ecart de quantite.
         blockers.append(DP_LAYOUT_MISSING)
 
     parity = {
@@ -1470,7 +1527,7 @@ def _build_source_bundle(project: Projet, state: dict[str, Any], snapshot: dict[
             "longitude": _pick_first_non_empty(_get_nested(state, "gps", "longitude"), project.point_gps.longitude if project.point_gps else None),
             "status": _normalize_text(_pick_first_non_empty(_get_nested(state, "gps", "status"), project.point_gps.statut if project.point_gps else "")),
         },
-        "calepinage": _pick_first_non_empty(_get_nested(state, "calepinageV41"), _get_nested(state, "layoutV41"), {}),
+        "calepinage": extract_dp_layout_from_project_state_v1(state),
         "site": _get_nested(state, "site") or {},
         "cadastre": _get_nested(state, "cadastre") or {},
         "documents": _get_nested(state, "documents") or {},
@@ -1559,9 +1616,23 @@ def _build_dp_documents(bundle: dict[str, Any]) -> dict[str, Any]:
     roof_bounds = _extract_bounds(roof_points)
 
     source_panel_count = len(_extract_panel_records(calepinage))
+    quoted_panel_count = _as_int(_get_nested(bundle, "chantier", "nombrePanneaux"))
     capture_centers = _polygon_from_any(_get_nested(bundle, "dpContext", "dp4", "capture", "panelCenters") or [])
     rendered_panel_count = len(capture_centers) if capture_centers else source_panel_count
+    layout_incomplete = quoted_panel_count is not None and quoted_panel_count != source_panel_count
+    parity_warnings: list[str] = []
+    if layout_incomplete:
+        parity_warnings.append(
+            f"Calepinage incomplet: {quoted_panel_count} panneaux au devis, {source_panel_count} panneaux positionnes"
+        )
     parity_report = {
+        # Quantite contractuelle DP: toujours celle du devis.
+        "panelCountQuoted": quoted_panel_count,
+        "panelCountLayout": source_panel_count,
+        "panelCount": quoted_panel_count if quoted_panel_count is not None else source_panel_count,
+        "panelCountSource": "DEVIS",
+        "layoutIncomplete": layout_incomplete,
+        "warnings": parity_warnings,
         "sourcePanelCount": source_panel_count,
         "renderedPanelCount": rendered_panel_count,
         "sourceRoofCount": len(_extract_roof_polygons(calepinage)),

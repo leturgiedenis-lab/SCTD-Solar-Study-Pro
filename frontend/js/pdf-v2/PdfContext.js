@@ -78,6 +78,7 @@ export function createProjectContext(sourceContext = {}, options = {}) {
     applicationState: cloneJson(sourceContext.applicationState, {}),
     clientProfileState: cloneJson(sourceContext.clientProfileState ?? sourceContext.applicationState?.clientProfileState, {}),
     consumptionAnalysisResult: cloneJson(sourceContext.consumptionAnalysisResult ?? sourceContext.applicationState?.consumptionAnalysisResult, null),
+    energyAnalysis: cloneJson(sourceContext.energyAnalysis ?? sourceContext.applicationState?.energyAnalysis, null),
     profitability,
     profitabilityYearly,
     roofMeta: cloneJson(sourceContext.roofMeta ?? sourceContext.project?.roofMeta, {}),

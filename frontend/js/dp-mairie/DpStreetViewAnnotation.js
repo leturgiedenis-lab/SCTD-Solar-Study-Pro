@@ -2025,7 +2025,7 @@ async function loadGoogleMapsForDp() {
     const script = document.createElement("script");
     script.id = "google-maps-dp-script";
     script.async = true;
-    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&v=weekly&loading=async`;
+    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&v=weekly`;
     script.addEventListener("load", () => resolve(window.google.maps));
     script.addEventListener("error", () => reject(new Error("Chargement Google Maps échoué")));
     document.head.appendChild(script);

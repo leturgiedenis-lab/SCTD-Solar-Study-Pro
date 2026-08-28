@@ -88,6 +88,7 @@
       <section class="quote-totals">
         <h3>Totaux stockage</h3>
         <p>Total HT : <strong>{{ storageQuote.subtotalExcludingTax or "Non renseigne" }}</strong></p>
+        {% if storageQuote.globalDiscountAmount %}<p>{{ storageQuote.globalDiscountLabel }} : <strong>- {{ storageQuote.globalDiscountAmount }}</strong></p>{% endif %}
         <p>TVA 20 % : <strong>{{ storageQuote.taxAmount or "Non renseigne" }}</strong></p>
         <p>Total TTC : <strong>{{ storageQuote.totalIncludingTax or "Non renseigne" }}</strong></p>
         {% if storageQuote.totalIncludingTax %}

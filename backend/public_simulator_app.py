@@ -5,6 +5,7 @@ Aucune dépendance DP Mairie, reportlab, CRM interne, devis, PDF.
 """
 
 import logging
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -99,12 +100,22 @@ def public_root_redirect() -> RedirectResponse:
 @app.get("/simulateur", include_in_schema=False)
 @app.get("/simulateur/", include_in_schema=False)
 def simulateur_page(_: Request) -> HTMLResponse:
-    return HTMLResponse(content=_SIMULATOR_HTML_PATH.read_text(encoding="utf-8"))
+    return _simulator_html_response()
 
 
 @app.get("/simulator.html", include_in_schema=False)
 def simulator_html_alias(_: Request) -> HTMLResponse:
-    return HTMLResponse(content=_SIMULATOR_HTML_PATH.read_text(encoding="utf-8"))
+    return _simulator_html_response()
+
+
+def _simulator_html_response() -> HTMLResponse:
+    html = _SIMULATOR_HTML_PATH.read_text(encoding="utf-8")
+    commit = str(os.getenv("RENDER_GIT_COMMIT") or os.getenv("GIT_COMMIT") or "unknown").strip()
+    built_at = str(os.getenv("RENDER_GIT_COMMIT_DATE") or "runtime").strip()
+    html = html.replace("__SCTD_SIMULATOR_BUILD_COMMIT__", commit)
+    html = html.replace("__SCTD_SIMULATOR_BUILD_AT__", built_at)
+    html = html.replace("__SCTD_SIMULATOR_ENV__", str(settings.sctd_env or "production").strip())
+    return HTMLResponse(content=html, headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
 
 
 # Monter le router simulateur sous /api

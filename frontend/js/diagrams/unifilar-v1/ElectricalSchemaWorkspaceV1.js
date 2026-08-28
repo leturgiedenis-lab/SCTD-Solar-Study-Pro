@@ -1,6 +1,6 @@
-import { buildElectricalSchemaConfigV1 } from "./ElectricalSchemaConfigV1.js?v=20260817-phase-fix";
-import { buildElectricalSchemaSceneV1 } from "./ElectricalSchemaSceneV1.js?v=20260817-phase-fix";
-import { renderElectricalSchemaSvgV1 } from "./ElectricalSchemaSvgRendererV1.js?v=20260817-phase-fix";
+import { buildElectricalSchemaConfigV1 } from "./ElectricalSchemaConfigV1.js?v=20260826-schema-a4-v11";
+import { buildElectricalSchemaSceneV1 } from "./ElectricalSchemaSceneV1.js?v=20260826-schema-a4-v11";
+import { renderElectricalSchemaSvgV1 } from "./ElectricalSchemaSvgRendererV1.js?v=20260826-schema-a4-v11";
 
 function clearElement(node) {
   while (node?.firstChild) {
@@ -94,6 +94,10 @@ export function createElectricalSchemaWorkspaceV1(options = {}) {
     ? options.onSvgGenerated
     : () => {};
 
+  const onRendered = typeof options.onRendered === "function"
+    ? options.onRendered
+    : () => {};
+
   const state = {
     loading: false,
     message: "",
@@ -118,38 +122,6 @@ export function createElectricalSchemaWorkspaceV1(options = {}) {
     svg: ""
   };
   let globalDragBindingsInstalled = false;
-
-  const MASTER_CANDIDATE_URLS_V10 = [
-    "/assets/SCTD_schema_unifilaire_V10_sans_lignes_sur_textes.pdf",
-    "/SCTD_schema_unifilaire_V10_sans_lignes_sur_textes.pdf",
-    "/docs/SCTD_schema_unifilaire_V10_sans_lignes_sur_textes.pdf"
-  ];
-
-  async function resolveMasterPdfUrlV10() {
-    const candidates = [
-      state.masterPdfUrl,
-      ...MASTER_CANDIDATE_URLS_V10
-    ].map((value) => String(value || "").trim()).filter(Boolean);
-
-    for (const candidate of candidates) {
-      try {
-        const response = await fetch(candidate, { method: "GET", cache: "no-store" });
-        if (!response.ok) {
-          continue;
-        }
-        state.masterPdfUrl = candidate;
-        state.masterPdfLoaded = true;
-        state.masterPdfStatus = "chargé";
-        return candidate;
-      } catch (_error) {
-        continue;
-      }
-    }
-
-    state.masterPdfLoaded = false;
-    state.masterPdfStatus = "introuvable";
-    return "";
-  }
 
   function updateViewportTransform() {
     if (state.compareMode) {
@@ -491,7 +463,6 @@ export function createElectricalSchemaWorkspaceV1(options = {}) {
     root.querySelector("#es-master-check-v1")?.addEventListener("click", async () => {
       state.masterPdfStatus = "vérification...";
       render();
-      await resolveMasterPdfUrlV10();
       render();
     });
 
@@ -605,6 +576,9 @@ export function createElectricalSchemaWorkspaceV1(options = {}) {
 
     renderDetectedData(shell);
     renderSchemaCanvas(shell);
+    const navigationSlot = document.createElement("div");
+    navigationSlot.id = "schema-navigation-slot-v1";
+    shell.appendChild(navigationSlot);
     renderDiagnostic(shell);
 
     if (state.showSources) {
@@ -620,6 +594,7 @@ export function createElectricalSchemaWorkspaceV1(options = {}) {
     }
 
     root.appendChild(shell);
+    onRendered();
     bindInteractions();
     fitSchemaToContainer();
     updateViewportTransform();
@@ -629,7 +604,6 @@ export function createElectricalSchemaWorkspaceV1(options = {}) {
     state.loading = true;
     render();
     try {
-      await resolveMasterPdfUrlV10();
       const runtime = await getRuntimeData();
       state.layoutSourceDiagnostics = runtime?.layoutSourceDiagnostics && typeof runtime.layoutSourceDiagnostics === "object"
         ? runtime.layoutSourceDiagnostics

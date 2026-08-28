@@ -443,6 +443,8 @@ export function buildElectricalSchemaConfigV1(input = {}) {
   const quote = input?.quote && typeof input.quote === "object" ? input.quote : {};
   const quoteItems = Array.isArray(quote?.items) ? quote.items : [];
   const catalogItems = Array.isArray(input?.catalogItems) ? input.catalogItems : [];
+  // Batterie reellement retenue au projet (jamais la simulation pages 03/05).
+  const projectBattery = input?.projectBattery && typeof input.projectBattery === "object" ? input.projectBattery : {};
   const roofGroups = getRoofGroupsFromLayout(input?.layoutRoofs || []);
 
   const panelMatch = pickBestQuoteLineMatch(quoteItems, "panel");
@@ -575,12 +577,20 @@ export function buildElectricalSchemaConfigV1(input = {}) {
       acCableSectionMm2: toPositiveNumberOrNull(acCabinetLine?.catalogProductMeta?.acCableSectionMm2 || acProduct?.acCableSectionMm2 || acProduct?.cableSectionMm2)
     },
     batteryCabinet: {
-      enabled: Boolean(batteryCabinetLine),
+      enabled: Boolean(batteryCabinetLine) || projectBattery.present === true,
       productId: String(batteryCabinetLine?.selectedProductId || batteryCabinetLine?.productId || batteryProduct?.productId || ""),
-      label: String(batteryCabinetLine?.designation || batteryProduct?.designation || "").trim(),
+      label: String(batteryCabinetLine?.designation || batteryProduct?.designation || "Coffret 150A protection batterie").trim(),
       breakerA: toPositiveNumberOrNull(batteryCabinetLine?.catalogProductMeta?.breakerA || batteryProduct?.breakerRatingA) || 150,
       dcVoltage: toPositiveNumberOrNull(batteryCabinetLine?.catalogProductMeta?.dcVoltage || batteryProduct?.maxDcVoltage) || 1000,
-      cableSectionMm2: toPositiveNumberOrNull(batteryCabinetLine?.catalogProductMeta?.cableSectionMm2 || batteryProduct?.cableSectionMm2) || 50
+      cableSectionMm2: toPositiveNumberOrNull(batteryCabinetLine?.catalogProductMeta?.cableSectionMm2 || batteryProduct?.cableSectionMm2) || 50,
+      hasProtection: Boolean(batteryCabinetLine) || projectBattery.hasProtection === true
+    },
+    batteryModule: {
+      enabled: projectBattery.present === true,
+      productId: String(projectBattery.productId || "").trim(),
+      batteryModel: String(projectBattery.model || "").trim(),
+      batteryCapacityLabel: String(projectBattery.capacityLabel || "").trim(),
+      nominalVoltageLabel: String(projectBattery.nominalVoltageLabel || "").trim()
     },
     totals: {
       panelCountLayout: totalPanelsLayout,

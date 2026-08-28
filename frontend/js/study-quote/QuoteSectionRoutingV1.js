@@ -76,6 +76,25 @@ export function calculateQuoteSectionTotalsV1(items = [], options = {}) {
   }, { totalHt: 0, totalVat: 0, totalTtc: 0 });
 }
 
+function applyGlobalDiscountV1(totals, discount = {}) {
+  const value = Math.max(0, Number(discount?.value) || 0);
+  const type = String(discount?.type || "percent").toLowerCase() === "amount" ? "amount" : "percent";
+  const discountAmount = type === "amount"
+    ? Math.min(totals.totalHt, value)
+    : Math.min(totals.totalHt, totals.totalHt * (value / 100));
+  const discountedHt = Math.max(0, totals.totalHt - discountAmount);
+  const discountedVat = totals.totalHt > 0 ? totals.totalVat * (discountedHt / totals.totalHt) : 0;
+  return {
+    ...totals,
+    discountType: type,
+    discountValue: value,
+    discountAmount,
+    totalHt: discountedHt,
+    totalVat: discountedVat,
+    totalTtc: discountedHt + discountedVat
+  };
+}
+
 // Source unique de verite pour le numero du devis batterie: toujours le
 // numero reel du devis solaire (quoteNumber/reference) suffixe de "-B".
 // Idempotent: n'ajoute jamais un second suffixe si deja present.
@@ -93,7 +112,7 @@ export function buildIndependentBatteryQuoteV1(quote = {}) {
     return null;
   }
   const normalizedBatteryItems = batteryItems.map((item) => normalizeBatteryQuoteLineV1(item));
-  const totals = calculateQuoteSectionTotalsV1(normalizedBatteryItems, { forcedVatRate: 20 });
+  const totals = applyGlobalDiscountV1(calculateQuoteSectionTotalsV1(normalizedBatteryItems, { forcedVatRate: 20 }), quote?.batteryGlobalDiscount);
   const solarQuoteNumber = String(quote?.quoteNumber || quote?.reference || "").trim() || "DEVIS";
   const batteryQuoteNumber = getBatteryQuoteNumber(solarQuoteNumber);
   return {
@@ -113,7 +132,7 @@ export function buildIndependentBatteryQuoteV1(quote = {}) {
 
 export function buildMainPhotovoltaicQuoteV1(quote = {}) {
   const { mainItems } = splitQuoteItemsBySectionV1(quote?.items);
-  const totals = calculateQuoteSectionTotalsV1(mainItems);
+  const totals = applyGlobalDiscountV1(calculateQuoteSectionTotalsV1(mainItems), quote?.solarGlobalDiscount);
   return {
     ...quote,
     quoteSection: QUOTE_SECTION_V1.SOLAR,

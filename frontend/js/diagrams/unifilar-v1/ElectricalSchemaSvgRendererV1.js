@@ -1,6 +1,12 @@
 console.warn("[SCTD][SCHEMA][RUNTIME]", "OFFICIAL_20260816");
+console.info(
+  "[SCHEMA_RENDERER_BUILD]",
+  "ElectricalSchemaSvgRendererV1-V11-a4-composition",
+  "2026-08-26"
+);
 if (typeof window !== "undefined") {
   window.__SCTD_SCHEMA_RENDERER_RUNTIME__ = "OFFICIAL_20260816";
+  window.__SCHEMA_RENDERER_BUILD__ = "ElectricalSchemaSvgRendererV1-V11-a4-composition";
 }
 
 function esc(value) {
@@ -18,6 +24,60 @@ function estimateTextWidth(text, fontSize = 12) {
 
 function compactSize(compact, normal, portrait) {
   return compact ? portrait : normal;
+}
+
+// V11: tailles minimales lisibles a 100 % sur une page A4 210 x 297.
+const PORTRAIT_FONT_V11 = {
+  title: 4,
+  label: 3.2,
+  small: 2.9,
+  polarity: 3,
+  cable: 2.8
+};
+
+// V11: composition unique pilotant blocs, conducteurs et libelles du schema A4 portrait.
+function buildPortraitLayoutV11(hasStrings = false) {
+  const left = { x: 16, width: 108 };
+  const right = { x: 140, width: 56 };
+  const linkyWidth = 40;
+  const linkyX = left.x + (left.width - linkyWidth) / 2;
+  const blocks = hasStrings
+    ? {
+      strings: { x: left.x, y: 34, width: 180, height: 38 },
+      dc: { x: left.x, y: 84, width: left.width, height: 28 },
+      inverter: { x: left.x, y: 124, width: left.width, height: 50 },
+      battery: { x: right.x, y: 124, width: right.width, height: 46 },
+      "battery-module": { x: right.x, y: 188, width: right.width, height: 36 },
+      ac: { x: left.x, y: 186, width: left.width, height: 30 },
+      table: { x: left.x, y: 228, width: left.width, height: 24 },
+      linky: { x: linkyX, y: 262, width: linkyWidth, height: 18 }
+    }
+    : {
+      strings: { x: left.x, y: 36, width: 180, height: 40 },
+      dc: { x: left.x, y: 42, width: left.width, height: 34 },
+      inverter: { x: left.x, y: 92, width: left.width, height: 62 },
+      battery: { x: right.x, y: 92, width: right.width, height: 50 },
+      "battery-module": { x: right.x, y: 168, width: right.width, height: 46 },
+      ac: { x: left.x, y: 170, width: left.width, height: 38 },
+      table: { x: left.x, y: 222, width: left.width, height: 28 },
+      linky: { x: linkyX, y: 260, width: linkyWidth, height: 20 }
+    };
+  blocks.agcp = { ...blocks.linky };
+  return {
+    hasStrings,
+    left,
+    right,
+    blocks,
+    earthBusX1: left.x,
+    earthBusX2: right.x + right.width,
+    earthBusY: 289,
+    peLabelX: 105,
+    peLabelY: 285.5,
+    gridX: 168,
+    earthLanes: { dc: 10, inverter: 16, ac: 22 },
+    batteryPortPlus: 22,
+    batteryPortMinus: 30
+  };
 }
 
 function resolveTextAnchorFromAlign(align = "start") {
@@ -236,8 +296,41 @@ function drawRoofStringGroupV10(block = {}) {
   </g>`;
 }
 
+function drawDcCabinetPortraitV11(block = {}) {
+  const f = PORTRAIT_FONT_V11;
+  const half = block.width / 2;
+  const lineY = block.y + 9;
+  const outLeftX = block.x + half / 2;
+  const outRightX = block.x + half + half / 2;
+  const columns = [
+    { x: block.x + 4, outX: outLeftX, index: 1 },
+    { x: block.x + half + 4, outX: outRightX, index: 2 }
+  ];
+  const ports = columns.flatMap((column) => ([
+    { x: column.outX - 6, color: "#c62828" },
+    { x: column.outX + 6, color: "#111827" }
+  ]));
+  const columnMarkup = columns.map((column) => `
+    <text x="${column.x}" y="${lineY + 5.4}" font-size="${f.label}" font-weight="700" fill="#0f172a">STRING ${column.index}</text>
+    <text x="${column.x}" y="${lineY + 9.8}" font-size="${f.small}" fill="#0f172a">QDC${column.index} / SPD${column.index}</text>
+    <text x="${column.outX}" y="${block.y + block.height - 5.6}" font-size="${f.small}" font-weight="700" text-anchor="middle" fill="#0f172a">SORTIE MPPT${column.index}</text>
+    <text x="${column.outX - 6}" y="${block.y + block.height - 1.6}" font-size="${f.polarity}" font-weight="700" text-anchor="middle" fill="#b91c1c">+</text>
+    <text x="${column.outX + 6}" y="${block.y + block.height - 1.6}" font-size="${f.polarity}" font-weight="700" text-anchor="middle" fill="#111827">-</text>`).join("");
+  return `<g class="es-device es-device-dc" data-block-id="${esc(block.id || "")}">
+    <rect x="${block.x}" y="${block.y}" width="${block.width}" height="${block.height}" fill="#ffffff" stroke="#0f172a" stroke-width="0.45"></rect>
+    <line x1="${block.x}" y1="${lineY}" x2="${block.x + block.width}" y2="${lineY}" stroke="#0f172a" stroke-width="0.4"></line>
+    <line x1="${block.x + half}" y1="${lineY}" x2="${block.x + half}" y2="${block.y + block.height}" stroke="#cbd5e1" stroke-width="0.35"></line>
+    <text x="${block.x + 4}" y="${block.y + 6.4}" font-size="${f.title}" font-weight="700" fill="#0f172a">COFFRET DC PROTECTION</text>
+    ${columnMarkup}
+    ${ports.map((port) => `<circle cx="${port.x}" cy="${block.y + block.height}" r="0.9" fill="${port.color}" stroke="#ffffff" stroke-width="0.25"></circle>`).join("")}
+  </g>`;
+}
+
 function drawDcCabinetV10(block = {}) {
   const compact = block.compact === true;
+  if (compact) {
+    return drawDcCabinetPortraitV11(block);
+  }
   const columnY = block.y + 11;
   const lineY = block.y + 8;
   const columnGap = block.width / 2;
@@ -266,11 +359,7 @@ function drawDcCabinetV10(block = {}) {
   </g>`;
 }
 
-function drawDeyeInverterV10(block = {}) {
-  const compact = block.compact === true;
-  const right = block.x + block.width;
-  const mppt1x = block.x + 28;
-  const mppt2x = block.x + block.width - 30;
+function resolveInverterLabelsV11(block = {}) {
   const product = block.product || {};
   const manufacturer = String(getProductValue(product, "manufacturer", "manufacturerName", "brand", "brandName") || product.brand || "DEYE").trim() || "DEYE";
   const rawModelLabel = normalizeProductModelDisplay(getProductValue(product, "model", "modelName", "reference", "productReference", "sku", "name", "label", "designation"));
@@ -278,6 +367,47 @@ function drawDeyeInverterV10(block = {}) {
   const powerValue = Number(getProductValue(product, "powerKw", "powerKW", "power", "nominalPowerKw", "powerKva") || "");
   const powerLabel = Number.isFinite(powerValue) && powerValue > 0 ? `${powerValue.toFixed(0)} kW` : (getProductValue(product, "powerKw", "powerKW", "power") || "10 kW");
   const phaseLabelValue = String(product.phase || block.phase || "").toLowerCase() === "triphase" ? "TRIPHASÉ" : "MONOPHASÉ";
+  return { manufacturer, modelLabel, powerLabel, phaseLabelValue };
+}
+
+function drawDeyeInverterPortraitV11(block = {}) {
+  const f = PORTRAIT_FONT_V11;
+  const right = block.x + block.width;
+  const mppt1x = block.x + block.width * 0.26;
+  const mppt2x = block.x + block.width * 0.72;
+  const { manufacturer, modelLabel, powerLabel, phaseLabelValue } = resolveInverterLabelsV11(block);
+  const batPlusY = block.y + 22;
+  const batMinusY = block.y + 30;
+  const mpptMarkup = [{ x: mppt1x, index: 1 }, { x: mppt2x, index: 2 }].map((mppt) => `
+    <text x="${mppt.x}" y="${block.y + 7.6}" font-size="${f.small}" font-weight="700" text-anchor="middle" fill="#0f172a">MPPT${mppt.index}</text>
+    <text x="${mppt.x - 6}" y="${block.y + 3.4}" font-size="${f.polarity}" font-weight="700" text-anchor="middle" fill="#b91c1c">+</text>
+    <text x="${mppt.x + 6}" y="${block.y + 3.4}" font-size="${f.polarity}" font-weight="700" text-anchor="middle" fill="#111827">-</text>
+    <circle cx="${mppt.x - 6}" cy="${block.y}" r="0.9" fill="#c62828" stroke="#ffffff" stroke-width="0.25"></circle>
+    <circle cx="${mppt.x + 6}" cy="${block.y}" r="0.9" fill="#111827" stroke="#ffffff" stroke-width="0.25"></circle>`).join("");
+  return `<g class="es-device es-device-inverter" data-block-id="${esc(block.id || "")}">
+    <rect x="${block.x}" y="${block.y}" width="${block.width}" height="${block.height}" fill="#ffffff" stroke="#0f172a" stroke-width="0.45"></rect>
+    ${mpptMarkup}
+    <text x="${block.x + 4}" y="${block.y + 16}" font-size="${f.title}" font-weight="700" fill="#0f172a">ONDULEUR</text>
+    <text x="${block.x + 4}" y="${block.y + 22}" font-size="${f.label}" font-weight="700" fill="#0f172a">${esc(manufacturer)}</text>
+    <text x="${block.x + 4}" y="${block.y + 27.4}" font-size="${f.small}" fill="#0f172a">${esc(modelLabel)}</text>
+    <text x="${block.x + 4}" y="${block.y + 32.8}" font-size="${f.small}" fill="#0f172a">${esc([powerLabel, phaseLabelValue].filter(Boolean).join(" — "))}</text>
+    <text x="${right - 4}" y="${batPlusY - 1.2}" font-size="${f.polarity}" font-weight="700" text-anchor="end" fill="#b91c1c">BAT+</text>
+    <text x="${right - 4}" y="${batMinusY - 1.2}" font-size="${f.polarity}" font-weight="700" text-anchor="end" fill="#111827">BAT-</text>
+    <circle cx="${right}" cy="${batPlusY}" r="0.9" fill="#c62828" stroke="#ffffff" stroke-width="0.25"></circle>
+    <circle cx="${right}" cy="${batMinusY}" r="0.9" fill="#111827" stroke="#ffffff" stroke-width="0.25"></circle>
+    <text x="${block.x + block.width / 2}" y="${block.y + block.height - 2.6}" font-size="${f.small}" font-weight="700" text-anchor="middle" fill="#0f172a">SORTIE AC</text>
+  </g>`;
+}
+
+function drawDeyeInverterV10(block = {}) {
+  const compact = block.compact === true;
+  if (compact) {
+    return drawDeyeInverterPortraitV11(block);
+  }
+  const right = block.x + block.width;
+  const mppt1x = block.x + 28;
+  const mppt2x = block.x + block.width - 30;
+  const { manufacturer, modelLabel, powerLabel, phaseLabelValue } = resolveInverterLabelsV11(block);
   return `<g class="es-device es-device-inverter" data-block-id="${esc(block.id || "")}">
     <rect x="${block.x}" y="${block.y}" width="${block.width}" height="${block.height}" fill="#ffffff" stroke="#0f172a" stroke-width="0.45"></rect>
     <text x="${mppt1x}" y="${block.y + 8}" font-size="${compactSize(compact, 11, 2.5)}" font-weight="700" text-anchor="middle" fill="#0f172a">MPPT1</text>
@@ -302,21 +432,100 @@ function drawDeyeInverterV10(block = {}) {
   </g>`;
 }
 
+function drawBatteryCabinetPortraitV11(block = {}) {
+  const f = PORTRAIT_FONT_V11;
+  const breaker = Number(block.breakerA) || 150;
+  const batPlusY = block.y + 22;
+  const batMinusY = block.y + 30;
+  const infoLines = (block.hasProtection === false ? [] : [`${breaker} A DC / 1000 V`]).concat(["PROTECTION BATTERIE"]);
+  const infoMarkup = infoLines
+    .map((line, index) => `<text x="${block.x + 4}" y="${block.y + block.height - 11 + index * 5}" font-size="${f.small}" fill="#0f172a">${esc(line)}</text>`)
+    .join("");
+  return `<g class="es-device es-device-battery" data-block-id="${esc(block.id || "")}">
+    <rect x="${block.x}" y="${block.y}" width="${block.width}" height="${block.height}" fill="#ffffff" stroke="#0f172a" stroke-width="0.6"></rect>
+    <text x="${block.x + 4}" y="${block.y + 7.6}" font-size="${f.title}" font-weight="700" fill="#0f172a">COFFRET ${breaker} A</text>
+    <text x="${block.x + 4}" y="${batPlusY - 1.2}" font-size="${f.polarity}" font-weight="700" fill="#b91c1c">BAT+</text>
+    <text x="${block.x + 4}" y="${batMinusY - 1.2}" font-size="${f.polarity}" font-weight="700" fill="#111827">BAT-</text>
+    ${infoMarkup}
+    <circle cx="${block.x}" cy="${batPlusY}" r="0.9" fill="#c62828" stroke="#ffffff" stroke-width="0.25"></circle>
+    <circle cx="${block.x}" cy="${batMinusY}" r="0.9" fill="#111827" stroke="#ffffff" stroke-width="0.25"></circle>
+  </g>`;
+}
+
 function drawBatteryCabinetV10(block = {}) {
   const compact = block.compact === true;
+  if (compact) {
+    return drawBatteryCabinetPortraitV11(block);
+  }
+  const title = "COFFRET 150A";
+  const protectionLine = block.hasProtection === false ? "" : `${Number(block.breakerA) || 150}A DC / 1000V`;
+  const subLines = [protectionLine, "PROTECTION BATTERIE"].filter(Boolean);
+  const compactTitle = `<text x="${block.x + 3}" y="${block.y + 6}" font-size="2.7" font-weight="600" fill="#0f172a">COFFRET</text><text x="${block.x + 3}" y="${block.y + 10}" font-size="2.7" font-weight="600" fill="#0f172a">150A</text>`;
+  const compactSubText = `<text x="${block.x + 3}" y="${block.y + 16}" font-size="2.2" fill="#0f172a">150A DC /</text><text x="${block.x + 3}" y="${block.y + 20}" font-size="2.2" fill="#0f172a">1000V</text><text x="${block.x + 3}" y="${block.y + 26}" font-size="2.2" fill="#0f172a">PROTECTION</text><text x="${block.x + 3}" y="${block.y + 30}" font-size="2.2" fill="#0f172a">BATTERIE</text>`;
+  const subText = subLines
+    .map((line, index) => `<text x="${block.x + (compact ? 3 : 14)}" y="${block.y + (compact ? 12 : 52) + (index * (compact ? 5 : 18))}" font-size="${compactSize(compact, 11, 2.3)}" fill="#0f172a">${esc(line)}</text>`)
+    .join("");
   return `<g class="es-device es-device-battery" data-block-id="${esc(block.id || "")}">
     <rect x="${block.x}" y="${block.y}" width="${block.width}" height="${block.height}" fill="#ffffff" stroke="#0f172a" stroke-width="1.4"></rect>
-    <text x="${block.x + (compact ? 3 : 14)}" y="${block.y + (compact ? 7 : 30)}" font-size="${compactSize(compact, 13, 3.0)}" font-weight="600" fill="#0f172a">COFFRET BATTERIE</text>
-    <text x="${block.x + (compact ? 3 : 14)}" y="${block.y + (compact ? 12 : 52)}" font-size="${compactSize(compact, 11, 2.3)}" fill="#0f172a">150A DC / 1000V</text>
-    <text x="${block.x + 3}" y="${block.y + 18}" font-size="2.5" fill="#b91c1c">BAT+</text>
-    <text x="${block.x + 3}" y="${block.y + 26}" font-size="2.5" fill="#111827">BAT-</text>
+    ${compact ? compactTitle : `<text x="${block.x + 14}" y="${block.y + 30}" font-size="13" font-weight="600" fill="#0f172a">${title}</text>`}
+    ${compact ? compactSubText : subText}
+    <text x="${block.x - 2}" y="${block.y + 20}" font-size="2.5" text-anchor="end" fill="#b91c1c">BAT+</text>
+    <text x="${block.x - 2}" y="${block.y + 31}" font-size="2.5" text-anchor="end" fill="#111827">BAT-</text>
     <circle cx="${block.x}" cy="${block.y + 18}" r="1.1" fill="#c62828" stroke="#ffffff" stroke-width="0.25"></circle>
     <circle cx="${block.x}" cy="${block.y + 26}" r="1.1" fill="#111827" stroke="#ffffff" stroke-width="0.25"></circle>
   </g>`;
 }
 
+function drawBatteryModulePortraitV11(block = {}) {
+  const f = PORTRAIT_FONT_V11;
+  const lines = [
+    String(block.batteryModel || "Batterie").trim(),
+    String(block.batteryCapacityLabel || "").trim(),
+    String(block.nominalVoltageLabel || "").trim()
+  ].filter(Boolean);
+  return `<g class="es-device es-device-battery-module" data-block-id="${esc(block.id || "")}">
+    <rect x="${block.x}" y="${block.y}" width="${block.width}" height="${block.height}" fill="#ffffff" stroke="#0f172a" stroke-width="0.6"></rect>
+    <text x="${block.x + 4}" y="${block.y + 8}" font-size="${f.title}" font-weight="700" fill="#0f172a">BATTERIE</text>
+    ${lines.map((line, index) => `<text x="${block.x + 4}" y="${block.y + 14.8 + index * 5}" font-size="${f.small}" fill="#0f172a">${esc(line)}</text>`).join("")}
+    <circle cx="${block.x + block.width / 2 - 18}" cy="${block.y}" r="0.9" fill="#c62828" stroke="#ffffff" stroke-width="0.25"></circle>
+    <circle cx="${block.x + block.width / 2 + 18}" cy="${block.y}" r="0.9" fill="#111827" stroke="#ffffff" stroke-width="0.25"></circle>
+  </g>`;
+}
+
+function drawBatteryModuleV10(block = {}) {
+  const compact = block.compact === true;
+  if (compact) {
+    return drawBatteryModulePortraitV11(block);
+  }
+  const model = String(block.batteryModel || "Batterie").trim();
+  const capacity = String(block.batteryCapacityLabel || "").trim();
+  const voltage = String(block.nominalVoltageLabel || "").trim();
+  const lines = [model, capacity, voltage].filter(Boolean);
+  return `<g class="es-device es-device-battery-module" data-block-id="${esc(block.id || "")}">
+    <rect x="${block.x}" y="${block.y}" width="${block.width}" height="${block.height}" fill="#ffffff" stroke="#0f172a" stroke-width="1.4"></rect>
+    <text x="${block.x + (compact ? 3 : 14)}" y="${block.y + (compact ? 7 : 11)}" font-size="${compactSize(compact, 13, 2.7)}" font-weight="600" fill="#0f172a">BATTERIE</text>
+    ${lines.map((line, index) => `<text x="${block.x + (compact ? 3 : 14)}" y="${block.y + (compact ? 13 : 19) + (index * (compact ? 5 : 7))}" font-size="${compactSize(compact, 10, 2.2)}" fill="#0f172a">${esc(line)}</text>`).join("")}
+    <circle cx="${block.x + block.width / 2 - 18}" cy="${block.y}" r="1.1" fill="#c62828" stroke="#ffffff" stroke-width="0.25"></circle>
+    <circle cx="${block.x + block.width / 2 + 18}" cy="${block.y}" r="1.1" fill="#111827" stroke="#ffffff" stroke-width="0.25"></circle>
+  </g>`;
+}
+
+function drawAcCabinetPortraitV11(block = {}, title = "COFFRET AC MONO") {
+  const f = PORTRAIT_FONT_V11;
+  return `<g class="es-device es-device-ac" data-block-id="${esc(block.id || "")}">
+    <rect x="${block.x}" y="${block.y}" width="${block.width}" height="${block.height}" fill="#ffffff" stroke="#0f172a" stroke-width="0.6"></rect>
+    <text x="${block.x + 4}" y="${block.y + 7.6}" font-size="${f.title}" font-weight="700" fill="#0f172a">${esc(title)}</text>
+    <text x="${block.x + 4}" y="${block.y + 14.4}" font-size="${f.label}" font-weight="700" fill="#0f172a">ID1 / QAC1</text>
+    <text x="${block.x + 4}" y="${block.y + 19.8}" font-size="${f.small}" fill="#0f172a">SPD1 Type 2</text>
+    <text x="${block.x + 4}" y="${block.y + block.height - 3}" font-size="${f.small}" fill="#0f172a">${esc(block.label || "-")}</text>
+  </g>`;
+}
+
 function drawAcCabinetMonoV10(block = {}) {
   const compact = block.compact === true;
+  if (compact) {
+    return drawAcCabinetPortraitV11(block, "COFFRET AC MONO");
+  }
   return `<g class="es-device es-device-ac" data-block-id="${esc(block.id || "")}">
     <rect x="${block.x}" y="${block.y}" width="${block.width}" height="${block.height}" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"></rect>
     <text x="${block.x + (compact ? 4 : 14)}" y="${block.y + (compact ? 7 : 30)}" font-size="${compactSize(compact, 13, 3.0)}" font-weight="600" fill="#0f172a">COFFRET AC MONO</text>
@@ -328,6 +537,9 @@ function drawAcCabinetMonoV10(block = {}) {
 
 function drawAcCabinetTriV10(block = {}) {
   const compact = block.compact === true;
+  if (compact) {
+    return drawAcCabinetPortraitV11(block, "COFFRET AC TRI");
+  }
   return `<g class="es-device es-device-ac" data-block-id="${esc(block.id || "")}">
     <rect x="${block.x}" y="${block.y}" width="${block.width}" height="${block.height}" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"></rect>
     <text x="${block.x + 4}" y="${block.y + 7}" font-size="${compactSize(compact, 13, 3.0)}" font-weight="600" fill="#0f172a">COFFRET AC TRI</text>
@@ -339,6 +551,15 @@ function drawAcCabinetTriV10(block = {}) {
 
 function drawMainBoardV10(block = {}) {
   const compact = block.compact === true;
+  if (compact) {
+    const f = PORTRAIT_FONT_V11;
+    return `<g class="es-device es-device-board" data-block-id="${esc(block.id || "")}">
+    <rect x="${block.x}" y="${block.y}" width="${block.width}" height="${block.height}" fill="#ffffff" stroke="#0f172a" stroke-width="0.45"></rect>
+    <text x="${block.x + 4}" y="${block.y + 7.6}" font-size="${f.title}" font-weight="700" fill="#0f172a">TABLEAU PRINCIPAL</text>
+    <text x="${block.x + 4}" y="${block.y + 14.4}" font-size="${f.small}" fill="#0f172a">Départs protégés</text>
+    <line x1="${block.x + 4}" y1="${block.y + block.height - 4}" x2="${block.x + block.width - 4}" y2="${block.y + block.height - 4}" stroke="#0f172a" stroke-width="0.45"></line>
+  </g>`;
+  }
   return `<g class="es-device es-device-board" data-block-id="${esc(block.id || "")}">
     <rect x="${block.x}" y="${block.y}" width="${block.width}" height="${block.height}" fill="#ffffff" stroke="#0f172a" stroke-width="0.45"></rect>
     <text x="${block.x + 4}" y="${block.y + 7}" font-size="${compactSize(compact, 12, 3.0)}" font-weight="600" fill="#0f172a">TABLEAU PRINCIPAL</text>
@@ -360,14 +581,14 @@ function drawAgcpV10(block = {}) {
 function drawLinkyV10(block = {}) {
   const compact = block.compact === true;
   const cx = block.x + block.width / 2;
-  const cy = compact ? block.y + 9 : block.y + block.height / 2;
-  const radius = compact ? 5 : 19;
-  const handLength = compact ? 4 : 11;
+  const cy = compact ? block.y + block.height * 0.62 : block.y + block.height / 2;
+  const radius = compact ? block.height * 0.26 : 19;
+  const handLength = compact ? radius * 0.8 : 11;
   return `<g class="es-device es-device-linky" data-block-id="${esc(block.id || "")}">
-    <rect x="${block.x}" y="${block.y}" width="${block.width}" height="${block.height}" fill="#ffffff" stroke="#0f172a" stroke-width="1.3"></rect>
+    <rect x="${block.x}" y="${block.y}" width="${block.width}" height="${block.height}" fill="#ffffff" stroke="#0f172a" stroke-width="${compact ? 0.6 : 1.3}"></rect>
     <circle cx="${cx}" cy="${cy}" r="${radius}" fill="none" stroke="#0f172a" stroke-width="${compact ? 0.5 : 1.6}"></circle>
-    <line x1="${cx}" y1="${cy}" x2="${cx + handLength}" y2="${cy - (compact ? 3 : 8)}" stroke="#0f172a" stroke-width="${compact ? 0.42 : 1.5}"></line>
-    <text x="${cx}" y="${block.y + 3}" font-size="${compactSize(compact, 11, 2.6)}" font-weight="600" text-anchor="middle" fill="#0f172a">LINKY</text>
+    <line x1="${cx}" y1="${cy}" x2="${cx + handLength}" y2="${cy - (compact ? radius * 0.6 : 8)}" stroke="#0f172a" stroke-width="${compact ? 0.42 : 1.5}"></line>
+    <text x="${cx}" y="${block.y + (compact ? 5 : 3)}" font-size="${compactSize(compact, 11, PORTRAIT_FONT_V11.label)}" font-weight="700" text-anchor="middle" fill="#0f172a">LINKY</text>
   </g>`;
 }
 
@@ -387,7 +608,7 @@ function drawGridSymbolV10(symbol = {}) {
     <circle cx="${x}" cy="${y}" r="${radius}" fill="none" stroke="#0f172a" stroke-width="${compact ? 0.5 : 1.5}"></circle>
     <line x1="${x - (compact ? 9 : 18)}" y1="${y}" x2="${x - radius}" y2="${y}" stroke="#0f172a" stroke-width="${compact ? 0.42 : 1.5}"></line>
     <line x1="${x + radius}" y1="${y}" x2="${x + (compact ? 9 : 18)}" y2="${y}" stroke="#0f172a" stroke-width="${compact ? 0.42 : 1.5}"></line>
-    <text x="${labelX}" y="${y + (compact ? 2 : 4)}" font-size="${compact ? 2.5 : 10}" font-weight="600" fill="#0f172a">RÉSEAU</text>
+    <text x="${labelX}" y="${y + (compact ? 1.2 : 4)}" font-size="${compact ? PORTRAIT_FONT_V11.label : 10}" font-weight="700" fill="#0f172a">RÉSEAU</text>
   </g>`;
 }
 
@@ -417,6 +638,8 @@ function renderBlocks(blocks = []) {
         return drawDeyeInverterV10(block);
       case "batteryCabinet":
         return drawBatteryCabinetV10(block);
+      case "batteryModule":
+        return drawBatteryModuleV10(block);
       case "acCabinetMono":
         return drawAcCabinetMonoV10(block);
       case "acCabinetTri":
@@ -439,33 +662,30 @@ function buildPortraitVisualModel(blocks = [], symbols = [], renderStrings = [],
     .filter((block) => block.kind === "roofStringGroup")
     .sort((left, right) => String(left.stringId || left.id).localeCompare(String(right.stringId || right.id), undefined, { numeric: true }));
   const columnCount = Math.max(1, Math.min(3, stringBlocks.length || renderStrings.length || 1));
-  const gap = columnCount === 1 ? 0 : 10;
-  const stringWidth = columnCount === 1 ? 88 : (186 - gap * (columnCount - 1)) / columnCount;
-  const stringX = (index) => 12 + index * (stringWidth + gap);
+  const layout = buildPortraitLayoutV11(stringBlocks.length > 0);
+  const stringsZone = layout.blocks.strings;
+  const gap = columnCount === 1 ? 0 : 8;
+  const stringWidth = (stringsZone.width - gap * (columnCount - 1)) / columnCount;
+  const stringX = (index) => stringsZone.x + index * (stringWidth + gap);
   stringBlocks.forEach((block, index) => {
-    block.x = stringX(index);
-    block.y = 32;
+    block.x = stringX(index % columnCount);
+    block.y = stringsZone.y;
     block.width = stringWidth;
-    block.height = 52;
+    block.height = stringsZone.height;
     const source = renderStrings.find((entry) => String(entry?.stringId || "") === String(block.stringId || "") || String(entry?.label || "").trim().startsWith(`${block.stringId} `)) || {};
     const sourceProduct = source.panelProduct || source.product || {};
     block.panelManufacturer = source.panelManufacturer || source.panelBrand || source.brand || panelInfo.brand || panelInfo.manufacturer || sourceProduct.brand || sourceProduct.manufacturer || "";
     block.panelModel = source.panelModel || source.panelReference || source.model || panelInfo.model || panelInfo.designation || panelInfo.reference || sourceProduct.model || sourceProduct.designation || sourceProduct.reference || "";
     block.panelPowerWp = source.panelPowerWp || source.powerWp || panelInfo.powerWp || panelInfo.powerW || panelInfo.power || sourceProduct.powerWp || sourceProduct.powerW || sourceProduct.power || "";
   });
-  const fixed = {
-    dc: { x: 49, y: 89, width: 112, height: 24 },
-    inverter: { x: 37, y: 128, width: 116, height: 48 },
-    battery: { x: 172, y: 134, width: 30, height: 36 },
-    ac: { x: 49, y: 182, width: 112, height: 32 },
-    table: { x: 49, y: 218, width: 112, height: 26 },
-    agcp: { x: 32, y: 250, width: 29, height: 16 },
-    linky: { x: 93, y: 245, width: 26, height: 15 }
-  };
+  const fixed = layout.blocks;
   visualBlocks.forEach((block) => {
-    const target = fixed[block.id];
+    const target = block.kind === "roofStringGroup" ? null : fixed[block.id];
     if (target) {
-      Object.assign(block, target);
+      block.x = target.x;
+      block.y = target.y;
+      block.width = target.width;
+      block.height = target.height;
     }
     if (block.id === "inverter") {
       block.product = panelInfo.inverterProduct || panelInfo.inverter || block.product || {};
@@ -500,21 +720,20 @@ function buildPortraitVisualModel(blocks = [], symbols = [], renderStrings = [],
     });
   visualSymbols.forEach((symbol) => {
     if (symbol.kind === "grid") {
-      symbol.x = 151;
-      symbol.y = 252.5;
-      symbol.labelX = 160;
+      symbol.x = layout.gridX;
+      symbol.y = layout.blocks.linky.y + layout.blocks.linky.height / 2;
+      symbol.labelX = layout.gridX + 9;
     }
     if (symbol.kind === "earth-bus") {
-      symbol.x1 = 20;
-      symbol.x2 = 190;
-      symbol.y = 272;
+      symbol.x1 = layout.earthBusX1;
+      symbol.x2 = layout.earthBusX2;
+      symbol.y = layout.earthBusY;
     }
   });
-  return { blocks: visualBlocks, symbols: visualSymbols, stringBlocks };
+  return { blocks: visualBlocks, symbols: visualSymbols, stringBlocks, layout };
 }
 
-function drawMpptPair({ index, sourceX, targetX, sourceY, targetY, polarityGap = 18 }) {
-  const targetGap = 9;
+function drawMpptPair({ index, sourceX, targetX, sourceY, targetY, polarityGap = 18, targetGap = 9 }) {
   return [
     { id: `dc-mppt-plus-${index}`, stroke: "#c62828", width: 0.5, points: [{ x: sourceX, y: sourceY }, { x: targetX - targetGap, y: targetY }] },
     { id: `dc-mppt-minus-${index}`, stroke: "#111827", width: 0.5, points: [{ x: sourceX + polarityGap, y: sourceY }, { x: targetX + targetGap, y: targetY }] }
@@ -524,40 +743,64 @@ function drawMpptPair({ index, sourceX, targetX, sourceY, targetY, polarityGap =
 function buildPortraitVisualPaths(model = {}) {
   const blocks = model.blocks || [];
   const strings = model.stringBlocks || [];
+  const layout = model.layout || buildPortraitLayoutV11(strings.length > 0);
   const byId = new Map(blocks.map((block) => [String(block.id || ""), block]));
-  const dc = byId.get("dc") || { x: 49, y: 92, width: 112, height: 36 };
-  const inverter = byId.get("inverter") || { x: 37, y: 128, width: 116, height: 48 };
-  const battery = byId.get("battery") || { x: 153, y: 134, width: 45, height: 36 };
-  const ac = byId.get("ac") || { x: 49, y: 182, width: 112, height: 32 };
-  const table = byId.get("table") || { x: 49, y: 218, width: 112, height: 26 };
-  const agcp = byId.get("agcp") || { x: 49, y: 250, width: 29, height: 16 };
-  const linky = byId.get("linky") || { x: 96, y: 250, width: 29, height: 16 };
+  const dc = byId.get("dc") || layout.blocks.dc;
+  const inverter = byId.get("inverter") || layout.blocks.inverter;
+  const battery = byId.get("battery") || null;
+  const batteryModule = byId.get("battery-module") || null;
+  const ac = byId.get("ac") || layout.blocks.ac;
+  const table = byId.get("table") || layout.blocks.table;
+  const linky = byId.get("linky") || layout.blocks.linky;
+  const earthY = layout.earthBusY;
+  const laneY = dc.y - 6;
   const paths = [];
   strings.forEach((block, index) => {
     const sourceX = block.x + block.width / 2 - 2;
-    const targetX = dc.x + (index % 2 === 0 ? 25 : 75);
-    paths.push({ id: `pv-dc-plus-${index + 1}`, stroke: "#c62828", width: 0.5, points: [{ x: sourceX, y: block.y + block.height }, { x: sourceX, y: 96 }, { x: targetX, y: 96 }, { x: targetX, y: dc.y }] });
-    paths.push({ id: `pv-dc-minus-${index + 1}`, stroke: "#111827", width: 0.5, points: [{ x: sourceX + 4, y: block.y + block.height }, { x: sourceX + 4, y: 98 }, { x: targetX + 4, y: 98 }, { x: targetX + 4, y: dc.y }] });
-    const mpptX = inverter.x + (index % 2 === 0 ? 28 : inverter.width - 30);
-    paths.push(...drawMpptPair({ index: index + 1, sourceX: mpptX - 9, targetX: mpptX, sourceY: dc.y + dc.height, targetY: inverter.y }));
+    const targetX = dc.x + dc.width * (index % 2 === 0 ? 0.22 : 0.72);
+    paths.push({ id: `pv-dc-plus-${index + 1}`, stroke: "#c62828", width: 0.5, points: [{ x: sourceX, y: block.y + block.height }, { x: sourceX, y: laneY }, { x: targetX, y: laneY }, { x: targetX, y: dc.y }] });
+    paths.push({ id: `pv-dc-minus-${index + 1}`, stroke: "#111827", width: 0.5, points: [{ x: sourceX + 4, y: block.y + block.height }, { x: sourceX + 4, y: laneY + 2 }, { x: targetX + 4, y: laneY + 2 }, { x: targetX + 4, y: dc.y }] });
+    const mpptX = inverter.x + inverter.width * (index % 2 === 0 ? 0.26 : 0.72);
+    paths.push(...drawMpptPair({ index: index + 1, sourceX: mpptX - 6, targetX: mpptX, sourceY: dc.y + dc.height, targetY: inverter.y, polarityGap: 12, targetGap: 6 }));
   });
   if (battery && inverter) {
-    const batteryY = battery.y + 18;
-    const inverterX = inverter.x + inverter.width;
-    const batteryX = battery.x;
-    paths.push({ id: "battery-plus", stroke: "#c62828", width: 0.5, label: "2 × 50 mm²", labelX: (inverterX + batteryX) / 2, labelY: batteryY + 4, points: [{ x: inverterX, y: batteryY }, { x: batteryX, y: batteryY }] });
-    paths.push({ id: "battery-minus", stroke: "#111827", width: 0.5, points: [{ x: inverterX, y: batteryY + 8 }, { x: batteryX, y: batteryY + 8 }] });
+    const plusY = battery.y + layout.batteryPortPlus;
+    const minusY = battery.y + layout.batteryPortMinus;
+    const fromX = inverter.x + inverter.width;
+    const toX = battery.x;
+    paths.push({ id: "battery-to-inverter-plus", stroke: "#c62828", width: 0.5, label: "2 × 50 mm²", labelX: (fromX + toX) / 2, labelY: plusY - 4.5, labelAnchor: "middle", points: [{ x: fromX, y: plusY }, { x: toX, y: plusY }] });
+    paths.push({ id: "battery-to-inverter-minus", stroke: "#111827", width: 0.5, points: [{ x: fromX, y: minusY }, { x: toX, y: minusY }] });
+    if (batteryModule) {
+      const centerX = battery.x + battery.width / 2;
+      const plusX = centerX - 18;
+      const minusX = centerX + 18;
+      const topY = battery.y + battery.height;
+      const bottomY = batteryModule.y;
+      paths.push({ id: "battery-plus", stroke: "#c62828", width: 0.5, label: "2 × 50 mm²", labelX: centerX, labelY: (topY + bottomY) / 2 + 1, labelAnchor: "middle", points: [{ x: plusX, y: topY }, { x: plusX, y: bottomY }] });
+      paths.push({ id: "battery-minus", stroke: "#111827", width: 0.5, points: [{ x: minusX, y: topY }, { x: minusX, y: bottomY }] });
+    }
   }
-  if (inverter && ac && table && agcp && linky) {
-    const tableCenterX = table.x + table.width / 2;
+  if (inverter && ac && table && linky) {
+    const columnX = inverter.x + inverter.width / 2;
     const linkyCenterX = linky.x + linky.width / 2;
     const linkyCenterY = linky.y + linky.height / 2;
-    const networkX = 151;
-    paths.push({ id: "ac-main", stroke: "#1f4a95", width: 0.5, points: [{ x: 95, y: inverter.y + inverter.height }, { x: 95, y: ac.y }, { x: tableCenterX, y: ac.y }, { x: tableCenterX, y: table.y + table.height }, { x: linkyCenterX, y: table.y + table.height }, { x: linkyCenterX, y: linky.y }, { x: linky.x + linky.width, y: linkyCenterY }, { x: networkX - 6, y: linkyCenterY }] });
+    paths.push({ id: "ac-main", stroke: "#1f4a95", width: 0.5, points: [
+      { x: columnX, y: inverter.y + inverter.height },
+      { x: columnX, y: ac.y },
+      { x: columnX, y: ac.y + ac.height },
+      { x: columnX, y: table.y },
+      { x: columnX, y: table.y + table.height },
+      { x: linkyCenterX, y: table.y + table.height },
+      { x: linkyCenterX, y: linky.y },
+      { x: linkyCenterX, y: linkyCenterY },
+      { x: linky.x + linky.width, y: linkyCenterY },
+      { x: layout.gridX - 9, y: linkyCenterY }
+    ] });
   }
-  paths.push({ id: "earth-bus", stroke: "#218a42", width: 0.45, points: [{ x: 20, y: 272 }, { x: 190, y: 272 }] });
+  paths.push({ id: "earth-bus", stroke: "#218a42", width: 0.45, points: [{ x: layout.earthBusX1, y: earthY }, { x: layout.earthBusX2, y: earthY }] });
   [dc, inverter, ac].filter(Boolean).forEach((block) => {
-    paths.push({ id: `earth-portrait-${block.id}`, stroke: "#218a42", width: 0.45, points: [{ x: block.x + block.width / 2, y: block.y + block.height }, { x: block.x + block.width / 2, y: 272 }] });
+    const laneX = block.x + (layout.earthLanes[String(block.id || "")] ?? 10);
+    paths.push({ id: `earth-portrait-${block.id}`, stroke: "#218a42", width: 0.45, points: [{ x: laneX, y: block.y + block.height }, { x: laneX, y: earthY }] });
   });
   return paths;
 }
@@ -569,8 +812,8 @@ function renderPath(path = {}, compact = false, includeLabels = false) {
   }
   const d = points.map((point, index) => `${index === 0 ? "M" : "L"} ${point.x} ${point.y}`).join(" ");
   const hasPolarity = includeLabels && String(path?.polarity || "").trim();
-  const polarityLabel = hasPolarity
-    ? `<text x="${points[0].x + 4}" y="${points[0].y - (compact ? 1 : 4)}" font-size="${compact ? 2.4 : 10}" font-weight="700" fill="${esc(path.stroke || "#111111")}">${esc(path.polarity)}</text>`
+    const polarityLabel = hasPolarity
+      ? `<text x="${points[0].x + 4}" y="${points[0].y - (compact ? 1 : 4) + Number(path.polarityLabelOffsetY || 0)}" font-size="${compact ? 2.4 : 10}" font-weight="700" fill="${esc(path.stroke || "#111111")}">${esc(path.polarity)}</text>`
     : "";
   const labelX = Number(path?.labelX || 0);
   const labelY = Number(path?.labelY || 0);
@@ -636,7 +879,7 @@ function buildSimplifiedAcPath(blocks = [], compact = false) {
 function buildSimplifiedPortraitPaths(paths = [], blocks = []) {
   const kept = paths.filter((path) => {
     const id = String(path?.id || "");
-    return /^(pv-dc|dc-mppt|battery-(?:plus|minus)|earth-portrait-|earth-\d+)/.test(id);
+    return /^(pv-dc|dc-mppt|battery-(?:plus|minus)|battery-to-inverter(?:-(?:plus|minus))?|earth-portrait-|earth-\d+)/.test(id);
   });
   const acPath = buildSimplifiedAcPath(blocks, true);
   if (acPath) {
@@ -651,9 +894,18 @@ function renderPathLabels(paths = [], compact = false) {
     if (points.length < 2) {
       return "";
     }
+    const pathLabelCompact = String(path?.label || "").trim();
+    if (compact) {
+      const compactX = Number(path?.labelX || 0);
+      const compactY = Number(path?.labelY || 0);
+      if (!pathLabelCompact || compactX <= 0 || compactY <= 0) {
+        return "";
+      }
+      return `<text x="${compactX}" y="${compactY}" font-size="${PORTRAIT_FONT_V11.cable}" font-weight="700" text-anchor="${esc(path.labelAnchor || "middle")}" fill="#111827">${esc(pathLabelCompact)}</text>`;
+    }
     const hasPolarity = String(path?.polarity || "").trim();
     const polarityLabel = hasPolarity
-      ? `<text x="${points[0].x + 4}" y="${points[0].y - (compact ? 1 : 4)}" font-size="${compact ? 2.4 : 10}" font-weight="700" fill="${esc(path.stroke || "#111111")}">${esc(path.polarity)}</text>`
+      ? `<text x="${points[0].x + 4}" y="${points[0].y - (compact ? 1 : 4) + Number(path.polarityLabelOffsetY || 0)}" font-size="${compact ? 2.4 : 10}" font-weight="700" fill="${esc(path.stroke || "#111111")}">${esc(path.polarity)}</text>`
       : "";
     const labelX = Number(path?.labelX || 0);
     const labelY = Number(path?.labelY || 0);
@@ -687,9 +939,22 @@ function normalizePortraitStrokeWidths(markup = "") {
   });
 }
 
-function renderTexts(texts = [], compact = false) {
+function renderTexts(texts = [], compact = false, portraitLayout = null) {
+  const entries = Array.isArray(texts) ? texts : [];
+  if (compact) {
+    // V11: en A4 portrait seuls les libelles de page sont conserves, places par la composition.
+    const layout = portraitLayout || buildPortraitLayoutV11(false);
+    const nodes = [];
+    if (entries.some((entry) => String(entry?.text || "").trim().toUpperCase().startsWith("STRINGS NON DEFINIS"))) {
+      nodes.push(`<text x="${layout.blocks.strings.x + layout.blocks.strings.width / 2}" y="${layout.blocks.dc.y - 7}" font-size="3.4" font-weight="700" text-anchor="middle" fill="#b45309">STRINGS NON DÉFINIS</text>`);
+    }
+    if (entries.some((entry) => String(entry?.text || "").trim() === "BARRE PRINCIPALE PE / TERRE")) {
+      nodes.push(`<text x="${layout.peLabelX}" y="${layout.peLabelY}" font-size="${PORTRAIT_FONT_V11.label}" font-weight="700" text-anchor="middle" fill="#0f172a">BARRE PRINCIPALE PE / TERRE</text>`);
+    }
+    return nodes.join("");
+  }
   let cable4Index = 0;
-  return (Array.isArray(texts) ? texts : [])
+  return entries
     .filter((text) => !/^(?:S\d+\s*)?(?:[-→>]|->)\s*MPPT\s*\d+/i.test(String(text?.text || "")))
     .filter((text) => !/^S\d+\s*(?:[-→>]|->)\s*MPPT\s*\d+/i.test(String(text?.text || "")))
     .filter((text) => !/^5G\?/i.test(String(text?.text || "")))
@@ -724,7 +989,14 @@ function renderTexts(texts = [], compact = false) {
 }
 
 export function renderElectricalSchemaSvgV1(scene = {}, options = {}) {
-  console.error("[RENDER_SVG_V10_FILE]", import.meta.url);
+  console.info("[SCHEMA_RENDER_EXECUTED]", {
+    renderer: "ElectricalSchemaSvgRendererV1",
+    version: "V11-a4-composition",
+    buildDate: "2026-08-26",
+    projectId: scene?.meta?.projectId || null,
+    sceneHeight: scene?.meta?.height || 1188,
+    layoutMode: scene?.meta?.layoutMode || "landscape"
+  });
   console.count("[RENDER_SVG_V10_CALL]");
   if (typeof window !== "undefined") {
     window.__SCTD_RENDER_SVG_V10_CALL_COUNT__ = Number(window.__SCTD_RENDER_SVG_V10_CALL_COUNT__ || 0) + 1;
@@ -789,7 +1061,7 @@ export function renderElectricalSchemaSvgV1(scene = {}, options = {}) {
   const acWiresLayer = renderPathLayer(activePaths, isPortrait, (path) => String(path?.id || "") === "ac-main");
   const peWiresLayer = renderPathLayer(activePaths, isPortrait, (path) => String(path?.id || "").startsWith("earth-"));
   const otherWiresLayer = renderPathLayer(activePaths, isPortrait, (path) => !/^(pv-dc|dc-mppt|ac-main|earth-)/.test(String(path?.id || "")));
-  const labelsLayer = `${renderTexts(texts, isPortrait)}${renderPathLabels(activePaths, isPortrait)}`;
+  const labelsLayer = `${renderTexts(texts, isPortrait, portraitModel?.layout || null)}${renderPathLabels(activePaths, isPortrait)}`;
   const svgMarkup = `<?xml version="1.0" encoding="UTF-8"?>
   <svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(title)}" data-render-strings="${renderStrings.length}">
     <rect x="0" y="0" width="${width}" height="${height}" fill="#ffffff"></rect>

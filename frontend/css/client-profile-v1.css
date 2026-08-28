@@ -18,6 +18,58 @@
   padding: 16px 18px;
 }
 
+.client-profile-results {
+  display: grid;
+  grid-template-columns: minmax(300px, 0.47fr) minmax(0, 1fr);
+  grid-template-areas:
+    "source source"
+    "summary consumption"
+    "comparison production"
+    "flow flow"
+    "battery-chart battery-chart"
+    "battery battery";
+  gap: 18px;
+  align-items: start;
+}
+
+.client-profile-results > .client-profile-source-label {
+  grid-area: source;
+  margin: 0;
+}
+
+.client-profile-results > .client-profile-synthesis-block {
+  grid-area: summary;
+}
+
+.client-profile-results > .client-profile-comparison-block {
+  grid-area: comparison;
+}
+
+.client-profile-results > .client-profile-consumption-chart {
+  grid-area: consumption;
+}
+
+.client-profile-results > .client-profile-production-chart {
+  grid-area: production;
+}
+
+.client-profile-results > .client-profile-energy-flow {
+  grid-area: flow;
+}
+
+.client-profile-results > .client-profile-battery-results {
+  grid-area: battery;
+}
+
+.client-profile-results > .client-profile-battery-chart {
+  grid-area: battery-chart;
+}
+
+#financial-client-consumption-section[hidden],
+#financial-analysis-page [aria-label="Documents à inclure dans le rapport"][hidden] {
+  display: none !important;
+}
+
 .client-profile-block h3 {
   margin: 0 0 12px;
   font-size: 14px;
@@ -86,6 +138,42 @@
   gap: 8px;
 }
 
+  .client-profile-monthly-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .client-profile-monthly-field {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+    font-weight: 700;
+    color: #556a70;
+  }
+
+  .client-profile-monthly-field input[type="number"] {
+    grid-column: 1 / -1;
+    max-width: none;
+  }
+
+  .client-profile-monthly-status {
+    margin: 12px 0 0;
+    font-size: 13px;
+    font-weight: 700;
+    color: #0f3f4c;
+  }
+
+  .client-profile-monthly-status.is-invalid {
+    color: #a33a2b;
+  }
+  .client-profile-monthly-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+
 .client-profile-equipment-item {
   display: flex;
   align-items: center;
@@ -115,15 +203,26 @@
   color: #556a70;
 }
 
+.client-profile-analysis-meta {
+  display: block;
+  margin-top: 5px;
+  color: #0f3f4c;
+}
+
 .client-profile-chart svg {
   width: 100%;
+  min-height: 300px;
   height: auto;
   display: block;
 }
 
+.client-profile-production-chart svg {
+  min-height: 340px;
+}
+
 .client-profile-synthesis {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
 }
 
@@ -162,4 +261,100 @@
 .client-profile-comparison-table th:first-child,
 .client-profile-comparison-table td:first-child {
   text-align: left;
+  width: 44%;
+}
+
+.client-profile-comparison-table {
+  max-width: none;
+  table-layout: fixed;
+}
+
+.client-profile-empty-note {
+  margin: 0 0 10px;
+  color: #556a70;
+  font-size: 13px;
+}
+
+.client-profile-energy-flow,
+.client-profile-battery-results {
+  background: #ffffff;
+  border: 1px solid #d7e2e6;
+  border-radius: 10px;
+  padding: 16px 18px;
+}
+
+.client-profile-energy-flow {
+  min-height: 250px;
+}
+
+.client-profile-energy-flow h3,
+.client-profile-battery-results h3 {
+  margin: 0 0 12px;
+  color: #0f3f4c;
+  font-size: 14px;
+}
+
+.client-profile-flow-grid,
+.client-profile-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.client-profile-flow-grid > div,
+.client-profile-detail-grid > div {
+  border-left: 3px solid #f08c3a;
+  background: #f7fafb;
+  padding: 10px 12px;
+}
+
+.client-profile-flow-grid span,
+.client-profile-detail-grid span {
+  display: block;
+  color: #556a70;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.client-profile-flow-grid strong,
+.client-profile-detail-grid strong {
+  display: block;
+  color: #0f3f4c;
+  font-size: 17px;
+  margin-top: 3px;
+}
+
+@media (max-width: 900px) {
+  .client-profile-results {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .client-profile-results > .client-profile-source-label,
+  .client-profile-results > .client-profile-synthesis-block,
+  .client-profile-results > .client-profile-comparison-block,
+  .client-profile-results > .client-profile-chart,
+  .client-profile-results > .client-profile-energy-flow,
+  .client-profile-results > .client-profile-battery-results {
+    width: 100%;
+  }
+
+  .client-profile-flow-grid,
+  .client-profile-detail-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 901px) and (max-width: 1100px) {
+  .client-profile-results {
+    grid-template-columns: minmax(280px, 0.67fr) minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 520px) {
+  .client-profile-synthesis,
+  .client-profile-flow-grid,
+  .client-profile-detail-grid {
+    grid-template-columns: 1fr;
+  }
 }

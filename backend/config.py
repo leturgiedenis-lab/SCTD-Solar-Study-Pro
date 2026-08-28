@@ -45,6 +45,7 @@ class Settings(BaseSettings):
     google_redirect_uri: str = ""
     google_token_encryption_key: str = ""
     google_drive_documents_folder_id: str = ""
+    google_drive_shared_drive_id: str = ""
     google_drive_client_id: str = ""
     google_drive_client_secret: str = ""
     google_drive_refresh_token: str = ""

@@ -63,7 +63,7 @@ function buildQuoteSearchBlob(row) {
 function uniqueQuotes(quoteRows) {
   const seen = new Set();
   return quoteRows.filter((row) => {
-    const key = `${row.quoteId || "-"}:${row.quoteVersion || 0}`;
+    const key = `${row.isBatteryQuote ? "battery" : "solar"}:${row.quoteId || "-"}:${row.quoteVersion || 0}`;
     if (seen.has(key)) {
       return false;
     }
@@ -106,8 +106,8 @@ function normalizeQuoteRecord(rawQuote, context) {
     withBattery,
     dpLinked: context.dpLinked === true,
     lastPdfGeneratedAt: context.lastPdfGeneratedAt || null,
-    archived: isConvertieClient || hasPdfGenerated,
-    archiveReason: isConvertieClient ? "Convertie" : (hasPdfGenerated ? "PDF genere" : ""),
+    archived: rawQuote?.archived === true || isConvertieClient || hasPdfGenerated,
+    archiveReason: safeText(rawQuote?.archiveReason, isConvertieClient ? "Convertie" : (hasPdfGenerated ? "PDF genere" : "")),
     rawQuote,
     history: context.history || []
   };
@@ -118,12 +118,20 @@ function normalizeQuoteRecord(rawQuote, context) {
 // numero SCTD-XXXX-B et ses propres totaux (splitTotals.battery*).
 function normalizeBatteryQuoteRecord(solarRow, rawQuote) {
   const splitTotals = rawQuote?.splitTotals || {};
+  const persistedBatteryQuote = rawQuote?.batteryQuote && typeof rawQuote.batteryQuote === "object"
+    ? rawQuote.batteryQuote
+    : {};
+  const persistedTotals = persistedBatteryQuote.totals || {};
   return {
     ...solarRow,
-    quoteNumber: getBatteryQuoteNumber(solarRow.quoteNumber),
-    totalHt: safeNumber(splitTotals.batteryTotalHT),
-    totalVat: safeNumber(splitTotals.batteryVAT),
-    totalTtc: safeNumber(splitTotals.batteryTotalTTC),
+    quoteId: persistedBatteryQuote.quoteId || solarRow.quoteId,
+    quoteNumber: persistedBatteryQuote.quoteNumber || getBatteryQuoteNumber(solarRow.quoteNumber),
+    quoteVersion: Number(persistedBatteryQuote.quoteVersion || solarRow.quoteVersion || 1),
+    statusRaw: persistedBatteryQuote.status || solarRow.statusRaw,
+    totalHt: safeNumber(persistedTotals.totalHt ?? splitTotals.batteryTotalHT),
+    totalVat: safeNumber(persistedTotals.totalVat ?? splitTotals.batteryVAT),
+    totalTtc: safeNumber(persistedTotals.totalTtc ?? splitTotals.batteryTotalTTC),
+    rawQuote: persistedBatteryQuote,
     isBatteryQuote: true
   };
 }
@@ -232,97 +240,68 @@ export function createSavedQuotesWorkspace(options = {}) {
     state.info = "";
     render();
 
+    const startedAt = performance.now();
     try {
       const query = normalizeText(state.filters.query);
-
       const loadingArchived = state.filters.view === "archived";
-      const pageSize = loadingArchived ? 200 : 30;
-      const clientRows = [];
-      let page = 1;
-      let total = null;
-      while (true) {
-        const params = new URLSearchParams();
-        params.set("page", String(page));
-        params.set("page_size", String(pageSize));
-        params.set("sort_by", "updatedAt");
-        params.set("sort_dir", "desc");
-        params.set("include_archived", loadingArchived ? "true" : "false");
-        if (loadingArchived) {
-          params.set("status_filter", "CONVERTIE");
-        }
-        if (query) {
-          params.set("search", state.filters.query);
-        }
-
-        const clientsPayload = await apiRequestJson(`/api/crm/clients/v1?${params.toString()}`);
-        const rows = Array.isArray(clientsPayload?.rows) ? clientsPayload.rows : [];
-        clientRows.push(...rows);
-        total = Number.isFinite(Number(clientsPayload?.total)) ? Number(clientsPayload.total) : total;
-        if (rows.length < pageSize || (Number.isFinite(total) && clientRows.length >= total)) {
-          break;
-        }
-        page += 1;
+      const pageSize = 30;
+      const params = new URLSearchParams({
+        page: "1",
+        page_size: String(pageSize),
+        sort_dir: "desc",
+        archived: loadingArchived ? "true" : "false"
+      });
+      if (query) {
+        params.set("search", state.filters.query);
       }
-      if (!clientRows.length) {
-        state.rows = [];
-        state.filteredRows = [];
-        state.loading = false;
-        state.info = "Aucun devis trouvé pour cette recherche.";
-        render();
-        return;
-      }
-      const quoteRows = [];
-
-      const folderPayloads = await Promise.all(
-        clientRows
-          .filter((clientRow) => Boolean(clientRow?.clientId))
-          .map(async (clientRow) => ({
-            clientRow,
-            folder: await apiRequestJson(`/api/crm/clients/v1/${encodeURIComponent(clientRow.clientId)}`)
-          }))
-      );
-
-      for (const { clientRow, folder } of folderPayloads) {
-        const projectState = folder?.projectState && typeof folder.projectState === "object" ? folder.projectState : {};
-        const quotation = projectState?.quotation && typeof projectState.quotation === "object" ? projectState.quotation : {};
-        const savedQuotes = Array.isArray(quotation.savedQuotes) ? quotation.savedQuotes : [];
-        const mergedQuotes = savedQuotes.length
-          ? savedQuotes
-          : (quotation.quoteId ? [quotation] : []);
-
-        const normalized = uniqueQuotes(mergedQuotes).flatMap((quote) => {
-          const solarRow = normalizeQuoteRecord(quote, {
-            clientId: folder?.clientId || clientRow.clientId,
-            // Prioritize quote/client row project id so we reopen the exact study bound to the quote.
-            projectId: quote?.projectId || clientRow?.projectId || folder?.projectId || "",
-            clientLabel: safeText(folder?.header?.fullName || clientRow.fullName || clientRow.clientReference, "Client"),
-            projectReference: safeText(folder?.projectReference || clientRow.projectReference || clientRow.clientReference, "-"),
-            address: safeText(folder?.header?.address || clientRow.fullAddress || clientRow.address, "-"),
-            dpLinked: Boolean(projectState?.dpMairieV1 && Object.keys(projectState.dpMairieV1).length),
-            lastPdfGeneratedAt: folder?.lastPdfGeneratedAt || null,
-            workflowStatus: folder?.profile?.workflowStatus || clientRow?.status || "",
-            history: savedQuotes
-          });
-          const batteryTotalTtc = safeNumber(quote?.splitTotals?.batteryTotalTTC);
-          if (!solarRow.withBattery || batteryTotalTtc <= 0) {
-            return [solarRow];
-          }
-          return [solarRow, normalizeBatteryQuoteRecord(solarRow, quote)];
+      const quotesPayload = await apiRequestJson(`/api/quotes?${params.toString()}`);
+      const backendRows = Array.isArray(quotesPayload?.rows) ? quotesPayload.rows : [];
+      const quoteRows = backendRows.flatMap((quote) => {
+        const solarRow = normalizeQuoteRecord(quote, {
+          clientId: quote?.clientId || "",
+          projectId: quote?.projectId || "",
+          clientLabel: safeText(quote?.clientLabel || quote?.clientName, "Client"),
+          projectReference: safeText(quote?.projectReference, "-"),
+          address: safeText(quote?.address, "-"),
+          dpLinked: quote?.dpLinked === true,
+          lastPdfGeneratedAt: quote?.lastPdfGeneratedAt || null,
+          workflowStatus: quote?.status || "",
+          history: []
         });
-
-        quoteRows.push(...normalized);
-      }
-
-      state.rows = quoteRows.sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+        const batteryTotalTtc = safeNumber(quote?.splitTotals?.batteryTotalTTC);
+        if (!solarRow.withBattery || batteryTotalTtc <= 0) {
+          return [solarRow];
+        }
+        return [solarRow, normalizeBatteryQuoteRecord(solarRow, quote)];
+      });
+      state.rows = uniqueQuotes(quoteRows).sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
       filterRows();
       state.loading = false;
       state.info = query
         ? `${state.filteredRows.length} devis trouvé${state.filteredRows.length > 1 ? "s" : ""} pour "${state.filters.query}".`
         : `${state.filteredRows.length} devis chargé${state.filteredRows.length > 1 ? "s" : ""}.`;
+      console.info("[SAVED_QUOTES_LOAD_DIAGNOSTIC]", {
+        endpoint: "/api/quotes",
+        page: 1,
+        pageSize,
+        durationMs: Math.round(performance.now() - startedAt),
+        clientsLoaded: 0,
+        quotesFound: state.rows.length,
+        hasNextPage: Number(quotesPayload?.page || 1) < Number(quotesPayload?.totalPages || 1)
+      });
       render();
     } catch (error) {
       state.loading = false;
       state.error = error instanceof Error ? error.message : "Impossible de charger les devis enregistres.";
+      console.info("[SAVED_QUOTES_LOAD_DIAGNOSTIC]", {
+        endpoint: "/api/quotes",
+        page: 1,
+        pageSize: 30,
+        durationMs: Math.round(performance.now() - startedAt),
+        clientsLoaded: 0,
+        quotesFound: 0,
+        hasNextPage: false
+      });
       render();
     }
   }

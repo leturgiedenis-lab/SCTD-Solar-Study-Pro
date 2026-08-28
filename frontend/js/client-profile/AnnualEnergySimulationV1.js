@@ -1,10 +1,9 @@
 // Moteur energetique de reference SCTD: simulation chronologique annuelle
-// ZERO EXPORT (8760 pas d'1 h, architecture prete pour 17520 pas de 30 min).
+// (8760 pas d'1 h, architecture prete pour 17520 pas de 30 min).
 //
 // Ordre energetique absolu, a chaque pas de temps:
-//   PV -> consommation maison -> batterie -> bridage
+//   PV -> consommation maison -> batterie -> injection -> bridage eventuel
 //   deficit -> batterie -> reseau
-// gridExportKwh vaut toujours 0: aucune injection, aucune revente.
 //
 // Le module est purement numerique: il recoit des tableaux et retourne un
 // objet resultat. Aucun acces DOM, aucun effet de bord.
@@ -31,7 +30,7 @@ const FALLBACK_MONTHLY_SHARE_V1 = Object.freeze([
 ]);
 
 export const DEFAULT_BATTERY_ROUND_TRIP_EFFICIENCY_V1 = 0.95;
-export const DEFAULT_BATTERY_DEPTH_OF_DISCHARGE_PERCENT_V1 = 95;
+export const DEFAULT_BATTERY_DEPTH_OF_DISCHARGE_PERCENT_V1 = 85;
 // Repli quand le catalogue ne donne pas de courant max: regime de charge C/3.
 export const DEFAULT_BATTERY_C_RATE_V1 = 1 / 3;
 
@@ -146,27 +145,40 @@ export function buildAnnualProductionSeriesV1({
  */
 export function buildAnnualConsumptionSeriesV1({
   annualConsumptionKwh = 0,
+  monthlyConsumptionKwh = null,
   dailyProfileHours = null,
   stepsPerDay = SIMULATION_RESOLUTION_V1.HOURLY
 } = {}) {
-  const annual = Math.max(0, Number(annualConsumptionKwh) || 0);
   const series = new Float64Array(DAYS_IN_YEAR_V1 * stepsPerDay);
-  if (annual <= 0) {
+  const monthlyActual = Array.isArray(monthlyConsumptionKwh) && monthlyConsumptionKwh.length === 12
+    ? monthlyConsumptionKwh.map((value) => Number(value))
+    : null;
+  const hasMonthlyActual = monthlyActual?.every((value) => Number.isFinite(value) && value >= 0) === true;
+  const annual = hasMonthlyActual
+    ? monthlyActual.reduce((sum, value) => sum + value, 0)
+    : Math.max(0, Number(annualConsumptionKwh) || 0);
+  if (annual <= 0 && !hasMonthlyActual) {
     return series;
   }
 
   const daySteps = resampleDayCurve(dailyProfileHours || new Array(24).fill(1 / 24), stepsPerDay);
   const daySum = daySteps.reduce((total, value) => total + value, 0) || 1;
-  const dailyTotal = annual / DAYS_IN_YEAR_V1;
 
-  for (let day = 0; day < DAYS_IN_YEAR_V1; day += 1) {
-    const offset = day * stepsPerDay;
-    for (let step = 0; step < stepsPerDay; step += 1) {
-      series[offset + step] = (daySteps[step] / daySum) * dailyTotal;
+  let day = 0;
+  DAYS_IN_MONTH_V1.forEach((daysInMonth, month) => {
+    const monthlyTotal = hasMonthlyActual ? monthlyActual[month] : annual * (FALLBACK_MONTHLY_SHARE_V1[month] || 0);
+    const dailyTotal = hasMonthlyActual
+      ? monthlyTotal / daysInMonth
+      : monthlyTotal / daysInMonth;
+    for (let monthDay = 0; monthDay < daysInMonth; monthDay += 1, day += 1) {
+      const offset = day * stepsPerDay;
+      for (let step = 0; step < stepsPerDay; step += 1) {
+        series[offset + step] = (daySteps[step] / daySum) * dailyTotal;
+      }
     }
-  }
+  });
 
-  return scaleSeriesToTotal(series, annual);
+  return hasMonthlyActual ? series : scaleSeriesToTotal(series, annual);
 }
 
 /**
@@ -194,7 +206,7 @@ export function normalizeBatterySpecV1(spec = {}) {
   const depthOfDischargePercent = Math.max(1, Math.min(100,
     toFinitePositive(spec?.depthOfDischargePercent, DEFAULT_BATTERY_DEPTH_OF_DISCHARGE_PERCENT_V1)));
   const socMaxPercent = Math.max(1, Math.min(100, toFinitePositive(spec?.socMaxPercent, 100)));
-  const socMinPercent = Math.max(0, Math.min(socMaxPercent - 1,
+  const socMinPercent = Math.max(15, Math.min(socMaxPercent - 1,
     Number.isFinite(Number(spec?.socMinPercent))
       ? Number(spec.socMinPercent)
       : socMaxPercent - depthOfDischargePercent));
@@ -237,8 +249,8 @@ class EnergyBalanceError extends Error {
 function assertEnergyBalanceV1(result) {
   const checks = [
     {
-      label: "PV = direct + entree batterie + bridage",
-      left: result.directSelfConsumptionKwh + result.batteryChargeInputKwh + result.curtailedKwh,
+      label: "PV = direct + entree batterie + injection + bridage",
+      left: result.directSelfConsumptionKwh + result.batteryChargeInputKwh + result.gridExportKwh + result.curtailedKwh,
       right: result.annualProductionKwh
     },
     {
@@ -266,7 +278,7 @@ function assertEnergyBalanceV1(result) {
 }
 
 /**
- * Simulation chronologique ZERO EXPORT sur l'annee complete.
+ * Simulation chronologique sur l'annee complete.
  * Le SOC est transmis d'un pas au suivant, jamais reinitialise.
  */
 export function simulateAnnualEnergyV1({
@@ -274,7 +286,8 @@ export function simulateAnnualEnergyV1({
   consumptionSeries,
   battery = {},
   stepsPerDay = SIMULATION_RESOLUTION_V1.HOURLY,
-  captureDayIndex = null
+  captureDayIndex = null,
+  maxGridExportPowerKw = null
 } = {}) {
   const steps = Math.min(productionSeries.length, consumptionSeries.length);
   const stepHours = 24 / stepsPerDay;
@@ -284,6 +297,13 @@ export function simulateAnnualEnergyV1({
   const socMaxKwh = spec.capacityKwh * (spec.socMaxPercent / 100);
   const chargeLimitKwh = spec.maxChargePowerKw * stepHours;
   const dischargeLimitKwh = spec.maxDischargePowerKw * stepHours;
+  const hasExportLimit = maxGridExportPowerKw !== null
+    && maxGridExportPowerKw !== undefined
+    && Number.isFinite(Number(maxGridExportPowerKw))
+    && Number(maxGridExportPowerKw) >= 0;
+  const exportLimitKwh = hasExportLimit
+    ? Number(maxGridExportPowerKw) * stepHours
+    : Number.POSITIVE_INFINITY;
 
   let socKwh = socMinKwh;
   const socStartKwh = socKwh;
@@ -298,6 +318,7 @@ export function simulateAnnualEnergyV1({
   let batteryLossesKwh = 0;
   let curtailedKwh = 0;
   let gridImportKwh = 0;
+  let gridExportKwh = 0;
   let batteryFullSteps = 0;
   let batteryEmptySteps = 0;
   let maxObservedChargeKw = 0;
@@ -311,6 +332,8 @@ export function simulateAnnualEnergyV1({
   const capturedSocPercent = captureStart >= 0 ? [] : null;
   const capturedProduction = captureStart >= 0 ? [] : null;
   const capturedConsumption = captureStart >= 0 ? [] : null;
+  const capturedCharge = captureStart >= 0 ? [] : null;
+  const capturedDischarge = captureStart >= 0 ? [] : null;
 
   for (let index = 0; index < steps; index += 1) {
     const production = Math.max(0, productionSeries[index]);
@@ -325,13 +348,16 @@ export function simulateAnnualEnergyV1({
     const surplus = production - direct;
     let deficit = consumption - direct;
     pvSurplusKwh += surplus;
+    let stepDischargeOutputKwh = 0;
+    let stepChargeInputKwh = 0;
 
-    // 2. PV -> batterie, puis seulement 3. bridage du reste.
+    // 2. PV -> batterie, puis 3. injection dans la limite reseau et bridage du reliquat.
     if (surplus > 0) {
       let chargeInput = 0;
       if (spec.enabled) {
         const roomInputKwh = (socMaxKwh - socKwh) / spec.chargeEfficiency;
         chargeInput = Math.max(0, Math.min(surplus, chargeLimitKwh, roomInputKwh));
+        stepChargeInputKwh = chargeInput;
         const stored = chargeInput * spec.chargeEfficiency;
         socKwh += stored;
         batteryChargeInputKwh += chargeInput;
@@ -342,7 +368,10 @@ export function simulateAnnualEnergyV1({
           maxObservedChargeKw = chargeKw;
         }
       }
-      curtailedKwh += surplus - chargeInput;
+      const remainingSurplus = surplus - chargeInput;
+      const gridExport = Math.min(remainingSurplus, exportLimitKwh);
+      gridExportKwh += gridExport;
+      curtailedKwh += remainingSurplus - gridExport;
     }
 
     // 4. Deficit -> batterie, puis 5. reseau.
@@ -352,6 +381,7 @@ export function simulateAnnualEnergyV1({
       const drawn = output / spec.dischargeEfficiency;
       socKwh -= drawn;
       batteryDischargeOutputKwh += output;
+      stepDischargeOutputKwh = output;
       batteryLossesKwh += drawn - output;
       const dischargeKw = output / stepHours;
       if (dischargeKw > maxObservedDischargeKw) {
@@ -382,6 +412,8 @@ export function simulateAnnualEnergyV1({
       capturedSocPercent.push(spec.enabled ? (socKwh / spec.capacityKwh) * 100 : 0);
       capturedProduction.push(production);
       capturedConsumption.push(consumption);
+      capturedCharge.push(stepChargeInputKwh / stepHours);
+      capturedDischarge.push(stepDischargeOutputKwh / stepHours);
     }
   }
 
@@ -406,7 +438,7 @@ export function simulateAnnualEnergyV1({
 
     curtailedKwh,
     gridImportKwh,
-    gridExportKwh: 0,
+    gridExportKwh,
 
     usedSolarKwh,
     selfConsumptionRate: annualProductionKwh > 0 ? (usedSolarKwh / annualProductionKwh) * 100 : 0,
@@ -430,6 +462,8 @@ export function simulateAnnualEnergyV1({
       ? {
         dayIndex: captureDayIndex,
         socPercent: capturedSocPercent,
+        chargeKw: capturedCharge,
+        dischargeKw: capturedDischarge,
         productionKwh: capturedProduction,
         consumptionKwh: capturedConsumption
       }
@@ -472,12 +506,17 @@ export function runAnnualEnergyScenariosV1({
   annualProductionKwh = 0,
   monthlyProductionKwh = null,
   annualConsumptionKwh = 0,
+  monthlyConsumptionKwh = null,
   dailyProfileHours = null,
   battery = {},
-  stepsPerDay = SIMULATION_RESOLUTION_V1.HOURLY
+  stepsPerDay = SIMULATION_RESOLUTION_V1.HOURLY,
+  maxGridExportPowerKw = 0
 } = {}) {
   const productionSeries = buildAnnualProductionSeriesV1({ annualProductionKwh, monthlyProductionKwh, stepsPerDay });
-  const consumptionSeries = buildAnnualConsumptionSeriesV1({ annualConsumptionKwh, dailyProfileHours, stepsPerDay });
+  const effectiveAnnualConsumptionKwh = Array.isArray(monthlyConsumptionKwh) && monthlyConsumptionKwh.length === 12
+    ? monthlyConsumptionKwh.reduce((sum, value) => sum + Math.max(0, Number(value) || 0), 0)
+    : annualConsumptionKwh;
+  const consumptionSeries = buildAnnualConsumptionSeriesV1({ annualConsumptionKwh: effectiveAnnualConsumptionKwh, monthlyConsumptionKwh, dailyProfileHours, stepsPerDay });
   const representativeDayIndex = findRepresentativeDayIndexV1(productionSeries, stepsPerDay);
 
   const withoutBattery = simulateAnnualEnergyV1({
@@ -485,18 +524,20 @@ export function runAnnualEnergyScenariosV1({
     consumptionSeries,
     battery: {},
     stepsPerDay,
-    captureDayIndex: representativeDayIndex
+    captureDayIndex: representativeDayIndex,
+    maxGridExportPowerKw
   });
   const withBattery = simulateAnnualEnergyV1({
     productionSeries,
     consumptionSeries,
     battery,
     stepsPerDay,
-    captureDayIndex: representativeDayIndex
+    captureDayIndex: representativeDayIndex,
+    maxGridExportPowerKw
   });
 
-  const theoreticalAutonomyCeiling = annualConsumptionKwh > 0
-    ? Math.min(1, annualProductionKwh / annualConsumptionKwh) * 100
+  const theoreticalAutonomyCeiling = effectiveAnnualConsumptionKwh > 0
+    ? Math.min(1, annualProductionKwh / effectiveAnnualConsumptionKwh) * 100
     : 0;
 
   return {

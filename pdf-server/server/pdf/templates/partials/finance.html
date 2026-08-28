@@ -7,18 +7,20 @@
       <div class="pdf-kpi"><span class="pdf-kpi__label">Investissement TTC</span><span class="pdf-kpi__value">{{ finance.investmentIncludingTax if finance.investmentIncludingTax else "Non renseigne" }}</span></div>
       <div class="pdf-kpi"><span class="pdf-kpi__label">Économies annuelles</span><span class="pdf-kpi__value">{{ finance.annualSavings if finance.annualSavings else "Non renseigne" }}</span></div>
       <div class="pdf-kpi"><span class="pdf-kpi__label">Retour simple</span><span class="pdf-kpi__value">{{ finance.paybackYears if finance.paybackYears else "Non renseigne" }}</span></div>
+      <div class="pdf-kpi"><span class="pdf-kpi__label">Rentabilité atteinte</span><span class="pdf-kpi__value">{% if finance.paybackYear %}Année {{ finance.paybackYear }}{% else %}Au-delà de {{ finance.projectionYears if finance.projectionYears else 20 }} ans{% endif %}</span></div>
     </div>
     {% if finance.projection.length %}
       <table class="pdf-table" style="margin-top:6mm;">
-        <thead><tr><th>Année</th><th>Avant PV</th><th>Après PV</th><th>Économie</th><th>Cumul</th></tr></thead>
+        <thead><tr><th>Année</th><th>Avant PV</th><th>Après PV</th><th>Économie</th><th>Cumul</th><th>Solde</th></tr></thead>
         <tbody>
           {% for row in finance.projection %}
-          <tr>
+          <tr{% if row.isPaybackYear %} class="pdf-row--payback"{% endif %}>
             <td>{{ row.year }}</td>
             <td>{{ row.annualCostBeforePv }}</td>
             <td>{{ row.annualCostAfterPv }}</td>
             <td>{{ row.annualSavingEuro }}</td>
             <td>{{ row.cumulativeSavings }}</td>
+            <td>{{ row.cumulativeBalance }}{% if row.isPaybackYear %} <strong>★ Rentabilité atteinte</strong>{% endif %}</td>
           </tr>
           {% endfor %}
         </tbody>

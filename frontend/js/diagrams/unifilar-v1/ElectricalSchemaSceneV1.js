@@ -56,7 +56,7 @@ function addCable(scene, payload = {}) {
   if (points.length < 2) {
     return;
   }
-  scene.paths.push({
+    const cable = {
     id: payload.id || `cable-${scene.paths.length + 1}`,
     points,
     stroke: payload.stroke || "#111111",
@@ -65,7 +65,8 @@ function addCable(scene, payload = {}) {
     label: payload.label || "",
     labelX: Number(payload.labelX || 0),
     labelY: Number(payload.labelY || 0)
-  });
+  };
+  scene.paths.push(cable);
 }
 
 function segmentIntersectsBoxInterior(start, end, box = {}) {
@@ -379,30 +380,86 @@ export function buildElectricalSchemaSceneV1(config = {}) {
       width: master.batteryCabinet.width,
       height: master.batteryCabinet.height,
       label: toLabel(config?.batteryCabinet?.label, "Coffret batterie 150A"),
+      hasProtection: config?.batteryCabinet?.hasProtection !== false,
       details: [
         "150A",
-        "DC 1000V",
-        `2 x ${toLabel(config?.batteryCabinet?.cableSectionMm2, 50)} mm2`
+        "DC 1000V"
       ],
       ports: {
-        BATTERY_CABINET_PORT: { x: master.batteryCabinet.x, y: master.batteryCabinet.y + master.batteryCabinet.height / 2 }
+        BATTERY_CABINET_PLUS_PORT: { x: master.batteryCabinet.x, y: master.batteryCabinet.y + master.batteryCabinet.height / 2 - 4 },
+        BATTERY_CABINET_MINUS_PORT: { x: master.batteryCabinet.x, y: master.batteryCabinet.y + master.batteryCabinet.height / 2 + 4 }
       }
     };
     addBlock(scene, batteryBlock);
 
+    const batteryModuleBlock = {
+      id: "battery-module",
+      kind: "batteryModule",
+      x: master.batteryModule.x,
+      y: master.batteryModule.y,
+      width: master.batteryModule.width,
+      height: master.batteryModule.height,
+      batteryModel: String(config?.batteryModule?.batteryModel || "Batterie").trim(),
+      batteryCapacityLabel: String(config?.batteryModule?.batteryCapacityLabel || "").trim(),
+      nominalVoltageLabel: String(config?.batteryModule?.nominalVoltageLabel || "").trim(),
+      cableSectionMm2: Number(config?.batteryCabinet?.cableSectionMm2 || 50),
+      ports: {
+        BATTERY_PLUS_PORT: { x: master.batteryModule.x + master.batteryModule.width / 2 - 18, y: master.batteryModule.y },
+        BATTERY_MINUS_PORT: { x: master.batteryModule.x + master.batteryModule.width / 2 + 18, y: master.batteryModule.y }
+      }
+    };
+    addBlock(scene, batteryModuleBlock);
+
     addCable(scene, {
-      id: "battery-to-inverter",
+      id: "battery-positive",
       points: [
-        { x: batteryBlock.ports.BATTERY_CABINET_PORT.x, y: batteryBlock.ports.BATTERY_CABINET_PORT.y },
-        { x: batteryBlock.ports.BATTERY_CABINET_PORT.x - 6, y: batteryBlock.ports.BATTERY_CABINET_PORT.y },
-        { x: batteryBlock.x - 6, y: inverterBlock.y + inverterBlock.height / 2 },
-        { x: inverterBlock.ports.BATTERY_INVERTER_PORT.x, y: inverterBlock.ports.BATTERY_INVERTER_PORT.y }
+        { x: batteryBlock.x + batteryBlock.width / 2 - 18, y: batteryBlock.y + batteryBlock.height },
+        { x: batteryBlock.x + batteryBlock.width / 2 - 18, y: batteryModuleBlock.y },
+        { x: batteryModuleBlock.ports.BATTERY_PLUS_PORT.x, y: batteryModuleBlock.ports.BATTERY_PLUS_PORT.y }
       ],
-      stroke: "#1f4a95",
+      stroke: "#c62828",
       width: 2.4,
-      label: `2 x ${toLabel(config?.batteryCabinet?.cableSectionMm2, 50)} mm2`,
-      labelX: isPortrait ? batteryBlock.x + 2 : inverterBlock.x + 54,
-      labelY: isPortrait ? batteryBlock.y + batteryBlock.height + 5 : inverterBlock.y - 26
+      polarity: "+",
+      label: `2 × ${toLabel(config?.batteryCabinet?.cableSectionMm2, 50)} mm²`,
+      labelX: batteryModuleBlock.x + batteryModuleBlock.width / 2 - 28,
+      labelY: batteryModuleBlock.y - 4
+    });
+    addCable(scene, {
+      id: "battery-negative",
+      points: [
+        { x: batteryBlock.x + batteryBlock.width / 2 + 18, y: batteryBlock.y + batteryBlock.height },
+        { x: batteryBlock.x + batteryBlock.width / 2 + 18, y: batteryModuleBlock.y },
+        { x: batteryModuleBlock.ports.BATTERY_MINUS_PORT.x, y: batteryModuleBlock.ports.BATTERY_MINUS_PORT.y }
+      ],
+      stroke: "#111827",
+      width: 2.4,
+      polarity: "-",
+      label: "",
+      labelX: batteryModuleBlock.x + batteryModuleBlock.width / 2 + 22,
+      labelY: batteryModuleBlock.y - 4
+    });
+
+    [
+      { id: "battery-to-inverter-plus", port: "BATTERY_CABINET_PLUS_PORT", inverterOffset: -4, stroke: "#c62828", polarity: "+" },
+      { id: "battery-to-inverter-minus", port: "BATTERY_CABINET_MINUS_PORT", inverterOffset: 4, stroke: "#111827", polarity: "-" }
+    ].forEach((conductor) => {
+      const cabinetPort = batteryBlock.ports[conductor.port];
+      const inverterY = inverterBlock.y + inverterBlock.height / 2 + conductor.inverterOffset;
+      addCable(scene, {
+        id: conductor.id,
+        points: [
+          { x: cabinetPort.x, y: cabinetPort.y },
+          { x: batteryBlock.x - 6, y: cabinetPort.y },
+          { x: batteryBlock.x - 6, y: inverterY },
+          { x: inverterBlock.ports.BATTERY_INVERTER_PORT.x, y: inverterY }
+        ],
+        stroke: conductor.stroke,
+        width: 2.4,
+        polarity: conductor.polarity,
+        label: "",
+        labelX: isPortrait ? batteryBlock.x - 14 : inverterBlock.x + 54,
+        labelY: isPortrait ? batteryBlock.y - 5 : inverterY - 5
+      });
     });
   }
 

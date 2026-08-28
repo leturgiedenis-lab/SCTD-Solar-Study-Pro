@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from sqlalchemy.orm import Session
 
-from backend.extensions.dp_mairie_v1.service_v1 import generate_dp_mairie_v1
+from backend.extensions.dp_mairie_v1.service_v1 import extract_dp_layout_from_project_state_v1, generate_dp_mairie_v1
 from backend.extensions.single_line_diagram_v2.deliverables_integration_v1 import build_digital_twin_deliverables_v1
 from backend.orchestrator.project_orchestrator_v1 import apply_project_state_patch_v1, get_project_state_v1
 
@@ -89,7 +89,7 @@ def _compute_fingerprints(state: dict[str, Any]) -> dict[str, str]:
     quote_items = list(quote.get("items") or []) if isinstance(quote.get("items"), list) else []
     quote_summary = quote.get("summary") if isinstance(quote.get("summary"), dict) else {}
 
-    calep = state.get("calepinageV41") if isinstance(state.get("calepinageV41"), dict) else {}
+    calep = extract_dp_layout_from_project_state_v1(state)
     site = state.get("site") if isinstance(state.get("site"), dict) else {}
     site_address = site.get("address") if isinstance(site.get("address"), dict) else {}
     gps = state.get("gps") if isinstance(state.get("gps"), dict) else {}
@@ -275,7 +275,7 @@ def run_predictive_dp_preparation_v1(
     site = state.get("site") if isinstance(state.get("site"), dict) else {}
     site_address = site.get("address") if isinstance(site.get("address"), dict) else {}
     gps = state.get("gps") if isinstance(state.get("gps"), dict) else {}
-    calep = state.get("calepinageV41") if isinstance(state.get("calepinageV41"), dict) else {}
+    calep = extract_dp_layout_from_project_state_v1(state)
 
     def _is_target(key: str) -> bool:
         return key in targets or force

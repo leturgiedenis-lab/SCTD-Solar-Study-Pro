@@ -44,8 +44,8 @@ const spec = normalizeBatterySpecV1(BATTERY);
 function assertBalanceClosed(result) {
   const tolerance = 1e-6 * Math.max(1, result.annualProductionKwh);
   assert.ok(
-    Math.abs((result.directSelfConsumptionKwh + result.batteryChargeInputKwh + result.curtailedKwh) - result.annualProductionKwh) < tolerance,
-    "PV != direct + entree batterie + bridage"
+    Math.abs((result.directSelfConsumptionKwh + result.batteryChargeInputKwh + result.gridExportKwh + result.curtailedKwh) - result.annualProductionKwh) < tolerance,
+    "PV != direct + entree batterie + injection + bridage"
   );
   assert.ok(
     Math.abs((result.directSelfConsumptionKwh + result.batteryDischargeOutputKwh + result.gridImportKwh) - result.annualConsumptionKwh) < tolerance,
@@ -66,9 +66,32 @@ test("TEST 2 - conservation energie avec batterie", () => {
   assert.ok(withBattery.batteryLossesKwh > 0, "les pertes batterie doivent etre non nulles");
 });
 
-test("TEST 3 - gridExport = 0 sur toute l'annee", () => {
+test("TEST 3 - le moteur technique injecte un surplus sans plafond reseau", () => {
+  const exported = simulateAnnualEnergyV1({
+    productionSeries: Float64Array.from([2]),
+    consumptionSeries: Float64Array.from([0])
+  });
+  assert.equal(exported.gridExportKwh, 2);
+  assert.equal(exported.curtailedKwh, 0);
+  assertBalanceClosed(exported);
+});
+
+test("TEST 4 - la politique annuelle SCTD bride tout surplus", () => {
   assert.equal(withoutBattery.gridExportKwh, 0);
+  assert.ok(withoutBattery.curtailedKwh > 0);
   assert.equal(withBattery.gridExportKwh, 0);
+  assert.ok(withBattery.curtailedKwh > 0);
+});
+
+test("TEST 5 - un plafond reseau transforme seulement son excedent en bridage", () => {
+  const limited = simulateAnnualEnergyV1({
+    productionSeries: scenarios.productionSeries,
+    consumptionSeries: scenarios.consumptionSeries,
+    maxGridExportPowerKw: 0
+  });
+  assert.equal(limited.gridExportKwh, 0);
+  assert.ok(limited.curtailedKwh > 0);
+  assertBalanceClosed(limited);
 });
 
 test("TEST 4 - SOC jamais inferieur au minimum", () => {
@@ -119,6 +142,47 @@ test("TEST 12 - consommation annuelle exactement conservee", () => {
   const total = series.reduce((sum, value) => sum + value, 0);
   assert.ok(Math.abs(total - ANNUAL_CONSUMPTION_KWH) < 1e-6, `${total} != ${ANNUAL_CONSUMPTION_KWH}`);
   assert.ok(Math.abs(withBattery.annualConsumptionKwh - ANNUAL_CONSUMPTION_KWH) < 1e-6);
+});
+
+test("consommations mensuelles reelles respectees par chaque mois des 8760 heures", () => {
+  const monthly = [1500, 1300, 900, 600, 400, 300, 300, 300, 450, 750, 1100, 1400];
+  const series = buildAnnualConsumptionSeriesV1({
+    annualConsumptionKwh: monthly.reduce((sum, value) => sum + value, 0),
+    monthlyConsumptionKwh: monthly,
+    dailyProfileHours
+  });
+  let offset = 0;
+  const monthlyTotals = [];
+  for (const days of [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]) {
+    const total = series.slice(offset, offset + days * 24).reduce((sum, value) => sum + value, 0);
+    monthlyTotals.push(total);
+    offset += days * 24;
+  }
+  monthlyTotals.forEach((value, index) => assert.ok(Math.abs(value - monthly[index]) < 1e-8));
+});
+
+test("deux profils mensuels de meme total produisent des resultats differents", () => {
+  const winter = [1500, 1300, 900, 600, 400, 300, 300, 300, 450, 750, 1100, 1400];
+  const summer = [300, 300, 400, 600, 900, 1300, 1500, 1400, 900, 600, 400, 700];
+  const total = winter.reduce((sum, value) => sum + value, 0);
+  const winterResult = runAnnualEnergyScenariosV1({
+    annualProductionKwh: ANNUAL_PRODUCTION_KWH,
+    monthlyProductionKwh: MONTHLY_PRODUCTION_KWH,
+    annualConsumptionKwh: total,
+    monthlyConsumptionKwh: winter,
+    dailyProfileHours,
+    battery: BATTERY
+  }).withBattery;
+  const summerResult = runAnnualEnergyScenariosV1({
+    annualProductionKwh: ANNUAL_PRODUCTION_KWH,
+    monthlyProductionKwh: MONTHLY_PRODUCTION_KWH,
+    annualConsumptionKwh: total,
+    monthlyConsumptionKwh: summer,
+    dailyProfileHours,
+    battery: BATTERY
+  }).withBattery;
+  assert.notEqual(winterResult.gridImportKwh, summerResult.gridImportKwh);
+  assert.notEqual(winterResult.batteryCyclesEquivalent, summerResult.batteryCyclesEquivalent);
 });
 
 test("autonomie plafonnee par le ratio production/consommation", () => {

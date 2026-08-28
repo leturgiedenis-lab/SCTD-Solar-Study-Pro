@@ -22,9 +22,9 @@ logger = logging.getLogger(__name__)
 
 
 class _NoCacheStaticFiles(StaticFiles):
-    """Force browser revalidation on JS/CSS so a file edit is picked up without a manual hard refresh."""
+    """Force browser revalidation on JS/CSS/HTML so an edit is picked up without a manual hard refresh."""
 
-    _NO_CACHE_SUFFIXES = (".js", ".mjs", ".css")
+    _NO_CACHE_SUFFIXES = (".js", ".mjs", ".css", ".html")
 
     def file_response(self, full_path, stat_result, scope, status_code: int = 200):
         response = super().file_response(full_path, stat_result, scope, status_code=status_code)
@@ -146,7 +146,10 @@ def _render_frontend_index_with_runtime_config() -> str:
 
 @app.get("/", include_in_schema=False)
 def frontend_index(_: Request) -> HTMLResponse:
-    return HTMLResponse(content=_render_frontend_index_with_runtime_config())
+    return HTMLResponse(
+        content=_render_frontend_index_with_runtime_config(),
+        headers={"cache-control": "no-cache"}
+    )
 
 
 @app.get("/simulateur", include_in_schema=False)
@@ -154,7 +157,10 @@ def frontend_index(_: Request) -> HTMLResponse:
 def simulateur_redirect(_: Request) -> HTMLResponse:
     """URL propre pour le simulateur public : /simulateur → simulator.html."""
     simulator_path = Path(settings.frontend_dir) / "simulator.html"
-    return HTMLResponse(content=simulator_path.read_text(encoding="utf-8"))
+    return HTMLResponse(
+        content=simulator_path.read_text(encoding="utf-8"),
+        headers={"cache-control": "no-cache"}
+    )
 
 
 app.include_router(router, prefix="/api")

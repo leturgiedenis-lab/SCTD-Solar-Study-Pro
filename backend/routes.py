@@ -26,7 +26,7 @@ from backend.integrations.brevo_transactional_service import (
     BrevoServiceError,
     get_brevo_transactional_service,
 )
-from backend.models import Client, Projet, StudyTransmissionV1
+from backend.models import Client, CrmClientProfile, Projet, StudyTransmissionV1
 from backend.simulator_sync_service import (
     fetch_remote_simulator_prospects,
     get_last_simulator_sync_at,
@@ -1972,6 +1972,183 @@ def _check_rate_limit(client_ip: str) -> bool:
     return False
 
 
+def _mask_phone_v1(phone: str) -> str:
+    digits = re.sub(r"\D", "", str(phone or ""))
+    if digits.startswith("33") and len(digits) >= 10:
+        return f"+33{digits[2:6]}****{digits[-4:]}"
+    if digits.startswith("0") and len(digits) >= 10:
+        return f"+33{digits[1:5]}****{digits[-4:]}"
+    return "[redacted]"
+
+
+def _trigger_simulator_sms_v1(*, submission_id: str, phone: str, first_name: str) -> dict[str, Any]:
+    service = get_brevo_transactional_service()
+    masked_phone = _mask_phone_v1(phone)
+    if not phone:
+        result = {"status": "skipped", "reason": "phone_missing"}
+        logger.warning("[SMS_TRIGGER] %s triggered=false reason=phone_missing", submission_id)
+        return result
+    content = f"Bonjour {first_name}, votre demande SCTD a bien ete recue. Notre equipe vous recontactera prochainement."
+    logger.info("[SMS_TRIGGER] %s triggered=true provider=Brevo phone=%s", submission_id, masked_phone)
+    try:
+        result = service.send_transactional_sms(to_phone=phone, content=content)
+        logger.info(
+            "[SMS_PROVIDER_RESPONSE] %s provider=Brevo httpStatus=%s providerMessageId=%s providerStatus=%s errorCode=%s",
+            submission_id,
+            result.get("providerHttpStatus"),
+            result.get("messageId") or "",
+            result.get("providerStatus") or result.get("status") or "",
+            result.get("errorCode") or "",
+        )
+        return result
+    except BrevoServiceError as error:
+        logger.error("[SMS_PROVIDER_RESPONSE] %s provider=Brevo httpStatus=%s providerMessageId= providerStatus=failed errorCode=%s errorMessage=%s", submission_id, error.status_code, error.code, str(error))
+        return {"status": "failed", "errorCode": error.code, "errorMessage": str(error), "provider": "Brevo", "providerHttpStatus": error.status_code}
+    except Exception as error:
+        logger.exception("[SMS_PROVIDER_RESPONSE] %s provider=Brevo providerStatus=failed errorCode=UNEXPECTED_SMS_ERROR errorMessage=%s", submission_id, str(error))
+        return {"status": "failed", "errorCode": "UNEXPECTED_SMS_ERROR", "errorMessage": str(error), "provider": "Brevo"}
+
+
+def _persist_simulator_sms_result_v1(db: Session, client_id: str, result: dict[str, Any]) -> None:
+    message_id = str(result.get("messageId") or "").strip()
+    if not message_id or not client_id:
+        return
+    profile = db.execute(
+        select(CrmClientProfile).where(CrmClientProfile.client_id == client_id).limit(1)
+    ).scalar_one_or_none()
+    if not profile:
+        return
+    try:
+        snapshot = json.loads(profile.validated_fields_json or "{}")
+    except (TypeError, ValueError):
+        snapshot = {}
+    snapshot["smsProviderMessageId"] = message_id
+    snapshot["smsProvider"] = "Brevo"
+    snapshot["smsStatus"] = str(result.get("status") or "sent")
+    snapshot["smsSender"] = get_brevo_transactional_service().sms_sender
+    snapshot["smsRecipient"] = str(result.get("actualRecipient") or "").strip()
+    profile.validated_fields_json = json.dumps(snapshot, ensure_ascii=False)
+    db.commit()
+
+
+def _normalize_brevo_sms_status_v1(value: Any) -> str:
+    status_value = str(value or "").strip().lower()
+    return {
+        "ok": "delivered",
+        "delivered": "delivered",
+        "sent": "sent",
+        "queued": "queued",
+        "pending": "queued",
+        "failed": "failed",
+        "hard_bounce": "failed",
+        "soft_bounce": "failed",
+        "rej": "rejected",
+        "rejected": "rejected",
+        "expired": "expired",
+    }.get(status_value, status_value or "unknown")
+
+
+@router.post("/webhooks/brevo/sms", tags=["webhooks"])
+def brevo_sms_delivery_webhook(payload: dict[str, Any], db: Session = Depends(get_db)) -> dict[str, Any]:
+    message_id = str(payload.get("messageId") or payload.get("message_id") or "").strip()
+    status_value = _normalize_brevo_sms_status_v1(payload.get("msg_status") or payload.get("status"))
+    if not message_id:
+        raise HTTPException(status_code=422, detail="messageId Brevo manquant.")
+    failure_code = str(payload.get("failureCode") or payload.get("errorCode") or payload.get("code") or "").strip() or None
+    failure_reason = str(payload.get("description") or payload.get("errorMessage") or payload.get("message") or "").strip() or None
+    delivered_at = payload.get("ts_event") or payload.get("date") or datetime.now(timezone.utc).isoformat()
+    updated = 0
+
+    transmission = db.execute(
+        select(StudyTransmissionV1).where(StudyTransmissionV1.brevo_sms_message_id == message_id).limit(1)
+    ).scalar_one_or_none()
+    if transmission:
+        transmission.sms_status = status_value
+        transmission.error_code = failure_code
+        transmission.error_message = failure_reason
+        transmission.metadata_json = json.dumps({
+            "smsDelivery": {
+                "provider": "Brevo",
+                "providerMessageId": message_id,
+                "status": status_value,
+                "deliveredAt": delivered_at,
+                "failureCode": failure_code,
+                "failureReason": failure_reason,
+                "sender": payload.get("sender"),
+                "recipient": payload.get("to") or payload.get("recipient"),
+                "creditsUsed": payload.get("credits_used"),
+                "remainingCredit": payload.get("remaining_credit"),
+            }
+        }, ensure_ascii=False)
+        updated += 1
+
+    for profile in db.execute(select(CrmClientProfile)).scalars().all():
+        try:
+            snapshot = json.loads(profile.validated_fields_json or "{}")
+        except (TypeError, ValueError):
+            snapshot = {}
+        if str(snapshot.get("smsProviderMessageId") or "") != message_id:
+            continue
+        snapshot["smsDelivery"] = {
+            "provider": "Brevo",
+            "providerMessageId": message_id,
+            "status": status_value,
+            "deliveredAt": delivered_at,
+            "failureCode": failure_code,
+            "failureReason": failure_reason,
+            "sender": payload.get("sender"),
+            "recipient": payload.get("to") or payload.get("recipient"),
+            "creditsUsed": payload.get("credits_used"),
+            "remainingCredit": payload.get("remaining_credit"),
+        }
+        profile.validated_fields_json = json.dumps(snapshot, ensure_ascii=False)
+        updated += 1
+
+    db.commit()
+    logger.info("[SMS_DELIVERY_WEBHOOK] provider=Brevo providerMessageId=%s status=%s deliveredAt=%s failureCode=%s updated=%s", message_id, status_value, delivered_at, failure_code or "", updated)
+    return {"ok": True, "provider": "Brevo", "providerMessageId": message_id, "status": status_value, "updated": updated}
+
+
+@router.get("/communications/sms/{message_id}/status", tags=["communications"])
+def brevo_sms_status_route(message_id: str, db: Session = Depends(get_db)) -> dict[str, Any]:
+    safe_message_id = str(message_id or "").strip()
+    transmission = db.execute(
+        select(StudyTransmissionV1).where(StudyTransmissionV1.brevo_sms_message_id == safe_message_id).limit(1)
+    ).scalar_one_or_none()
+    profile_delivery = None
+    if not transmission:
+        for profile in db.execute(select(CrmClientProfile)).scalars().all():
+            try:
+                snapshot = json.loads(profile.validated_fields_json or "{}")
+            except (TypeError, ValueError):
+                continue
+            if str(snapshot.get("smsProviderMessageId") or "") == safe_message_id:
+                profile_delivery = snapshot.get("smsDelivery") or {
+                    "provider": "Brevo",
+                    "providerMessageId": safe_message_id,
+                    "status": snapshot.get("smsStatus") or "unknown",
+                    "sender": snapshot.get("smsSender"),
+                    "recipient": snapshot.get("smsRecipient"),
+                }
+                break
+    delivery = profile_delivery or (
+        json.loads(transmission.metadata_json or "{}").get("smsDelivery", {})
+        if transmission and transmission.metadata_json
+        else None
+    )
+    return {
+        "ok": bool(transmission or profile_delivery),
+        "provider": "Brevo",
+        "providerMessageId": safe_message_id,
+        "status": transmission.sms_status if transmission else (delivery or {}).get("status", "unknown"),
+        "delivered": transmission.sms_status == "delivered" if transmission else (delivery or {}).get("status") == "delivered",
+        "recipient": transmission.actual_sms_recipient if transmission else (delivery or {}).get("recipient"),
+        "errorCode": transmission.error_code if transmission else (delivery or {}).get("failureCode"),
+        "errorMessage": transmission.error_message if transmission else (delivery or {}).get("failureReason"),
+        "metadata": delivery,
+    }
+
+
 @router.post("/simulator/prospect", tags=["simulator"], status_code=201)
 async def simulator_prospect_route(
     request: Request,
@@ -1982,6 +2159,7 @@ async def simulator_prospect_route(
     Toutes les données de simulation (production, tarif, orientation, GPS…)
     sont conservées pour pré-remplir l'étude commerciale.
     """
+    submission_id = f"SIM-{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}-{uuid4().hex[:10]}"
     # Limitation de fréquence par IP
     client_ip = request.client.host if request.client else "unknown"
     if _check_rate_limit(client_ip):
@@ -2194,11 +2372,16 @@ async def simulator_prospect_route(
             db.commit()
         except Exception:
             pass
+        sms_result = _trigger_simulator_sms_v1(submission_id=submission_id, phone=phone, first_name=first_name)
+        _persist_simulator_sms_result_v1(db, duplicate_client_id, sms_result)
+        logger.info("[SIMULATOR_SUBMISSION] submissionId=%s created=true phonePresent=%s phoneNormalized=%s crmSync=true smsRequested=%s", submission_id, bool(phone), _mask_phone_v1(phone), sms_result.get("status") not in {"skipped"})
         return {
             "ok": True,
             "clientId": duplicate_client_id,
             "projectId": None,  # le projet existant sera trouvé par l'endpoint CRM
             "isDuplicate": True,
+            "submissionId": submission_id,
+            "sms": sms_result,
             "message": f"Simulation ajoutée au prospect existant ({first_name} {last_name}).",
         }
 
@@ -2278,11 +2461,16 @@ async def simulator_prospect_route(
         except Exception:
             pass  # Profil non bloquant
 
+    sms_result = _trigger_simulator_sms_v1(submission_id=submission_id, phone=phone, first_name=first_name)
+    _persist_simulator_sms_result_v1(db, client_id, sms_result)
+    logger.info("[SIMULATOR_SUBMISSION] submissionId=%s created=true phonePresent=%s phoneNormalized=%s crmSync=true smsRequested=%s", submission_id, bool(phone), _mask_phone_v1(phone), sms_result.get("status") not in {"skipped"})
     return {
         "ok": True,
         "clientId": client_id,
         "projectId": project_id,
         "isDuplicate": False,
+        "submissionId": submission_id,
+        "sms": sms_result,
         "message": f"Prospect {first_name} {last_name} enregistré avec succès.",
         "simulationData": {
             "powerKwc": simulation_snapshot.get("powerKwc"),

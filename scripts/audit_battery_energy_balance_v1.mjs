@@ -34,7 +34,8 @@ const scenarios = runAnnualEnergyScenariosV1({
   monthlyProductionKwh: PROJECT.monthlyProductionKwh,
   annualConsumptionKwh: PROJECT.annualConsumptionKwh,
   dailyProfileHours,
-  battery: PROJECT.battery
+  battery: PROJECT.battery,
+  maxGridExportPowerKw: 0
 });
 
 // Scenario de diagnostic uniquement: jamais propose au client.
@@ -49,7 +50,8 @@ const ideal = simulateAnnualEnergyV1({
     maxChargePowerKw: 1e6,
     maxDischargePowerKw: 1e6,
     roundTripEfficiency: 1
-  }
+  },
+  maxGridExportPowerKw: 0
 });
 
 const columns = [
@@ -98,7 +100,7 @@ console.log(`\nPlafond autonomie theorique = ${fmt(scenarios.theoreticalAutonomy
 
 const closed = columns.every(({ data }) => {
   const tolerance = 1e-6 * Math.max(1, data.annualProductionKwh);
-  return Math.abs((data.directSelfConsumptionKwh + data.batteryChargeInputKwh + data.curtailedKwh) - data.annualProductionKwh) < tolerance
+  return Math.abs((data.directSelfConsumptionKwh + data.batteryChargeInputKwh + data.gridExportKwh + data.curtailedKwh) - data.annualProductionKwh) < tolerance
     && Math.abs((data.directSelfConsumptionKwh + data.batteryDischargeOutputKwh + data.gridImportKwh) - data.annualConsumptionKwh) < tolerance
     && Math.abs(data.batteryChargeInputKwh - data.batteryDischargeOutputKwh - data.batteryLossesKwh - data.socVariationKwh) < tolerance;
 });

@@ -104,6 +104,45 @@ body {
   page-break-after: avoid;
 }
 
+.pdf-section-title--tab,
+.pdf-panel-tab {
+  position: relative;
+}
+
+.pdf-section-title--tab {
+  padding-left: 9mm;
+}
+
+.pdf-section-title--tab::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 1.5mm;
+  width: 5mm;
+  height: 5mm;
+  border-radius: 1mm;
+  background: #f08c3a;
+}
+
+.pdf-section-title--comparison::before {
+  background: #0f3f4c;
+}
+
+.pdf-panel-tab {
+  border-left: 3px solid #f08c3a;
+}
+
+.pdf-comparison-panel {
+  margin-bottom: 5mm;
+  padding: 4mm;
+  border-left: 3px solid #0f3f4c;
+}
+
+.pdf-comparison-panel h3 {
+  margin: 0 0 3mm;
+  color: #0f3f4c;
+}
+
 .pdf-subtitle {
   color: var(--color-muted);
   font-size: calc(var(--font-size-subtitle) * var(--pdf-body-scale));
@@ -351,6 +390,14 @@ body {
 
 .pdf-page--consumption .production-chart {
   margin-top: calc(3.4mm * var(--pdf-block-spacing-scale));
+}
+
+/* Ligne de bascule du retour sur investissement. */
+.pdf-table tr.pdf-row--payback > td {
+  background: #e6f3ea;
+  font-weight: 700;
+  border-top: 1.2pt solid var(--color-primary, #0f3f4c);
+  border-bottom: 1.2pt solid var(--color-primary, #0f3f4c);
 }
 
 /* Courbes energetiques: 1 graphique sur la page indicateurs, les suivants pleine largeur. */

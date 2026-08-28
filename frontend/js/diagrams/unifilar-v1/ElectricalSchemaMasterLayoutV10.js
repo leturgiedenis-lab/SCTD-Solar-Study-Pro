@@ -34,12 +34,12 @@ export function createElectricalSchemaMasterLayoutV10(config = {}) {
   return {
     page: {
       width: 1680,
-      height: 1188,
+      height: 1600,
       inner: {
         x: 40,
         y: 100,
         width: 1600,
-        height: 1028
+        height: 1440
       }
     },
     pvArea: {
@@ -74,6 +74,12 @@ export function createElectricalSchemaMasterLayoutV10(config = {}) {
       width: 250,
       height: 130
     },
+    batteryModule: {
+      x: 935,
+      y: 370,
+      width: 250,
+      height: 138
+    },
     acCabinet: {
       x: 1235,
       y: 425,
@@ -88,24 +94,24 @@ export function createElectricalSchemaMasterLayoutV10(config = {}) {
     },
     agcp: {
       x: 1460,
-      y: 670,
+      y: 750,
       width: 78,
       height: 78
     },
     linky: {
       x: 1552,
-      y: 670,
+      y: 750,
       width: 78,
       height: 78
     },
     grid: {
       x: 1640,
-      y: 709
+      y: 750
     },
     earthBus: {
       x1: 70,
       x2: 1625,
-      y: 970
+      y: 1400
     },
     pvGroups,
     rails: {

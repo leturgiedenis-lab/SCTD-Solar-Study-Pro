@@ -28,7 +28,7 @@
     <link rel="stylesheet" href="/css/dp-mairie-v1.css?cb=20260731-dp-mairie-v1">
       <link rel="stylesheet" href="/css/wattuneed-integration-v1.css?cb=20260729-wattuneed-last-50-orders-v1">
       <link rel="stylesheet" href="/css/crm-study-quote.css?cb=20260729-crm-study-quote-v2-gmail-oauth">
-    <link rel="stylesheet" href="/css/client-profile-v1.css?cb=20260823-client-profile-focus-fix-v2">
+    <link rel="stylesheet" href="/css/client-profile-v1.css?cb=20260827-energy-analysis-v1">
   </head>
   <body>
     <div class="app-shell">
@@ -48,8 +48,8 @@
             <button class="nav-item" id="dp-mairie-main-button" type="button" data-main-workspace="dpMairie"><span class="nav-icon">DP</span>DP MAIRIE</button>
             <div id="study-quote-step-proxy" aria-hidden="false">
               <button class="nav-item is-active" id="client-step-button" type="button" data-step="client" data-page-target="client-page"><span class="nav-icon">01</span>1. Coordonnées client</button>
-              <button class="nav-item" id="layout-step-button" type="button" data-step="layout" data-page-target="layout-page-v11"><span class="nav-icon">02</span>2. Localisation &amp; calepinage</button>
-              <button class="nav-item" id="client-profile-step-button" type="button" data-step="client-profile" data-page-target="client-profile-page"><span class="nav-icon">03</span>3. Profil client</button>
+              <button class="nav-item" id="client-profile-step-button" type="button" data-step="client-profile" data-page-target="client-profile-page"><span class="nav-icon">02</span>2. Profil client</button>
+              <button class="nav-item" id="layout-step-button" type="button" data-step="layout" data-page-target="layout-page-v11"><span class="nav-icon">03</span>3. Localisation &amp; calepinage</button>
               <button class="nav-item" id="production-step-button" type="button" data-step="production" data-page-target="production-study-page"><span class="nav-icon">04</span>4. Production solaire</button>
               <button class="nav-item" id="consumption-analysis-step-button" type="button" data-step="consumption-analysis" data-page-target="consumption-analysis-page"><span class="nav-icon">05</span>5. Consommation &amp; autoconsommation</button>
               <button class="nav-item" id="quote-step-button" type="button" data-step="quote" data-page-target="quote-page"><span class="nav-icon">06</span>6. Devis</button>
@@ -112,26 +112,7 @@
                 <div class="gps-actions">
                   <button id="client-reset-project-button" type="button" class="secondary-action">Reinitialiser ce dossier</button>
                   <button id="client-verify-address-button" type="button" class="secondary-action">Verifier / corriger l'adresse</button>
-                  <button id="client-next-button" type="button" onclick="window.__SCTD_FORCE_LAYOUT_NAV__ && window.__SCTD_FORCE_LAYOUT_NAV__();">Continuer vers le calepinage</button>
                 </div>
-                <section class="layout-control-section" aria-label="Consommation électrique">
-                  <h3>Consommation électrique</h3>
-                  <label for="client-annual-consumption-kwh">Consommation annuelle du client</label>
-                  <div class="input-with-unit">
-                    <input
-                      id="client-annual-consumption-kwh"
-                      name="annualConsumptionKwh"
-                      type="number"
-                      min="0"
-                      step="1"
-                      inputmode="numeric"
-                      placeholder="Exemple : 10000"
-                    >
-                    <span>kWh/an</span>
-                  </div>
-                  <p>Indiquez la consommation annuelle figurant sur la facture d’électricité du client.</p>
-                  <small>Cette valeur sera utilisée pour l’étude de rentabilité.</small>
-                </section>
                 <p id="client-form-status" class="client-address-status" aria-live="polite"></p>
                 <div class="study-actions">
                   <button id="client-next-button-bottom" type="button" class="primary-action" data-page-target="layout-page-v11" onclick="window.__SCTD_FORCE_LAYOUT_NAV__ && window.__SCTD_FORCE_LAYOUT_NAV__();">Valider et passer à l'étape suivante</button>
@@ -218,24 +199,20 @@
                         <div class="map-provider-info">
                           <span>Fond actif</span>
                           <strong id="active-map-provider">Orthophoto IGN</strong>
+                          <button id="toggle-layout-map-height-button" type="button" class="secondary-button">Agrandir la carte</button>
                         </div>
-                        <div class="map-site-info">
-                          <span>Site étudié</span>
-                          <strong id="map-site-address">Adresse site non localisée</strong>
-                        </div>
-                        <div class="map-layer-grid" role="group" aria-label="Choix du fond cartographique">
-                          <button type="button" class="map-layer-button is-active" data-layer="osm">OpenStreetMap</button>
-                          <button type="button" class="map-layer-button" data-layer="ignPlan">Plan IGN</button>
-                          <button type="button" class="map-layer-button" data-layer="ignOrthophoto">Orthophoto IGN</button>
-                          <button type="button" class="map-layer-button" data-layer="cadastre">Cadastre</button>
-                          <button type="button" class="map-layer-button" data-layer="googleSatellite">Google Satellite</button>
-                          <button type="button" class="map-layer-button" data-layer="appleSatellite">Apple Satellite</button>
+                        <div class="map-layer-grid" aria-label="Fonds de carte">
+                          <button type="button" class="map-layer-button secondary-button" data-layer="osm">OpenStreetMap</button>
+                          <button type="button" class="map-layer-button secondary-button" data-layer="ignPlan">Plan IGN</button>
+                          <button type="button" class="map-layer-button secondary-button" data-layer="ignOrthophoto">Orthophoto IGN</button>
+                          <button type="button" class="map-layer-button secondary-button" data-layer="cadastre">Cadastre</button>
+                          <button type="button" class="map-layer-button secondary-button" data-layer="googleSatellite">Google Satellite</button>
+                          <button type="button" class="map-layer-button secondary-button" data-layer="appleSatellite">Apple Satellite</button>
                         </div>
                         <div class="layout-map-quick-actions">
                           <button id="recenter-layout-map-button" type="button" class="secondary-button">Recentrer sur le site</button>
-                          <button id="recommend-best-imagery-button" type="button" class="secondary-button">Meilleure imagerie</button>
-                          <button id="refresh-google-imagery-button" type="button" class="secondary-button">Rafraîchir l’imagerie</button>
-                          <button id="toggle-layout-map-height-button" type="button" class="secondary-button">Agrandir la carte</button>
+                          <button id="best-layout-imagery-button" type="button" class="secondary-button">Meilleure imagerie</button>
+                          <button id="refresh-layout-imagery-button" type="button" class="secondary-button">Rafraîchir l'image</button>
                         </div>
                         <p id="map-quality-indicator" class="map-quality-indicator" role="status" aria-live="polite">Qualité : non disponible</p>
                         <div class="is-hidden" aria-hidden="true">
@@ -429,6 +406,8 @@
                     <p>Puissance installée : <strong id="production-summary-installed-power">0.00 kWc</strong></p>
                     <p>Production annuelle : <strong id="production-summary-annual">0 kWh/an</strong></p>
                     <p>Productible spécifique : <strong id="production-summary-specific-yield">0 kWh/kWc/an</strong></p>
+                    <p>Source production : <strong id="production-summary-source">-</strong></p>
+                    <p id="production-fallback-warning" class="production-fallback-warning" hidden>⚠ PVGIS indisponible — Estimation interne provisoire</p>
                     <span id="production-total-panel-count" hidden>0</span>
                     <span id="production-total-installed-power" hidden>0.00 kWc</span>
                     <span id="production-total-annual" hidden>0 kWh/an</span>
@@ -486,7 +465,7 @@
                     <img class="official-logo official-logo--hero" src="/assets/logo-officiel.jpg" alt="Logo officiel SCTD" onerror="this.hidden=true;">
                     <div>
                       <p class="sctd-hero-kicker">SCTD Industries</p>
-                      <h2>Données financières</h2>
+                      <h2>Rentabilité financière</h2>
                     </div>
                   </div>
                 </header>
@@ -623,6 +602,7 @@
                     <label><input type="checkbox" id="report-option-electricalDiagram-v1"> Schéma unifilaire</label>
                     <label><input type="checkbox" id="report-option-finance-v1"> Analyse financière</label>
                     <label><input type="checkbox" id="report-option-quotation-v1"> Devis</label>
+                    <label><input type="checkbox" id="report-option-storageQuote-v1"> Devis batterie indépendant</label>
                     <label><input type="checkbox" id="report-option-equipment-v1"> Matériels sélectionnés</label>
                     <label><input type="checkbox" id="report-option-warranties-v1"> Garanties</label>
                     <label><input type="checkbox" id="report-option-terms-v1"> Conditions générales</label>
@@ -882,6 +862,6 @@
         bind();
       }());
     </script>
-    <script type="module" defer src="/js/app.js?v=20260824-prospect-address-v3"></script>
+    <script type="module" defer src="/js/app.js?v=20260828-generated-quote-base-v1"></script>
   </body>
 </html>

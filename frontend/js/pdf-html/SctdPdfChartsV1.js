@@ -98,6 +98,12 @@ export function buildMonthlyProductionConsumptionChartV1(monthlyProductionKwh = 
   const consumptionLine = buildLinePath(consumptionPoints);
 
   const baseline = padTop + chartH;
+  const yTickStep = maxValue <= 1000 ? 250 : Math.ceil(maxValue / 4 / 250) * 250;
+  const yTicks = Array.from({ length: Math.floor(maxValue / yTickStep) + 1 }, (_, index) => {
+    const value = index * yTickStep;
+    const y = padTop + chartH - ((value / maxValue) * chartH);
+    return `<line x1="${padLeft}" y1="${y.toFixed(2)}" x2="${(padLeft + chartW).toFixed(2)}" y2="${y.toFixed(2)}" stroke="${SCTD_CHART_COLORS_V1.border}" stroke-width="1"/><text x="${(padLeft - 7).toFixed(2)}" y="${(y + 4).toFixed(2)}" text-anchor="end" font-size="11" fill="${SCTD_CHART_COLORS_V1.textMuted}">${formatKwhLabel(value)}</text>`;
+  }).join("");
   const xLabels = productionPoints
     .map((point, index) => `<text x="${point.x.toFixed(2)}" y="${(height - 14).toFixed(2)}" text-anchor="middle" font-size="12" font-weight="700" fill="${SCTD_CHART_COLORS_V1.textMuted}">${MONTH_LABELS_V1[index]}</text>`)
     .join("");
@@ -120,6 +126,8 @@ export function buildMonthlyProductionConsumptionChartV1(monthlyProductionKwh = 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="Production solaire et consommation mensuelles">
 <defs><linearGradient id="monthlyAreaGradientV1" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${SCTD_CHART_COLORS_V1.accent}" stop-opacity="0.28"/><stop offset="100%" stop-color="${SCTD_CHART_COLORS_V1.accent}" stop-opacity="0.02"/></linearGradient></defs>
 ${legend}
+<text x="6" y="${padTop - 10}" font-size="11" font-weight="700" fill="${SCTD_CHART_COLORS_V1.textMuted}">kWh</text>
+${yTicks}
 <line x1="${padLeft}" y1="${baseline.toFixed(2)}" x2="${(padLeft + chartW).toFixed(2)}" y2="${baseline.toFixed(2)}" stroke="${SCTD_CHART_COLORS_V1.border}" stroke-width="1.5"/>
 <path d="${productionArea}" fill="url(#monthlyAreaGradientV1)"/>
 <path d="${productionLine}" fill="none" stroke="${SCTD_CHART_COLORS_V1.accent}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
@@ -286,6 +294,8 @@ export function buildTypicalDayProfileV1({ dailyProductionKwh = 0, dailyConsumpt
 
 export function buildTypicalDayChartV1(profileInput = {}) {
   const { production, consumption, soc, hasBattery } = buildTypicalDayProfileV1(profileInput);
+  const chargeKw = Array.isArray(profileInput.chargeKw) ? profileInput.chargeKw.slice(0, 24) : [];
+  const dischargeKw = Array.isArray(profileInput.dischargeKw) ? profileInput.dischargeKw.slice(0, 24) : [];
   const width = 980;
   const height = 300;
   const padLeft = 20;
@@ -297,7 +307,9 @@ export function buildTypicalDayChartV1(profileInput = {}) {
   const maxPower = Math.max(...production, ...consumption, 0.5);
 
   const xFor = (hour) => padLeft + (hour * (chartW / 23));
-  const yForPower = (value) => padTop + chartH - ((value / maxPower) * chartH);
+  const powerTickStep = maxPower <= 2 ? 0.5 : maxPower <= 5 ? 1 : Math.ceil(maxPower / 5);
+  const powerMax = Math.max(powerTickStep, Math.ceil(maxPower / powerTickStep) * powerTickStep);
+  const yForPower = (value) => padTop + chartH - ((value / powerMax) * chartH);
   const yForPercent = (value) => padTop + chartH - ((value / 100) * chartH);
 
   const buildLine = (values, yFn) => values
@@ -307,14 +319,21 @@ export function buildTypicalDayChartV1(profileInput = {}) {
   const productionLine = buildLine(production, yForPower);
   const productionArea = `${productionLine} L ${(padLeft + chartW).toFixed(2)} ${(padTop + chartH).toFixed(2)} L ${padLeft.toFixed(2)} ${(padTop + chartH).toFixed(2)} Z`;
   const consumptionLine = buildLine(consumption, yForPower);
+  const chargeLine = chargeKw.length === 24 ? buildLine(chargeKw, yForPower) : "";
+  const dischargeLine = dischargeKw.length === 24 ? buildLine(dischargeKw, yForPower) : "";
   const socLine = hasBattery
     ? soc.slice(0, 24).map((value, index) => `${index === 0 ? "M" : "L"} ${xFor(index).toFixed(2)} ${yForPercent(value).toFixed(2)}`).join(" ")
     : "";
 
   const baseline = padTop + chartH;
-  const xLabels = [0, 4, 8, 12, 16, 20, 24]
-    .map((hour) => `<text x="${xFor(Math.min(hour, 23)).toFixed(2)}" y="${(height - 14).toFixed(2)}" text-anchor="middle" font-size="12" font-weight="700" fill="${SCTD_CHART_COLORS_V1.textMuted}">${hour}h</text>`)
+  const xLabels = [0, 3, 6, 9, 12, 15, 18, 21, 24]
+    .map((hour) => `<text x="${xFor(Math.min(hour, 23)).toFixed(2)}" y="${(height - 14).toFixed(2)}" text-anchor="middle" font-size="12" font-weight="700" fill="${SCTD_CHART_COLORS_V1.textMuted}">${String(hour).padStart(2, "0")}:00</text>`)
     .join("");
+  const powerTicks = Array.from({ length: Math.floor(powerMax / powerTickStep) + 1 }, (_, index) => {
+    const value = index * powerTickStep;
+    const y = yForPower(value);
+    return `<line x1="${padLeft}" y1="${y.toFixed(2)}" x2="${(padLeft + chartW).toFixed(2)}" y2="${y.toFixed(2)}" stroke="${SCTD_CHART_COLORS_V1.border}" stroke-width="1"/><text x="${(padLeft - 7).toFixed(2)}" y="${(y + 4).toFixed(2)}" text-anchor="end" font-size="11" fill="${SCTD_CHART_COLORS_V1.textMuted}">${value.toLocaleString("fr-FR", { maximumFractionDigits: 1 })}</text>`;
+  }).join("");
 
   const peakProduction = Math.max(...production);
 
@@ -322,6 +341,10 @@ export function buildTypicalDayChartV1(profileInput = {}) {
     { label: "Production PV", color: SCTD_CHART_COLORS_V1.accent, value: `${peakProduction.toFixed(1)} kW pointe` }
   ];
   legendItems.push({ label: "Consommation", color: SCTD_CHART_COLORS_V1.muted, value: `${Math.max(...consumption).toFixed(1)} kW pointe` });
+  if (chargeLine && dischargeLine) {
+    legendItems.push({ label: "Charge batterie", color: "#d95f02", value: `${Math.max(...chargeKw).toFixed(1)} kW max` });
+    legendItems.push({ label: "Décharge batterie", color: "#287c8a", value: `${Math.max(...dischargeKw).toFixed(1)} kW max` });
+  }
   if (hasBattery) {
     legendItems.push({ label: "SOC batterie", color: SCTD_CHART_COLORS_V1.primary, value: `${Math.round(soc[soc.length - 1] || 0)} % en fin de journee` });
   }
@@ -338,10 +361,14 @@ export function buildTypicalDayChartV1(profileInput = {}) {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="Journee type: production, consommation et batterie">
 <defs><linearGradient id="typicalDayAreaGradientV1" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${SCTD_CHART_COLORS_V1.accent}" stop-opacity="0.28"/><stop offset="100%" stop-color="${SCTD_CHART_COLORS_V1.accent}" stop-opacity="0.02"/></linearGradient></defs>
 ${legend}
+<text x="6" y="${padTop - 10}" font-size="11" font-weight="700" fill="${SCTD_CHART_COLORS_V1.textMuted}">kW</text>
+${powerTicks}
 <line x1="${padLeft}" y1="${baseline.toFixed(2)}" x2="${(padLeft + chartW).toFixed(2)}" y2="${baseline.toFixed(2)}" stroke="${SCTD_CHART_COLORS_V1.border}" stroke-width="1.5"/>
 <path d="${productionArea}" fill="url(#typicalDayAreaGradientV1)"/>
 <path d="${productionLine}" fill="none" stroke="${SCTD_CHART_COLORS_V1.accent}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="${consumptionLine}" fill="none" stroke="${SCTD_CHART_COLORS_V1.muted}" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+${chargeLine ? `<path d="${chargeLine}" fill="none" stroke="#d95f02" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>` : ""}
+${dischargeLine ? `<path d="${dischargeLine}" fill="none" stroke="#287c8a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 4"/>` : ""}
 ${hasBattery ? `<path d="${socLine}" fill="none" stroke="${SCTD_CHART_COLORS_V1.primary}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="7 5"/>` : ""}
 ${xLabels}
 </svg>`;

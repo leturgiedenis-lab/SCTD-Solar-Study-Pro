@@ -554,6 +554,13 @@ def apply_project_state_patch_v1(
     state_row = ensure_project_state_v1(db, project_id, actor=actor)
     current_state = _json_load(state_row.snapshot_json, fallback=_merge_dict(DEFAULT_STATE_TEMPLATE, {}))
     next_state = _merge_dict(current_state, changes or {})
+    layout_changes = changes.get("layout") if isinstance(changes, dict) else None
+    if isinstance(layout_changes, dict):
+        next_layout = next_state.get("layout") if isinstance(next_state.get("layout"), dict) else {}
+        for field in ("electricalStrings", "panelStringAssignments"):
+            if field in layout_changes:
+                next_layout[field] = layout_changes[field]
+        next_state["layout"] = next_layout
 
     state_row.version = int(state_row.version or 0) + 1
     state_row.snapshot_json = _json_dump(next_state)

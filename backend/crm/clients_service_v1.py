@@ -213,6 +213,7 @@ def _extract_project_quotation_rows_v1(snapshot: dict[str, Any]) -> list[dict[st
                 "validatedAt": quote.get("validatedAt"),
                 "summary": quote.get("summary") if isinstance(quote.get("summary"), dict) else {},
                 "items": quote.get("items") if isinstance(quote.get("items"), list) else [],
+                "splitTotals": quote.get("splitTotals") if isinstance(quote.get("splitTotals"), dict) else {},
             }
         )
 
@@ -1087,6 +1088,93 @@ def get_crm_clients_table_v1(
         "page": safe_page,
         "pageSize": safe_page_size,
         "lastSyncAt": _iso(latest_sync_at),
+    }
+
+
+def get_saved_quotes_table_v1(
+    db: Session,
+    *,
+    page: int = 1,
+    page_size: int = 30,
+    search: str = "",
+    archived: bool = False,
+    sort_dir: str = "desc",
+) -> dict[str, Any]:
+    """Read saved quotes directly from ProjectStateV1, without CRM client pagination."""
+    state_rows = db.execute(
+        select(ProjectStateV1, Projet)
+        .join(Projet, Projet.id == ProjectStateV1.project_id)
+        .options(joinedload(Projet.client), joinedload(Projet.adresse_site))
+    ).all()
+    legacy_pdf_generated_project_ids = set()
+    pdf_generated_quote_keys = set()
+    for event in db.execute(
+        select(ProjectEventV1).where(ProjectEventV1.event_type == "pdf.generated")
+    ).scalars().all():
+        payload = _safe_json_loads(event.payload_json, {})
+        quote_id = str(payload.get("quoteId") or "").strip()
+        reference = str(payload.get("quoteReference") or "").strip()
+        version = int(_safe_number(payload.get("quoteVersion") or 0))
+        if event.project_id and (quote_id or (reference and version > 0)):
+            pdf_generated_quote_keys.add((str(event.project_id), quote_id, reference, version))
+        elif event.project_id:
+            legacy_pdf_generated_project_ids.add(str(event.project_id))
+    search_token = _normalize_search_text(search)
+    rows: list[dict[str, Any]] = []
+
+    for state_row, project in state_rows:
+        snapshot = _safe_json_loads(state_row.snapshot_json, {})
+        quotations = _extract_project_quotation_rows_v1(snapshot)
+        client = project.client
+        address = project.adresse_site
+        client_label = " ".join(part for part in [client.prenom, client.nom] if part).strip() or client.raison_sociale or client.reference
+        address_label = " ".join(part for part in [address.ligne_principale if address else "", address.code_postal if address else "", address.commune if address else ""] if part).strip()
+        client_archived = _normalize_search_text(client.statut) == "convertie"
+        project_pdf_archived = str(project.id) in legacy_pdf_generated_project_ids
+        for quote in quotations:
+            quote_reference = str(quote.get("quoteNumber") or quote.get("reference") or "").strip()
+            quote_version = int(_safe_number(quote.get("quoteVersion") or quote.get("version") or 1))
+            quote_id = str(quote.get("quoteId") or quote.get("id") or "").strip()
+            is_archived = client_archived or project_pdf_archived or any(
+                key[0] == str(project.id)
+                and ((key[1] and key[1] == quote_id) or (not key[1] and key[2] == quote_reference and key[3] == quote_version))
+                for key in pdf_generated_quote_keys
+            )
+            if is_archived != bool(archived):
+                continue
+            summary = quote.get("summary") if isinstance(quote.get("summary"), dict) else {}
+            row = {
+                **quote,
+                "clientId": project.client_id,
+                "projectId": project.id,
+                "projectReference": project.reference,
+                "clientName": client_label,
+                "clientLabel": client_label,
+                "address": address_label,
+                "archived": is_archived,
+                "archiveReason": "Convertie" if client_archived else ("PDF genere" if is_archived else ""),
+                "powerKwc": summary.get("powerKwc") or quote.get("powerKwc") or 0,
+                "panelCount": summary.get("panelCount") or quote.get("panelCount") or 0,
+            }
+            battery_total_ttc = _safe_number((quote.get("splitTotals") or {}).get("batteryTotalTTC"))
+            battery_quote_number = f"{row.get('quoteNumber')}-B" if battery_total_ttc > 0 else ""
+            search_blob = _normalize_search_text(" ".join(str(row.get(key) or "") for key in ("quoteNumber", "quoteId", "clientLabel", "projectReference", "address", "status")) + f" {battery_quote_number}")
+            if search_token and search_token not in search_blob:
+                continue
+            rows.append(row)
+
+    reverse = str(sort_dir or "desc").lower() != "asc"
+    rows.sort(key=lambda item: (str(item.get("updatedAt") or item.get("createdAt") or ""), str(item.get("quoteId") or "")), reverse=reverse)
+    total = len(rows)
+    safe_page_size = max(1, min(200, int(page_size or 30)))
+    safe_page = max(1, int(page or 1))
+    start = (safe_page - 1) * safe_page_size
+    return {
+        "rows": rows[start:start + safe_page_size],
+        "total": total,
+        "page": safe_page,
+        "pageSize": safe_page_size,
+        "totalPages": (total + safe_page_size - 1) // safe_page_size,
     }
 
 

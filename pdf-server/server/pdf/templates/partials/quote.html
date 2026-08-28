@@ -74,6 +74,7 @@
       <section class="quote-totals">
         <h3>Totaux</h3>
         <p>Total HT : <strong>{{ quote.subtotalExcludingTax or "Non renseigne" }}</strong></p>
+        {% if quote.globalDiscountAmount %}<p>{{ quote.globalDiscountLabel }} : <strong>- {{ quote.globalDiscountAmount }}</strong></p>{% endif %}
         <p>TVA : <strong>{{ quote.taxAmount or "Non renseigne" }}</strong></p>
         <p>Total TTC : <strong>{{ quote.totalIncludingTax or "Non renseigne" }}</strong></p>
         {% if quote.totalIncludingTax %}

@@ -2,7 +2,7 @@
   <div class="pdf-page__content">
     {% set moduleTitle = "Consommation et autoconsommation" %}
     {% include "partials/header.html" %}
-    <h2 class="pdf-section-title">CONSOMMATION &amp; AUTOCONSOMMATION</h2>
+    <h2 class="pdf-section-title pdf-section-title--tab pdf-section-title--energy">CONSOMMATION &amp; AUTOCONSOMMATION</h2>
     <p class="pdf-consumption-source">{{ consumption.source if consumption.source else "Profil standard" }}</p>
     <div class="pdf-grid-4">
       <div class="pdf-kpi"><span class="pdf-kpi__label">Consommation annuelle</span><span class="pdf-kpi__value">{{ consumption.annualKwhPerYear if consumption.annualKwhPerYear else consumption.annualKwh }}</span></div>
@@ -12,29 +12,20 @@
     </div>
     <div class="pdf-grid-4" style="margin-top:4mm;">
       <div class="pdf-kpi"><span class="pdf-kpi__label">Énergie solaire bridée</span><span class="pdf-kpi__value">{{ consumption.curtailedKwh if consumption.curtailedKwh else "0 kWh" }}</span></div>
+      <div class="pdf-kpi"><span class="pdf-kpi__label">Injection réseau</span><span class="pdf-kpi__value">{{ consumption.gridExportKwh if consumption.gridExportKwh else "0 kWh" }}</span></div>
       {% if consumption.batteryIncluded %}
         <div class="pdf-kpi"><span class="pdf-kpi__label">Batterie simulée{% if consumption.batteryCapacityLabel %} · {{ consumption.batteryCapacityLabel }}{% endif %}</span><span class="pdf-kpi__value">{{ consumption.batteryModel if consumption.batteryModel else "Batterie" }}</span></div>
         <div class="pdf-kpi"><span class="pdf-kpi__label">Énergie chargée</span><span class="pdf-kpi__value">{{ consumption.batteryChargedKwh }}</span></div>
         <div class="pdf-kpi"><span class="pdf-kpi__label">Énergie restituée</span><span class="pdf-kpi__value">{{ consumption.batteryEnergyDeliveredKwh }}</span></div>
         <div class="pdf-kpi"><span class="pdf-kpi__label">Pertes batterie</span><span class="pdf-kpi__value">{{ consumption.batteryLossesKwh }}</span></div>
         <div class="pdf-kpi"><span class="pdf-kpi__label">Cycles équivalents</span><span class="pdf-kpi__value">{{ consumption.cyclesPerYear | round(0) }} / an</span></div>
+        <div class="pdf-kpi"><span class="pdf-kpi__label">SOC moyen</span><span class="pdf-kpi__value">{{ consumption.batterySocAveragePercent }} %</span></div>
+        <div class="pdf-kpi"><span class="pdf-kpi__label">SOC min / max</span><span class="pdf-kpi__value">{{ consumption.batterySocMinPercent }} % / {{ consumption.batterySocMaxPercent }} %</span></div>
       {% endif %}
     </div>
-    {% if consumption.batteryIncluded %}
-      <h3 style="margin-top:4mm;">Comparatif sans batterie / avec batterie</h3>
-      <table class="pdf-table">
-        <thead><tr><th>Indicateur</th><th>Sans batterie</th><th>Avec batterie</th></tr></thead>
-        <tbody>
-          <tr><td>Autoconsommation</td><td>{{ consumption.comparison.withoutBattery.selfConsumptionLabel }}</td><td>{{ consumption.comparison.withBattery.selfConsumptionLabel }}</td></tr>
-          <tr><td>Autonomie</td><td>{{ consumption.comparison.withoutBattery.autonomyLabel }}</td><td>{{ consumption.comparison.withBattery.autonomyLabel }}</td></tr>
-          <tr><td>Achat réseau</td><td>{{ consumption.comparison.withoutBattery.gridPurchaseLabel }}</td><td>{{ consumption.comparison.withBattery.gridPurchaseLabel }}</td></tr>
-          <tr><td>Énergie bridée</td><td>{{ consumption.comparison.withoutBattery.curtailedLabel }}</td><td>{{ consumption.comparison.withBattery.curtailedLabel }}</td></tr>
-        </tbody>
-      </table>
-    {% endif %}
     {% if consumption.charts and consumption.charts.length %}
       {% set leadChart = consumption.charts[0] %}
-      <section class="production-chart production-chart--pdf-consumption consumption-chart--lead">
+      <section class="production-chart production-chart--pdf-consumption consumption-chart--lead pdf-panel-tab">
         <h3>{{ leadChart.title }}</h3>
         {{ leadChart.svg | safe }}
         {% if leadChart.caption %}<p class="production-chart__caption">{{ leadChart.caption }}</p>{% endif %}
@@ -48,10 +39,24 @@
     <div class="pdf-page__content">
       {% set moduleTitle = "Consommation et autoconsommation" %}
       {% include "partials/header.html" %}
-      <h2 class="pdf-section-title">COURBES ÉNERGÉTIQUES</h2>
+      <h2 class="pdf-section-title pdf-section-title--tab pdf-section-title--comparison">COMPARATIF &amp; COURBES ÉNERGÉTIQUES</h2>
+      {% if consumption.batteryIncluded %}
+        <section class="pdf-card pdf-comparison-panel pdf-panel-tab">
+          <h3>Comparatif sans batterie / avec batterie</h3>
+          <table class="pdf-table">
+            <thead><tr><th>Indicateur</th><th>Sans batterie</th><th>Avec batterie</th></tr></thead>
+            <tbody>
+              <tr><td>Autoconsommation</td><td>{{ consumption.comparison.withoutBattery.selfConsumptionLabel }}</td><td>{{ consumption.comparison.withBattery.selfConsumptionLabel }}</td></tr>
+              <tr><td>Autonomie</td><td>{{ consumption.comparison.withoutBattery.autonomyLabel }}</td><td>{{ consumption.comparison.withBattery.autonomyLabel }}</td></tr>
+              <tr><td>Achat réseau</td><td>{{ consumption.comparison.withoutBattery.gridPurchaseLabel }}</td><td>{{ consumption.comparison.withBattery.gridPurchaseLabel }}</td></tr>
+              <tr><td>Énergie bridée</td><td>{{ consumption.comparison.withoutBattery.curtailedLabel }}</td><td>{{ consumption.comparison.withBattery.curtailedLabel }}</td></tr>
+            </tbody>
+          </table>
+        </section>
+      {% endif %}
       {% for chart in consumption.charts %}
         {% if not loop.first %}
-          <section class="production-chart production-chart--pdf-consumption">
+          <section class="production-chart production-chart--pdf-consumption pdf-panel-tab">
             <h3>{{ chart.title }}</h3>
             {{ chart.svg | safe }}
             {% if chart.caption %}<p class="production-chart__caption">{{ chart.caption }}</p>{% endif %}

@@ -61,10 +61,10 @@ const DEFAULT_SELECTION = Object.freeze({
   panel_layout: true,
   production: true,
   consumption: true,
-  electricalDiagram: false,
+  electricalDiagram: true,
   financial_analysis: true,
   quote: true,
-  storage_quote: false,
+  storage_quote: true,
   terms: true,
   withdrawal: true
 });
