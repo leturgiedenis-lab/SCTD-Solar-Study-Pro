@@ -16,11 +16,13 @@ from fastapi.staticfiles import StaticFiles
 
 from backend.config import settings
 from backend.database import init_db
+from backend.signature_routes_v1 import router as signature_router
 from backend.simulator_routes import router as simulator_router
 
 logger = logging.getLogger(__name__)
 
 _SIMULATOR_HTML_PATH = Path(settings.frontend_dir) / "simulator.html"
+_SIGNATURE_HTML_PATH = Path(settings.frontend_dir) / "signature.html"
 _SIMULATOR_ASSETS_PATH = Path(settings.frontend_dir) / "assets"
 _SIMULATOR_SHARED_JS_PATH = Path(settings.frontend_dir) / "js" / "shared"
 
@@ -33,6 +35,7 @@ _PUBLIC_API_EXACT = {
 }
 _PUBLIC_API_PREFIXES = (
     "/api/production/pvgis-v1/",
+    "/api/signature/public/",
     "/api/internal/simulator/",
     # /api/internal/simulator/ est protégé par token Bearer dans la route elle-même
 )
@@ -108,6 +111,11 @@ def simulator_html_alias(_: Request) -> HTMLResponse:
     return _simulator_html_response()
 
 
+@app.get("/signature/{token}", include_in_schema=False)
+def signature_page(token: str) -> HTMLResponse:
+    return HTMLResponse(content=_SIGNATURE_HTML_PATH.read_text(encoding="utf-8"), headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
+
+
 def _simulator_html_response() -> HTMLResponse:
     html = _SIMULATOR_HTML_PATH.read_text(encoding="utf-8")
     commit = str(os.getenv("RENDER_GIT_COMMIT") or os.getenv("GIT_COMMIT") or "unknown").strip()
@@ -120,6 +128,7 @@ def _simulator_html_response() -> HTMLResponse:
 
 # Monter le router simulateur sous /api
 app.include_router(simulator_router, prefix="/api")
+app.include_router(signature_router, prefix="/api")
 
 # Servir uniquement les assets nécessaires au simulateur public.
 app.mount("/assets", StaticFiles(directory=str(_SIMULATOR_ASSETS_PATH)), name="simulator-assets")

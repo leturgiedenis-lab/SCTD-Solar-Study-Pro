@@ -5,7 +5,7 @@ from enum import StrEnum
 from typing import Optional
 from uuid import uuid4
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, LargeBinary, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.database import Base
@@ -1009,6 +1009,152 @@ class StudyTransmissionV1(Base):
 	metadata_json: Mapped[Optional[str]] = mapped_column(Text)
 
 
+class SignatureRequestV1(Base):
+	__tablename__ = "signature_requests_v1"
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	project_id: Mapped[str] = mapped_column(ForeignKey("projets.id"), nullable=False, index=True)
+	client_id: Mapped[str] = mapped_column(ForeignKey("clients.id"), nullable=False, index=True)
+	contract_document_package_id: Mapped[Optional[str]] = mapped_column(ForeignKey("contract_document_packages_v1.id"), index=True)
+	contract_document_package_version: Mapped[Optional[int]] = mapped_column(Integer)
+	pdf_generation_id: Mapped[Optional[str]] = mapped_column(String(80))
+	token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+	status: Mapped[str] = mapped_column(String(32), default="CREATED", nullable=False)
+	created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+	expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+	opened_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+	completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+	revoked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+	otp_hash: Mapped[Optional[str]] = mapped_column(String(64))
+	otp_expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+	otp_attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+	otp_used_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+	otp_channel: Mapped[Optional[str]] = mapped_column(String(16))
+	otp_status: Mapped[str] = mapped_column(String(16), default="NOT_REQUESTED", nullable=False)
+	otp_provider_message_id: Mapped[Optional[str]] = mapped_column(String(160))
+	otp_error_code: Mapped[Optional[str]] = mapped_column(String(80))
+	consent_version: Mapped[Optional[str]] = mapped_column(String(80))
+
+
+class ContractDocumentPackageV1(Base):
+	__tablename__ = "contract_document_packages_v1"
+	__table_args__ = (UniqueConstraint("project_id", "package_version", name="uq_contract_package_project_version"),)
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	project_id: Mapped[str] = mapped_column(ForeignKey("projets.id"), nullable=False, index=True)
+	client_id: Mapped[str] = mapped_column(ForeignKey("clients.id"), nullable=False, index=True)
+	package_version: Mapped[int] = mapped_column(Integer, nullable=False)
+	pdf_generation_id: Mapped[str] = mapped_column(String(80), nullable=False)
+	source_context_hash: Mapped[Optional[str]] = mapped_column(String(64))
+	renderer_version: Mapped[Optional[str]] = mapped_column(String(80))
+	status: Mapped[str] = mapped_column(String(16), default="BUILDING", nullable=False)
+	created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class ContractDocumentV1(Base):
+	__tablename__ = "contract_documents_v1"
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	package_id: Mapped[str] = mapped_column(ForeignKey("contract_document_packages_v1.id"), nullable=False, index=True)
+	document_type: Mapped[str] = mapped_column(String(32), nullable=False)
+	project_id: Mapped[str] = mapped_column(ForeignKey("projets.id"), nullable=False)
+	client_id: Mapped[str] = mapped_column(ForeignKey("clients.id"), nullable=False)
+	pdf_generation_id: Mapped[str] = mapped_column(String(80), nullable=False)
+	sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+	byte_length: Mapped[int] = mapped_column(Integer, nullable=False)
+	storage_ref: Mapped[str] = mapped_column(String(700), unique=True, nullable=False)
+	generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+	metadata_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+
+
+class SignedPackageDeliveryV1(Base):
+	__tablename__ = "signed_package_deliveries_v1"
+	__table_args__ = (UniqueConstraint("signature_request_id", "recipient_type", name="uq_signed_delivery_request_recipient"),)
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	signature_request_id: Mapped[str] = mapped_column(ForeignKey("signature_requests_v1.id"), nullable=False, index=True)
+	package_id: Mapped[str] = mapped_column(ForeignKey("contract_document_packages_v1.id"), nullable=False)
+	client_id: Mapped[str] = mapped_column(ForeignKey("clients.id"), nullable=False)
+	project_id: Mapped[str] = mapped_column(ForeignKey("projets.id"), nullable=False)
+	recipient_type: Mapped[str] = mapped_column(String(16), nullable=False)
+	recipient_email: Mapped[str] = mapped_column(String(320), nullable=False)
+	sent_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+	status: Mapped[str] = mapped_column(String(16), default="PENDING", nullable=False)
+	provider_message_id: Mapped[Optional[str]] = mapped_column(String(160))
+	error_code: Mapped[Optional[str]] = mapped_column(String(80))
+	error_message: Mapped[Optional[str]] = mapped_column(Text)
+	created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class SignedContractPackageV1(Base):
+	__tablename__ = "signed_contract_packages_v1"
+	__table_args__ = (UniqueConstraint("signature_request_id", name="uq_signed_contract_package_request"),)
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	signature_request_id: Mapped[str] = mapped_column(ForeignKey("signature_requests_v1.id"), nullable=False, index=True)
+	contract_document_package_id: Mapped[str] = mapped_column(ForeignKey("contract_document_packages_v1.id"), nullable=False, index=True)
+	project_id: Mapped[str] = mapped_column(ForeignKey("projets.id"), nullable=False)
+	client_id: Mapped[str] = mapped_column(ForeignKey("clients.id"), nullable=False)
+	package_version: Mapped[int] = mapped_column(Integer, nullable=False)
+	storage_ref: Mapped[str] = mapped_column(String(700), unique=True, nullable=False)
+	sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+	byte_length: Mapped[int] = mapped_column(Integer, nullable=False)
+	package_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+	proof_json: Mapped[str] = mapped_column(Text, nullable=False)
+	proof_json_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+	documents_manifest_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+	created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class SignatureDocumentV1(Base):
+	__tablename__ = "signature_documents_v1"
+	__table_args__ = (UniqueConstraint("signature_request_id", "quote_type", name="uq_signature_document_quote_type"),)
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	signature_request_id: Mapped[str] = mapped_column(ForeignKey("signature_requests_v1.id"), nullable=False, index=True)
+	quote_id: Mapped[str] = mapped_column(String(120), nullable=False)
+	quote_type: Mapped[str] = mapped_column(String(16), nullable=False)
+	quote_version: Mapped[int] = mapped_column(Integer, nullable=False)
+	pdf_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+	pdf_bytes: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+	generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+	amount_ttc: Mapped[float] = mapped_column(nullable=False)
+	required: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+	is_signable: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+	accepted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+	status: Mapped[str] = mapped_column(String(16), default="PENDING", nullable=False)
+	signed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+	signature_proof_id: Mapped[Optional[str]] = mapped_column(String(36))
+	signed_pdf_hash: Mapped[Optional[str]] = mapped_column(String(64))
+	signed_pdf_bytes: Mapped[Optional[bytes]] = mapped_column(LargeBinary)
+
+
+class SignatureProofV1(Base):
+	__tablename__ = "signature_proofs_v1"
+
+	id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+	signature_request_id: Mapped[str] = mapped_column(ForeignKey("signature_requests_v1.id"), nullable=False, index=True)
+	project_id: Mapped[str] = mapped_column(ForeignKey("projets.id"), nullable=False)
+	client_id: Mapped[str] = mapped_column(ForeignKey("clients.id"), nullable=False)
+	quote_id: Mapped[str] = mapped_column(String(120), nullable=False)
+	quote_type: Mapped[str] = mapped_column(String(16), nullable=False)
+	quote_version: Mapped[int] = mapped_column(Integer, nullable=False)
+	document_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+	amount_ttc: Mapped[float] = mapped_column(nullable=False)
+	signatory_name: Mapped[str] = mapped_column(String(320), nullable=False)
+	signatory_email: Mapped[Optional[str]] = mapped_column(String(320))
+	signatory_phone_masked: Mapped[Optional[str]] = mapped_column(String(40))
+	signature_method: Mapped[str] = mapped_column(String(32), default="OTP", nullable=False)
+	otp_channel: Mapped[str] = mapped_column(String(16), nullable=False)
+	consent_version: Mapped[str] = mapped_column(String(80), nullable=False)
+	consent_text_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+	accepted_document_hashes_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+	signed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+	ip_address: Mapped[Optional[str]] = mapped_column(String(64))
+	user_agent: Mapped[Optional[str]] = mapped_column(String(600))
+	proof_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
 class SimulatorFunnelEventV1(Base):
 	__tablename__ = "simulator_funnel_events_v1"
 
@@ -1090,6 +1236,13 @@ __all__ = [
 	"CrmSecurityLogV4",
 	"CrmBackupSnapshotV4",
 	"StudyTransmissionV1",
+	"SignatureRequestV1",
+	"ContractDocumentPackageV1",
+	"ContractDocumentV1",
+	"SignedPackageDeliveryV1",
+	"SignedContractPackageV1",
+	"SignatureDocumentV1",
+	"SignatureProofV1",
 	"SimulatorFunnelEventV1",
 	"SimulatorDeletedProspectV1",
 	"SimulatorSyncStateV1",
