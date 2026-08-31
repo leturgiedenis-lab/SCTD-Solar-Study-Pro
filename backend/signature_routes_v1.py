@@ -2,24 +2,30 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import logging
+from hmac import compare_digest
 from typing import Any
+from urllib.parse import urlparse
+from uuid import NAMESPACE_URL, uuid5
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
-from sqlalchemy import select
+from sqlalchemy import inspect, select
 from sqlalchemy.orm import Session
 
 from backend.config import settings
 from backend.contract_document_storage_v1 import ContractDocumentStorageError, create_ready_contract_document_package_v1
 from backend.database import get_db
 from backend.integrations.brevo_transactional_service import _normalize_phone, get_brevo_transactional_service
-from backend.models import Client, Projet, SignatureDocumentV1
+from backend.models import Client, ContractDocumentPackageV1, ContractDocumentV1, Etude, Projet, SignatureDocumentV1, SignedContractPackageV1, SignedPackageDeliveryV1, SignatureRequestV1
 from backend.signed_contract_package_v1 import SignedContractPackageError, read_signed_contract_package_v1, signed_contract_client_filename_v1, signed_contract_package_available_v1
 from backend.signed_package_delivery_v1 import send_signed_contract_package_v1
 from backend.signature_service_v1 import SignatureError, _request_for_token, complete_signature_v1, create_signature_request_from_package_v1, issue_otp_v1, open_signature_request_v1
 
 router = APIRouter(prefix="/signature", tags=["signature-v1"])
+internal_router = APIRouter(prefix="/internal/signature", tags=["signature-v1-internal"])
 logger = logging.getLogger(__name__)
 
 
@@ -35,6 +41,93 @@ def _storage_error(error: ContractDocumentStorageError) -> HTTPException:
 def _signed_package_error(error: SignedContractPackageError) -> HTTPException:
     status = 404 if error.code in {"SIGNED_PACKAGE_NOT_FOUND", "SIGNED_PACKAGE_FILE_MISSING"} else 400
     return HTTPException(status_code=status, detail={"code": error.code, "message": str(error)})
+
+
+def _sha256(payload: bytes) -> str:
+    return hashlib.sha256(payload).hexdigest()
+
+
+def _require_internal_token(request: Request) -> None:
+    expected = str(settings.internal_api_token or "")
+    if not expected:
+        raise HTTPException(status_code=503, detail="API interne non configurée.")
+    auth = request.headers.get("Authorization", "")
+    if not auth.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Authorization Bearer requis.", headers={"WWW-Authenticate": "Bearer"})
+    if not compare_digest(auth[7:], expected):
+        raise HTTPException(status_code=403, detail="Token d'accès invalide.")
+
+
+def _is_local_host(host: str | None) -> bool:
+    value = str(host or "").split(":", 1)[0].strip().lower()
+    return value in {"127.0.0.1", "localhost", "0.0.0.0"} or value.endswith(".localhost")
+
+
+def _production_signature_api_base() -> str:
+    return str(settings.frontend_base_url or "").rstrip("/")
+
+
+def _should_forward_signature_to_render(request: Request) -> bool:
+    target = _production_signature_api_base()
+    parsed = urlparse(target)
+    return settings.sctd_env == "production" and _is_local_host(request.url.hostname) and bool(parsed.scheme in {"http", "https"} and parsed.netloc and not _is_local_host(parsed.hostname))
+
+
+def _render_internal_post(path: str, payload: dict[str, Any]) -> dict[str, Any]:
+    token = str(settings.internal_api_token or "")
+    if not token:
+        raise HTTPException(status_code=503, detail={"code": "SIGNATURE_RENDER_GATEWAY_NOT_CONFIGURED", "message": "Le service de signature est momentanément indisponible. Aucune demande n'a été envoyée."})
+    url = f"{_production_signature_api_base()}{path}"
+    try:
+        with httpx.Client(timeout=60.0) as client:
+            response = client.post(url, json=payload, headers={"Authorization": f"Bearer {token}"})
+    except Exception as error:
+        raise HTTPException(status_code=503, detail={"code": "SIGNATURE_RENDER_UNAVAILABLE", "message": "Le service de signature est momentanément indisponible. Aucune demande n'a été envoyée."}) from error
+    body = response.json() if response.headers.get("content-type", "").startswith("application/json") else {}
+    if response.status_code >= 400:
+        raise HTTPException(status_code=response.status_code, detail=body.get("detail") or body or {"code": "SIGNATURE_RENDER_ERROR", "message": "Le service de signature est momentanément indisponible. Aucune demande n'a été envoyée."})
+    return body
+
+
+def _identity_snapshot(db: Session, *, project_id: str, client_id: str) -> dict[str, Any]:
+    project = db.get(Projet, project_id)
+    client = db.get(Client, client_id)
+    if project is None or client is None or project.client_id != client.id:
+        raise HTTPException(status_code=400, detail={"code": "PROJECT_CLIENT_MISMATCH", "message": "Projet ou client incohérent."})
+    return {
+        "project": {"id": project.id, "reference": project.reference, "title": project.titre},
+        "study": {"id": project.etude_id, "reference": project.etude.reference if project.etude else f"ETUDE-{project.reference}"},
+        "client": {"id": client.id, "reference": client.reference, "typeClient": client.type_client, "firstName": client.prenom or "", "lastName": client.nom or "", "email": client.email_principal or "", "phone": client.telephone_principal or ""},
+    }
+
+
+def _upsert_identity_snapshot(db: Session, snapshot: dict[str, Any]) -> tuple[Client, Projet]:
+    client_data = snapshot.get("client") if isinstance(snapshot.get("client"), dict) else {}
+    project_data = snapshot.get("project") if isinstance(snapshot.get("project"), dict) else {}
+    study_data = snapshot.get("study") if isinstance(snapshot.get("study"), dict) else {}
+    client_id = str(client_data.get("id") or "").strip()
+    project_id = str(project_data.get("id") or "").strip()
+    if not client_id or not project_id:
+        raise SignatureError("Snapshot contractuel incomplet.", "CONTRACT_SNAPSHOT_INVALID")
+    client = db.get(Client, client_id)
+    if client is None:
+        client = Client(id=client_id, reference=str(client_data.get("reference") or f"C-{client_id[:8]}")[:32], type_client=str(client_data.get("typeClient") or "PARTICULIER")[:32], nom=str(client_data.get("lastName") or "Client")[:160], prenom=str(client_data.get("firstName") or "")[:160] or None, email_principal=str(client_data.get("email") or "")[:320] or None, telephone_principal=str(client_data.get("phone") or "")[:40] or None)
+        db.add(client)
+        db.flush()
+    study_id = str(study_data.get("id") or uuid5(NAMESPACE_URL, f"sctd-render-study:{project_id}"))[:36]
+    study = db.get(Etude, study_id)
+    if study is None:
+        study = Etude(id=study_id, reference=str(study_data.get("reference") or f"E-{project_data.get('reference') or project_id[:8]}")[:32], client_id=client.id)
+        db.add(study)
+        db.flush()
+    project = db.get(Projet, project_id)
+    if project is None:
+        project = Projet(id=project_id, reference=str(project_data.get("reference") or f"P-{project_id[:8]}")[:32], titre=str(project_data.get("title") or project_data.get("reference") or "Projet SCTD")[:200], client_id=client.id, etude_id=study.id)
+        db.add(project)
+        db.flush()
+    if project.client_id != client.id:
+        raise SignatureError("Snapshot projet/client incohérent.", "PROJECT_CLIENT_MISMATCH")
+    return client, project
 
 
 def _send_otp(channel: str, destination: str, code: str) -> dict[str, Any]:
@@ -178,15 +271,24 @@ def _send_signature_email(client: Client, signature_url: str, *, project_referen
     get_brevo_transactional_service().send_simple_email(to_email=client.email_principal or "", subject=payload["subject"], text_content=payload["textContent"], html_content=payload["htmlContent"])
 
 
-@router.post("/packages")
-def archive_contract_package(payload: dict[str, Any], db: Session = Depends(get_db)) -> dict[str, Any]:
+def _decode_contract_artifacts(payload: dict[str, Any]) -> list[dict[str, Any]]:
     artifacts = []
     for item in payload.get("artifacts") or []:
         try:
             pdf_bytes = base64.b64decode(str(item.get("pdfBase64") or ""), validate=True)
         except Exception as error:
             raise HTTPException(status_code=400, detail={"code": "CONTRACT_DOCUMENT_INVALID", "message": "Artefact PDF invalide."}) from error
+        expected_hash = str(item.get("sha256") or "").strip().lower()
+        if expected_hash and expected_hash != _sha256(pdf_bytes):
+            raise HTTPException(status_code=400, detail={"code": "CONTRACT_DOCUMENT_HASH_MISMATCH", "message": "Hash artefact invalide."})
         artifacts.append({**item, "pdfBytes": pdf_bytes})
+    return artifacts
+
+
+def _archive_contract_package_payload(payload: dict[str, Any], db: Session) -> dict[str, Any]:
+    artifacts = _decode_contract_artifacts(payload)
+    if payload.get("contractSnapshot"):
+        _upsert_identity_snapshot(db, payload.get("contractSnapshot") or {})
     try:
         package = create_ready_contract_document_package_v1(
             db,
@@ -200,6 +302,51 @@ def archive_contract_package(payload: dict[str, Any], db: Session = Depends(get_
     except ContractDocumentStorageError as error:
         raise _storage_error(error) from error
     return {"packageId": package.id, "packageVersion": package.package_version, "pdfGenerationId": package.pdf_generation_id, "status": package.status}
+
+
+@router.post("/packages")
+def archive_contract_package(payload: dict[str, Any], request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+    if _should_forward_signature_to_render(request):
+        enriched = {**payload, "contractSnapshot": _identity_snapshot(db, project_id=str(payload.get("projectId") or ""), client_id=str(payload.get("clientId") or ""))}
+        return _render_internal_post("/api/internal/signature/packages", enriched)
+    return _archive_contract_package_payload(payload, db)
+
+
+@internal_router.get("/preflight")
+def internal_signature_preflight(request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+    _require_internal_token(request)
+    tables = set(inspect(db.get_bind()).get_table_names())
+    required = {
+        "contract_document_packages_v1": "ContractDocumentPackageV1",
+        "contract_documents_v1": "ContractDocumentV1",
+        "signature_requests_v1": "SignatureRequestV1",
+        "signed_contract_packages_v1": "SignedContractPackageV1",
+        "signed_package_deliveries_v1": "SignedPackageDeliveryV1",
+    }
+    return {"ok": True, "runtimeEnvironment": settings.sctd_env, "database": str(db.get_bind().url).split("@")[-1], "tables": {label: table in tables for table, label in required.items()}, "packageCreatable": all(table in tables for table in required), "signatureRequestCreatable": "signature_requests_v1" in tables, "tokenCreated": False}
+
+
+@internal_router.post("/packages")
+def internal_archive_contract_package(payload: dict[str, Any], request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+    _require_internal_token(request)
+    if payload.get("dryRun") is True:
+        artifacts = _decode_contract_artifacts(payload)
+        types = {str(item.get("documentType") or "") for item in artifacts}
+        required = {"SOLAR_QUOTE", "TERMS_AND_CONDITIONS", "WITHDRAWAL_FORM", "LAYOUT_PAGE"}
+        return {"ok": required.issubset(types), "dryRun": True, "artifactCount": len(artifacts), "requiredPresent": required.issubset(types), "hashesVerified": True, "packageCreated": False}
+    existing = db.execute(select(ContractDocumentPackageV1).where(ContractDocumentPackageV1.project_id == str(payload.get("projectId") or "")).where(ContractDocumentPackageV1.pdf_generation_id == str(payload.get("pdfGenerationId") or ""))).scalar_one_or_none()
+    if existing and existing.status == "READY":
+        return {"packageId": existing.id, "packageVersion": existing.package_version, "pdfGenerationId": existing.pdf_generation_id, "status": existing.status, "idempotent": True}
+    return _archive_contract_package_payload(payload, db)
+
+
+@internal_router.post("/requests")
+def internal_create_request(payload: dict[str, Any], request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+    _require_internal_token(request)
+    if payload.get("dryRun") is True:
+        package = db.get(ContractDocumentPackageV1, str(payload.get("packageId") or ""))
+        return {"ok": bool(package and package.status == "READY"), "dryRun": True, "signatureRequestCreated": False, "tokenCreated": False, "packageStatus": package.status if package else None}
+    return _create_signature_request_payload(payload, db)
 
 
 def _send_signed_contract_package(recipient_type: str, email: str, subject: str, body: str, archive: bytes, filename: str) -> dict[str, Any]:
@@ -219,6 +366,12 @@ def _send_signed_contract_package(recipient_type: str, email: str, subject: str,
 
 @router.post("/requests")
 def create_request(payload: dict[str, Any], request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+    if _should_forward_signature_to_render(request):
+        return _render_internal_post("/api/internal/signature/requests", payload)
+    return _create_signature_request_payload(payload, db)
+
+
+def _create_signature_request_payload(payload: dict[str, Any], db: Session) -> dict[str, Any]:
     try:
         signature_request, token = create_signature_request_from_package_v1(db, package_id=str(payload.get("packageId") or ""), project_id=str(payload.get("projectId") or ""), client_id=str(payload.get("clientId") or ""))
     except SignatureError as error:

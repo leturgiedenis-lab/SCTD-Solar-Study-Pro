@@ -16,6 +16,7 @@ from backend.config import PROJECT_ROOT, settings
 from backend.database import init_db
 from backend.google_drive_documents import run_google_drive_documents_startup_sync_safe
 from backend.routes import router
+from backend.signature_routes_v1 import internal_router as signature_internal_router, router as signature_router
 from backend.service_manager_v1 import SctdServiceManagerV1
 
 logger = logging.getLogger(__name__)
@@ -40,8 +41,13 @@ _PUBLIC_API_PREFIXES = (
     "/api/health",
     "/api/simulator/",
     "/api/production/pvgis-v1/",
+    "/api/signature/public/",
+    "/api/signature/packages",
+    "/api/signature/requests",
+    "/api/communications/",
     # /api/internal/ : NON listé — protégé par token Bearer, pas par le guard SCTD_ENV
 )
+_LOCAL_APP_HOSTS = {"127.0.0.1", "localhost", "0.0.0.0"}
 
 
 def _is_internal_api(path: str) -> bool:
@@ -49,6 +55,11 @@ def _is_internal_api(path: str) -> bool:
     if not path.startswith("/api/"):
         return False
     return not any(path.startswith(p) for p in _PUBLIC_API_PREFIXES)
+
+
+def _is_local_app_host(host: str | None) -> bool:
+    value = str(host or "").split(":", 1)[0].strip().lower()
+    return value in _LOCAL_APP_HOSTS or value.endswith(".localhost")
 
 
 async def _google_drive_documents_sync_loop() -> None:
@@ -131,7 +142,7 @@ app.add_middleware(
 @app.middleware("http")
 async def production_route_guard(request: Request, call_next):
     """En production, refuse toutes les routes API internes (non simulateur)."""
-    if settings.sctd_env == "production" and _is_internal_api(request.url.path):
+    if settings.sctd_env == "production" and _is_internal_api(request.url.path) and not _is_local_app_host(request.url.hostname):
         return JSONResponse(status_code=403, content={"detail": "Accès non autorisé."})
     return await call_next(request)
 
@@ -163,5 +174,13 @@ def simulateur_redirect(_: Request) -> HTMLResponse:
     )
 
 
+@app.get("/signature/{token}", include_in_schema=False)
+def signature_page(token: str) -> HTMLResponse:
+    page = Path(settings.frontend_dir) / "signature.html"
+    return HTMLResponse(content=page.read_text(encoding="utf-8"), headers={"cache-control": "no-cache"})
+
+
 app.include_router(router, prefix="/api")
+app.include_router(signature_router, prefix="/api")
+app.include_router(signature_internal_router, prefix="/api")
 app.mount("/", _NoCacheStaticFiles(directory=settings.frontend_dir, html=True), name="frontend")

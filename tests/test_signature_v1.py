@@ -7,6 +7,7 @@ import pytest
 from pypdf import PdfWriter
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
+from types import SimpleNamespace
 
 from backend.database import Base
 from backend.models import Client, Etude, Projet, SignatureDocumentV1, SignatureProofV1
@@ -322,3 +323,20 @@ def test_signature_public_base_url_uses_configured_public_url_in_production(monk
 
     assert routes._signature_public_base_url("http://127.0.0.1:8000") == "https://sctd-simulateur.onrender.com"
     assert routes._signature_public_base_url("http://localhost:8000") == "https://sctd-simulateur.onrender.com"
+
+
+def test_local_production_signature_gateway_forwards_to_render(monkeypatch) -> None:
+    import backend.signature_routes_v1 as routes
+
+    monkeypatch.setattr(routes.settings, "sctd_env", "production")
+    monkeypatch.setattr(routes.settings, "frontend_base_url", "https://sctd-simulateur.onrender.com")
+    request = SimpleNamespace(url=SimpleNamespace(hostname="127.0.0.1"))
+    sent = []
+
+    monkeypatch.setattr(routes, "_identity_snapshot", lambda *_args, **_kwargs: {"client": {"id": "client"}, "project": {"id": "project"}})
+    monkeypatch.setattr(routes, "_render_internal_post", lambda path, payload: sent.append((path, payload)) or {"packageId": "render-package", "status": "READY"})
+    result = routes.archive_contract_package({"projectId": "project", "clientId": "client", "artifacts": []}, request, db=object())
+
+    assert result == {"packageId": "render-package", "status": "READY"}
+    assert sent[0][0] == "/api/internal/signature/packages"
+    assert sent[0][1]["contractSnapshot"]["project"]["id"] == "project"
